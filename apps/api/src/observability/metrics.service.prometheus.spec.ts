@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import { MetricsService } from './metrics.service';
 
 describe('MetricsService — Prometheus + bigint safety (P1.24)', () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as cronLease from '../common/utils/cron-lease';
 import { PrismaService } from '../config/prisma.service';
