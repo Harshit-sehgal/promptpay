@@ -80,8 +80,8 @@ export default function AdminWaitlistPage() {
   return (
     <>
       <PageHeader
-        title="Advertiser waitlist"
-        lede="Review sponsor-interest signups captured while advertiser billing is closed."
+        title="Waitlist"
+        lede="Review advertiser and developer signups. Source tells them apart."
       />
 
       <div className="dash-bar flex flex-wrap items-end justify-between gap-3">
@@ -124,7 +124,7 @@ export default function AdminWaitlistPage() {
         </Notice>
       )}
 
-      <Panel label="Advertiser waitlist" flush>
+      <Panel label="Waitlist" flush>
         {!loading && !error && entries.length === 0 ? (
           <div className="py-12 text-center text-sm text-[var(--muted)]">
             No waitlist signups match this filter.
@@ -134,7 +134,7 @@ export default function AdminWaitlistPage() {
             className="overflow-x-auto"
             tabIndex={0}
             role="region"
-            aria-label="Advertiser waitlist table, scrolls horizontally"
+            aria-label="Waitlist table, scrolls horizontally"
           >
             <table className="min-w-[900px]">
               <thead>

@@ -2170,6 +2170,33 @@ html[data-motion='enabled'] .home-page .ledger__panel--never:not(.is-in) .strike
   margin-top: 30px;
 }
 
+.home-page .close-waitlist {
+  max-width: 560px;
+}
+
+/* The shared waitlist form is styled for light surfaces; on the homepage it
+   takes the palette ink so it stays legible on every palette, Midnight too. */
+.home-page .close-waitlist label,
+.home-page .close-waitlist label span {
+  color: var(--ink);
+}
+
+html.dark .home-page .close-waitlist [role='alert'] {
+  color: #ff8a8a;
+}
+
+.home-page .close-waitlist__alt {
+  margin-top: 18px;
+  color: var(--copy);
+  font-size: 14px;
+}
+
+.home-page .close-waitlist__alt a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .home-page .home-fine {
   margin-top: 56px;
   padding-top: 22px;

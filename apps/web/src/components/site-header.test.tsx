@@ -44,8 +44,8 @@ describe('SiteHeader', () => {
       ['Sponsors', '/#sponsors'],
     ]);
     expect(screen.getByRole('button', { name: /^Background/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Join beta' }).getAttribute('href')).toBe(
-      '/auth/signup?role=developer',
+    expect(screen.getByRole('link', { name: 'Join waitlist' }).getAttribute('href')).toBe(
+      '/#waitlist',
     );
   });
 

@@ -10,6 +10,12 @@ vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ isAuthenticated: false, user: null }),
 }));
 
+// The close section holds the developer waitlist form, which toasts; the app
+// supplies ToastProvider from app/providers.tsx.
+vi.mock('@ateva/ui', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+}));
+
 function setVisibility(state: 'visible' | 'hidden') {
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
   act(() => {

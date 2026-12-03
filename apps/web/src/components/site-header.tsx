@@ -46,12 +46,10 @@ export function SiteHeader({
   const [scrolled, setScrolled] = useState(false);
   const isAdvertiserLanding = pathname === '/advertisers';
   const resolvedPrimaryHref =
-    primaryHref ??
-    (isAdvertiserLanding ? '/advertisers#advertiser-waitlist' : '/auth/signup?role=developer');
+    primaryHref ?? (isAdvertiserLanding ? '/advertisers#advertiser-waitlist' : '/#waitlist');
   const resolvedPrimaryLabel =
-    primaryLabel ?? (isAdvertiserLanding ? 'Join advertiser waitlist' : 'Join beta');
-  const resolvedPrimaryShortLabel =
-    primaryShortLabel ?? (isAdvertiserLanding ? 'Join waitlist' : 'Join beta');
+    primaryLabel ?? (isAdvertiserLanding ? 'Join advertiser waitlist' : 'Join waitlist');
+  const resolvedPrimaryShortLabel = primaryShortLabel ?? 'Join waitlist';
 
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > SCROLLED_AFTER_PX);

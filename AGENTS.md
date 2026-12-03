@@ -23,6 +23,42 @@
   stash machinery produced phantom commits); if a commit is made with hooks
   bypassed, run `pnpm lint` + `pnpm typecheck` manually before pushing.
 
+## Resolved 2026-12-03 — developer waitlist on the homepage
+
+Developers can now leave an email plus marketing consent without creating an
+account. `POST /marketing/waitlist` takes an optional `audience`
+(`advertiser` | `developer`, default `advertiser`, anything else is a 400);
+developer rows go into the same `advertiser_waitlist` table with
+`source = 'developers_page'`, so the People CRM, CSV export, tags, notes and
+`scripts/erase-waitlist-signup.mjs` cover them unchanged (no migration). An
+email is one row whichever audience joined first. The homepage close section
+(`#waitlist`, formerly `#get-started`) holds the developer form for signed-out
+visitors, with account signup one link below; the header and hero CTAs say
+"Join waitlist" and link there. `/admin/waitlist` is now titled "Waitlist"
+since it lists both audiences. The form's `website` honeypot was never sent
+(an uncontrolled input outside the JSON body), so the server check only caught
+direct API callers; it is now sent when filled. A failed submit also shows an
+inline `role="alert"` (the toast stays), and focus moves to the success
+`role="status"` message. Design:
+`docs/superpowers/specs/2026-12-03-developer-waitlist-design.md`. Verified by
+`apps/api` `src/marketing` + `src/admin` specs (151), the full web unit suite
+(542), `src/integration/waitlist.spec.ts` (6) against a throwaway Postgres
+reached through `TEST_DATABASE_URL`, and a local browser check on the Midnight
+and Warm palettes. The new developer case in `apps/web/e2e/smoke.spec.ts` was
+not run (needs the full stack). Not yet deployed: the live web and API both
+need a release before developers see the form.
+
+Also 2026-12-03: 13 API spec files used Vitest globals without importing them.
+`apps/api/tsconfig.json` excludes `**/*.spec.ts`, so the editor checked them
+without `vitest/globals` and showed "Cannot find name 'describe'". They now
+import what they use, like the other 177. Still open: 269 strict-type errors
+in 57 spec files (loose mocks, nullable results, number-for-bigint). Nothing
+type-checks spec files, so these show only in the editor.
+
+Integration-test trap: `src/test-setup.ts` overwrites `DATABASE_URL` with
+`TEST_DATABASE_URL`, or with the `:5433` default. Set `TEST_DATABASE_URL` to
+point a spec at another database; `DATABASE_URL` alone is ignored.
+
 ## Resolved 2026-10-25 — dashboard redesign and the admin People CRM
 
 The developer, advertiser and admin dashboards now follow the homepage

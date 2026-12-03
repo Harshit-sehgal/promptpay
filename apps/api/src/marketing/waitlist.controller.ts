@@ -18,7 +18,7 @@ import { WaitlistService } from './waitlist.service';
 export class WaitlistController {
   constructor(private readonly service: WaitlistService) {}
 
-  @ApiOperation({ summary: 'Join the advertiser waitlist' })
+  @ApiOperation({ summary: 'Join the advertiser or developer waitlist' })
   @Post()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })

@@ -5,7 +5,7 @@ import { HomeAction } from './home-action';
 
 export function CloseSection() {
   return (
-    <section id="get-started" className="home-close">
+    <section id="waitlist" className="home-close">
       <div className="home-inner">
         <Reveal className="close-panel glass">
           <h2>

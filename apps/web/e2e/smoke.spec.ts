@@ -291,3 +291,18 @@ test.describe('Advertiser campaign creation (authenticated)', () => {
     await expect(page.locator('h1').first()).toBeVisible({ timeout: 15_000 });
   });
 });
+
+// ── Developer waitlist on the homepage ──
+test.describe('Developer waitlist', () => {
+  test('submits a developer signup from the homepage', async ({ page }) => {
+    const email = `e2e-dev-waitlist-${Date.now()}@ateva.test`;
+    await page.goto('/#waitlist');
+    const form = page.getByRole('form', { name: 'Developer waitlist signup' });
+    await form.getByLabel('Email', { exact: true }).fill(email);
+    await form.getByLabel(/I agree to receive email updates/i).check();
+    await form.getByRole('button', { name: /Join the developer waitlist/i }).click();
+    await expect(page.getByRole('status').first()).toContainText(/when beta access opens/i, {
+      timeout: 15_000,
+    });
+  });
+});

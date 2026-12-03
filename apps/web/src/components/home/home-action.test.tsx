@@ -13,25 +13,39 @@ vi.mock('@/lib/auth-context', () => ({
   useAuth: () => auth.current,
 }));
 
+vi.mock('@ateva/ui', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+}));
+
 describe('HomeAction', () => {
   afterEach(() => {
     cleanup();
     auth.current = { isAuthenticated: false, user: null };
   });
 
-  it('invites a signed-out visitor to join the beta', () => {
+  it('invites a signed-out visitor to join the waitlist', () => {
     render(<HomeAction placement="hero" />);
 
-    const link = screen.getByRole('link', { name: 'Join the beta' });
-    expect(link.getAttribute('href')).toBe('/auth/signup?role=developer');
+    const link = screen.getByRole('link', { name: 'Join the waitlist' });
+    expect(link.getAttribute('href')).toBe('/#waitlist');
     expect(screen.getByText('Free · private beta · VS Code')).toBeTruthy();
   });
 
-  it('keeps the close placement to the button alone', () => {
+  it('shows a signed-out visitor the developer waitlist form in the close placement', () => {
     render(<HomeAction placement="close" />);
 
-    expect(screen.getByRole('link', { name: 'Join the beta' })).toBeTruthy();
+    expect(screen.getByRole('form', { name: 'Developer waitlist signup' })).toBeTruthy();
+    const account = screen.getByRole('link', { name: /create an account/i });
+    expect(account.getAttribute('href')).toBe('/auth/signup?role=developer');
     expect(screen.queryByText('Free · private beta · VS Code')).toBeNull();
+  });
+
+  it('keeps the dashboard button for a signed-in visitor in the close placement', () => {
+    auth.current = { isAuthenticated: true, user: { role: 'developer' } };
+    render(<HomeAction placement="close" />);
+
+    expect(screen.getByRole('link', { name: 'Open dashboard' })).toBeTruthy();
+    expect(screen.queryByRole('form')).toBeNull();
   });
 
   it('sends a signed-in visitor to their dashboard', () => {
