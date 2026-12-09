@@ -1010,7 +1010,9 @@ jobs:
           $PG psql "$SOURCE_DATABASE_URL" -c "CREATE DATABASE ateva_restored;"
       - name: Restore into fresh DB
         run: |
-          DUMP=$(ls -1 backups/ateva-db-*.dump.gz | head -1)
+          # The backup ran as the container's root user and backup-db.sh keeps
+          # the folder private, so list it from the same image, not the runner.
+          DUMP=$($PG sh -c 'ls -1 backups/ateva-db-*.dump.gz | head -1')
           $PG bash ./scripts/restore-db.sh "$DUMP" "postgresql://ateva:ateva-test@localhost:5432/ateva_restored"
       - name: Apply migrations to restored DB
         run: pnpm --filter @ateva/db migrate:deploy
