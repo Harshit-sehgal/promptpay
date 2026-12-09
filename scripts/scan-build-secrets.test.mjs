@@ -57,3 +57,29 @@ test('still detects a marker in the production Next output', () => {
     assert.match(result.stderr, /server[\\/]middleware\.js/);
   });
 });
+
+test('a bare certificate header constant in vendor code is not a finding', () => {
+  withNextOutput((next) => {
+    // Next 16 bundles fast-jwt, which keeps the PEM label as a parsing constant.
+    writeFileSync(
+      join(next, 'server', 'fast-jwt.js'),
+      'const N="-----BEGIN CERTIFICATE-----";const E=new Set(["RSA","EC","OKP"]);',
+    );
+
+    const result = runScanner(next);
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  });
+});
+
+test('an embedded certificate body is still a finding', () => {
+  withNextOutput((next) => {
+    writeFileSync(
+      join(next, 'server', 'bundle.js'),
+      `const cert="-----BEGIN CERTIFICATE-----\\n${'MIIDdzCCAl+gAwIBAgIEAgAAuTANBgkqhkiG9w0BAQUFADBaMQswCQYDVQQGEwJJ'}\\n";`,
+    );
+
+    const result = runScanner(next);
+    assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stderr, /bundle\.js/);
+  });
+});

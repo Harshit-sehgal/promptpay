@@ -3713,9 +3713,10 @@ html .home-page .hero-note {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* Apple system green and red, with their dark-mode values. */
+/* Apple system green and red, with their dark-mode values. The text green is
+   a step darker than Apple's #248a3d, which is 4.0:1 on the #f5f5f7 board. */
 .status-board__state--available {
-  color: #248a3d;
+  color: #1f7a35;
 }
 .status-board__state--outage {
   color: #d70015;

@@ -178,7 +178,7 @@ test.describe('production sensitive developer journey', () => {
 
     await page.goto('/developer/payouts');
     await acceptConsentRePromptIfShown(page);
-    const addMethodButton = page.getByRole('button', { name: '+ Add method' });
+    const addMethodButton = page.getByRole('button', { name: 'Add method', exact: true });
     await expect(addMethodButton).toBeEnabled({ timeout: 20_000 });
     await addMethodButton.click();
     const addForm = page

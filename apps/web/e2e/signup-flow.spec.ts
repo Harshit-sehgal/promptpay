@@ -101,10 +101,11 @@ test.describe('A-047 signup / cookie lifecycle', () => {
 test.describe('A-018 Google sign-in wiring', () => {
   test('Google sign-in control is present on the login page', async ({ page }) => {
     await page.goto('/auth/login');
-    // Renders in both enabled (GIS button) and disabled ("client ID missing")
-    // states, so this is verifiable without live Google credentials.
-    await expect(page.getByText('Continue with Google').first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // Enabled: the GIS button mount. Without a client ID: a plain notice
+    // instead of a dead button. Either proves the wiring without credentials.
+    const google = page
+      .locator('#google-signin-btn')
+      .or(page.getByText('Google sign-in is unavailable'));
+    await expect(google.first()).toBeVisible({ timeout: 15_000 });
   });
 });

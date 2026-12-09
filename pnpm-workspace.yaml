@@ -157,8 +157,23 @@ overrides:
   #   toolchain; scoped so a future 15.x is untouched.
   # - minimatch >=11.0.1 (CVE-2026-121705, ReDoS): dev-only, same toolchain.
   # Drop each once the direct parents raise their own lower bounds.
-  'glob@^9.0.0 || ^10.0.0 || ^11.0.0 || ^12.0.0 || ^13.0.0 || ^14.0.0': 14.0.2
-  'minimatch@^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0': 11.0.1
+  'glob@^9.0.0 || ^10.0.0 || ^11.0.0 || ^12.0.0 || ^13.0.0 || ^14.0.0': 14.0.6
+  'minimatch@^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0': 11.0.10
+  # 2026-12 advisory wave (breaks `pnpm audit --prod`, Trivy and CodeQL-gated
+  # PRs since late November):
+  # - glob >=14.0.6 (GHSA-c6wh-w8c3-cv3g) and minimatch >=11.0.8
+  #   (CVE-2026-140008): the two floors above raised; glob now also reaches
+  #   production through @sentry/nextjs > @sentry/bundler-plugins.
+  # - cross-spawn >=7.1.1 (CVE-2026-137197/-137198/-137199, Windows command
+  #   injection) via prisma > @prisma/dev > foreground-child; scoped to ^7.
+  # - effect >=3.22.1 (CVE-2026-121707, ReDoS) via prisma > @prisma/config,
+  #   which pins 3.20.0 exactly; scoped to ^3.
+  # - terser >=5.51.3 (GHSA-6jpm-p5cq-9q44) via @sentry/nextjs > webpack;
+  #   scoped to ^5.
+  # Drop each once the direct parents raise their own lower bounds.
+  'cross-spawn@^7.0.0': 7.1.1
+  'effect@^3.0.0': 3.22.1
+  'terser@^5.0.0': 5.51.4
 
 allowBuilds:
   '@prisma/client': true
