@@ -1,5 +1,7 @@
 import * as Sentry from '@sentry/nextjs';
 
+import { sentrySampleRate } from './lib/sentry-sample-rate';
+
 const dsn = process.env.SENTRY_DSN;
 const environment = process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development';
 
@@ -8,7 +10,7 @@ if (dsn) {
     dsn,
     environment,
     // Performance monitoring (adjust sampling rate in production)
-    tracesSampleRate: environment === 'production' ? 0.1 : 1.0,
+    tracesSampleRate: sentrySampleRate(environment, process.env.SENTRY_TRACES_SAMPLE_RATE),
     // Spotlight is Sentry's local dev tool for debugging (no-op unless running)
     spotlight: process.env.NODE_ENV === 'development',
     // Ignore 4xx client errors (not actionable)

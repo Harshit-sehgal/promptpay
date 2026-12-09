@@ -3,6 +3,7 @@
 import 'dotenv/config';
 import * as Sentry from '@sentry/nestjs';
 
+import { sentrySampleRate } from './common/utils/sentry-sample-rate';
 import { sentryBeforeBreadcrumb, sentryBeforeSend } from './common/utils/sentry-scrubber';
 
 /**
@@ -51,13 +52,15 @@ const environment = process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'd
 
 if (dsn) {
   const profiling = loadProfilingIntegration();
+  const sampleRate = sentrySampleRate(environment, process.env.SENTRY_TRACES_SAMPLE_RATE);
   Sentry.init({
     dsn,
     environment,
     integrations: profiling ? [profiling] : [],
-    // Performance monitoring
-    tracesSampleRate: environment === 'production' ? 0.1 : 1.0,
-    profileSessionSampleRate: environment === 'production' ? 0.1 : 1.0,
+    // Performance monitoring. SENTRY_TRACES_SAMPLE_RATE (0-1) overrides the
+    // default of 1.0 locally and 0.1 in any deployed environment.
+    tracesSampleRate: sampleRate,
+    profileSessionSampleRate: sampleRate,
     // Ignore 4xx client errors — these are expected and not actionable.
     // The beforeBreadcrumb filter drops breadcrumbs whose `data` would leak
     // raw Error objects (from console.* in main.ts) or Prisma query text into
