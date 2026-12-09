@@ -79,8 +79,8 @@ Owner items, settled from the code on 2026-12-09:
 - The GDPR DPA payout providers (PayPal, Wise, Payoneer, Razorpay) are real
   `PayoutProvider` enum values with provider code, and Privacy's "payout
   details you provide" matches the payout-method flow, so legal copy stays.
-  "Reward marketplace" and Terms' "high-intent developer audience" are left
-  for counsel: wording only, not facts.
+  "Reward marketplace" (DPA) and "high-intent developer audience" (Terms)
+  were marketing phrases and now read plainly.
 - Security reports go through `/feedback`. No dedicated address exists and
   none was invented; add one (and `/.well-known/security.txt`) when the owner
   has a real mailbox.

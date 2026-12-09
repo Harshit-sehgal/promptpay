@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 const LEGAL_BASIS_ROWS: string[][] = [
-  ['Provide the reward marketplace and ad serving', 'Art. 6(1)(b), contract'],
+  ['Provide the service, including sponsored cards and rewards', 'Art. 6(1)(b), contract'],
   ['Fraud prevention and security', 'Art. 6(1)(f), legitimate interests'],
   ['Marketing communications (opt-in)', 'Art. 6(1)(a), consent'],
   ['Legal and tax retention', 'Art. 6(1)(c), legal obligation'],

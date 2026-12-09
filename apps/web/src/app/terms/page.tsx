@@ -27,7 +27,7 @@ export default function TermsPage() {
         Ateva is in private beta. It verifies when an AI coding tool is waiting. Rewards and
         advertiser billing are disabled during the beta. If rewards are approved and enabled,
         developers may receive compensation for verified eligible activity under a separately
-        published schedule, and advertisers may reach a high-intent developer audience.
+        published schedule, and advertisers may show sponsored cards to developers.
       </p>
 
       <LegalHeading>
