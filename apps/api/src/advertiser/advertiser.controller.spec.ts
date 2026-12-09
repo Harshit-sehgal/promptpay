@@ -16,6 +16,8 @@ function makeController() {
     getOrCreateProfile: vi.fn(),
     exportData: vi.fn(),
     deleteAccount: vi.fn(),
+    exportReportsCsv: vi.fn(),
+    getReports: vi.fn(),
   };
 
   const runtimeConfig = {
@@ -221,5 +223,44 @@ describe('AdvertiserController export/delete API-key boundary (A-044)', () => {
         currency: 'usd',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('AdvertiserController report export', () => {
+  it('sends the CSV as a text/csv download, never as an HTML page', async () => {
+    const { controller, service } = makeController();
+    service.exportReportsCsv.mockResolvedValue('campaign_name\n"<script>alert(1)</script>"');
+    service.getOrCreateProfile.mockResolvedValue({ id: 'adv-1' });
+    const res = { setHeader: vi.fn() };
+
+    const body = await controller.exportReports(
+      { user: { id: 'user-1', advertiserId: 'adv-1' } } as unknown as Request,
+      res as unknown as import('express').Response,
+      undefined,
+      '2026-03-01',
+      '2026-03-07',
+      'csv',
+    );
+
+    expect(body).toContain('campaign_name');
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Content-Disposition',
+      'attachment; filename="campaign-report.csv"',
+    );
+  });
+
+  it('leaves the JSON report to the default JSON response', async () => {
+    const { controller, service } = makeController();
+    service.getReports.mockResolvedValue({ rows: [] });
+    service.getOrCreateProfile.mockResolvedValue({ id: 'adv-1' });
+    const res = { setHeader: vi.fn() };
+
+    await controller.exportReports(
+      { user: { id: 'user-1', advertiserId: 'adv-1' } } as unknown as Request,
+      res as unknown as import('express').Response,
+    );
+
+    expect(res.setHeader).not.toHaveBeenCalled();
   });
 });

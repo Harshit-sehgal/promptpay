@@ -23,7 +23,9 @@ function makeController(
     advertiserLedger: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       create: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
+    platformLedger: { create: vi.fn().mockResolvedValue({}) },
   };
   const prisma = {
     webhookEvent: {
@@ -124,7 +126,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
       type: 'payment.succeeded',
       data: {
         payment_id: 'pay_1',
-        amount: 1000,
+        total_amount: 1000,
         currency: 'usd',
         metadata: { advertiserId: 'adv-1' },
       },
@@ -164,6 +166,54 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     );
   });
 
+  it('credits the pre-tax value of a Dodo payment (total_amount minus tax)', async () => {
+    const { controller, prisma } = makeController();
+    prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
+      id: 'adv-1',
+      user: { status: 'active' },
+    });
+    const { req } = signedRequest({
+      type: 'payment.succeeded',
+      data: {
+        payment_id: 'pay_tax',
+        total_amount: 1180,
+        tax: 180,
+        currency: 'USD',
+        metadata: { advertiserId: 'adv-1' },
+      },
+    });
+
+    await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    expect(prisma.advertiserLedger.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ amountMinor: 1000n }) }),
+    );
+    expect(prisma.platformLedger.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ amountMinor: 1000n }) }),
+    );
+  });
+
+  it('retains a payment that carries no total_amount for review', async () => {
+    const { controller, prisma } = makeController();
+    const { req } = signedRequest({
+      type: 'payment.succeeded',
+      // A Dodo Payment has no `amount` field; reading it credited nothing.
+      data: {
+        payment_id: 'pay_1',
+        amount: 1000,
+        currency: 'USD',
+        metadata: { advertiserId: 'adv-1' },
+      },
+    });
+
+    await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    expect(prisma.advertiserLedger.create).not.toHaveBeenCalled();
+    expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ error: 'unresolvable_payment_payload' }),
+      }),
+    );
+  });
+
   it('treats a duplicate deposit as an idempotent no-op', async () => {
     const { controller, prisma } = makeController();
     prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
@@ -176,7 +226,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
       type: 'payment.succeeded',
       data: {
         payment_id: 'pay_1',
-        amount: 1000,
+        total_amount: 1000,
         currency: 'usd',
         metadata: { advertiserId: 'adv-1' },
       },
@@ -198,7 +248,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
       type: 'payment.succeeded',
       data: {
         payment_id: 'pay_1',
-        amount: 1000,
+        total_amount: 1000,
         currency: 'usd',
         metadata: { advertiserId: 'adv-1' },
       },
@@ -224,7 +274,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
         type: 'payment.succeeded',
         data: {
           payment_id: 'pay_1',
-          amount: 1000,
+          total_amount: 1000,
           currency: 'usd',
           metadata: { advertiserId: 'adv-1' },
         },
@@ -257,7 +307,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
       type: 'payment.succeeded',
       data: {
         payment_id: 'pay_1',
-        amount: 1000,
+        total_amount: 1000,
         currency: 'usd',
         metadata: { advertiserId: 'adv-1' },
       },
@@ -282,7 +332,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
       type: 'payment.succeeded',
       data: {
         payment_id: 'pay_1',
-        amount: 1000,
+        total_amount: 1000,
         currency: 'usd',
         metadata: { advertiserId: 'adv-1' },
       },
@@ -493,14 +543,98 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
         }),
       }),
     );
-    expect(prisma.platformLedger.create).toHaveBeenCalledWith(
+    // The cash outflow commits with the hold's retirement, so a crash between
+    // them cannot leave the write-off without its platform row.
+    expect(tx.platformLedger.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           bucket: 'cash',
-          idempotencyKey: 'dodo_dispute_plat_dis_1',
+          amountMinor: 300n,
+          idempotencyKey: 'dodo_dispute_plat_dis_1_hold-1',
         }),
       }),
     );
+    expect(prisma.platformLedger.create).not.toHaveBeenCalled();
+  });
+
+  it('does not settle a hold that a concurrent delivery already retired', async () => {
+    const { controller, prisma, tx } = makeController();
+    prisma.advertiserLedger.findMany = vi.fn().mockResolvedValue([
+      {
+        id: 'hold-1',
+        advertiserId: 'adv-1',
+        campaignId: null,
+        dodoPaymentId: 'pay_1',
+        amountMinor: 300n,
+        currency: 'USD',
+      },
+    ]);
+    tx.advertiserLedger.updateMany.mockResolvedValueOnce({ count: 0 });
+    const { req } = signedRequest({
+      type: 'dispute.lost',
+      data: { dispute_id: 'dis_1', payment_id: 'pay_1' },
+    });
+
+    await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    expect(tx.advertiserLedger.create).not.toHaveBeenCalled();
+    expect(tx.platformLedger.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a dispute hold that would drive the deposit credit negative', async () => {
+    const { controller, prisma, tx } = makeController();
+    prisma.advertiserLedger.findMany = vi.fn().mockResolvedValue([
+      {
+        id: 'entry-1',
+        advertiserId: 'adv-1',
+        campaignId: null,
+        amountMinor: 1000n,
+        currency: 'USD',
+      },
+    ]);
+    // A second dispute already took this credit below the slice we read.
+    tx.advertiserLedger.updateMany.mockResolvedValueOnce({ count: 0 });
+    const { req } = signedRequest({
+      type: 'dispute.opened',
+      data: { dispute_id: 'dis_2', payment_id: 'pay_1', amount: '300', currency: 'usd' },
+    });
+
+    await expect(controller.handleWebhook(req)).rejects.toThrow();
+    expect(tx.advertiserLedger.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'entry-1',
+        status: { notIn: ['reversed', 'void'] },
+        amountMinor: { gte: 300n },
+      },
+      data: { amountMinor: { decrement: 300n } },
+    });
+    expect(tx.advertiserLedger.create).not.toHaveBeenCalled();
+  });
+
+  it('converges a redelivered dispute.opened without decrementing again', async () => {
+    const { controller, prisma, tx } = makeController();
+    prisma.advertiserLedger.findMany = vi.fn().mockResolvedValue([
+      {
+        id: 'entry-1',
+        advertiserId: 'adv-1',
+        campaignId: null,
+        amountMinor: 700n,
+        currency: 'USD',
+      },
+    ]);
+    // The hold for this dispute and entry was recorded by the first delivery.
+    tx.advertiserLedger.findUnique.mockResolvedValueOnce({ id: 'hold-1' });
+    const { req } = signedRequest({
+      type: 'dispute.opened',
+      data: { dispute_id: 'dis_1', payment_id: 'pay_1', amount: '300', currency: 'usd' },
+    });
+
+    await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    expect(tx.advertiserLedger.findUnique).toHaveBeenCalledWith({
+      where: { idempotencyKey: 'dodo_dispute_hold_dis_1_entry-1' },
+      select: { id: true },
+    });
+    expect(tx.advertiserLedger.updateMany).not.toHaveBeenCalled();
+    expect(tx.advertiserLedger.create).not.toHaveBeenCalled();
   });
 
   it('retains an unresolvable refund payload for operator review', async () => {

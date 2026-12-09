@@ -67,7 +67,7 @@ function PeopleView() {
   const users = summary?.users;
   const waitlist = summary?.waitlist;
   const figure = (value: number | undefined) =>
-    value === undefined ? '-' : value.toLocaleString();
+    value === undefined ? '–' : value.toLocaleString();
 
   return (
     <>

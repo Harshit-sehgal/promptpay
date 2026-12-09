@@ -48,7 +48,7 @@ export function DebouncedInput({
 
   return (
     <label className={`block ${className}`.trim()}>
-      <span className="mb-1.5 block text-xs font-medium text-[var(--muted)]">{label}</span>
+      <span className="dash-eyebrow mb-1.5 block">{label}</span>
       <input
         type="text"
         value={text}
@@ -58,7 +58,7 @@ export function DebouncedInput({
         onChange={(event) =>
           setText(transform ? transform(event.target.value) : event.target.value)
         }
-        className="w-full px-3 py-2 text-sm"
+        className="h-9 w-full px-3 py-0 text-sm"
       />
     </label>
   );
@@ -77,11 +77,11 @@ export function SelectFilter({
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-medium text-[var(--muted)]">{label}</span>
+      <span className="dash-eyebrow mb-1.5 block">{label}</span>
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="px-3 py-2 text-sm"
+        className="h-9 px-3 py-0 text-sm"
       >
         {options.map((option) => (
           <option key={option.value || 'all'} value={option.value}>
@@ -139,16 +139,16 @@ export function Pager({
 }
 
 export function formatDay(iso: string | null | undefined): string {
-  if (!iso) return '-';
+  if (!iso) return '–';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '-';
+  if (Number.isNaN(date.getTime())) return '–';
   return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '-';
+  if (!iso) return '–';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '-';
+  if (Number.isNaN(date.getTime())) return '–';
   return date.toLocaleString(undefined, {
     year: 'numeric',
     month: 'short',

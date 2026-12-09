@@ -21,8 +21,9 @@ const PRODUCT_LINKS = [
   ['How it works', '/#how-it-works'],
   ['Privacy', '/#privacy'],
   ['Sponsors', '/#sponsors'],
+  ['Desktop widget', '/desktop'],
   ['Pricing', '/pricing'],
-  ['Comparison', '/comparison'],
+  ['Supported tools', '/comparison'],
 ] as const;
 
 const RESOURCE_LINKS = [
@@ -51,20 +52,21 @@ export default function SiteFooter() {
         <div className="site-footer__lead">
           <Link href="/" aria-label="Ateva home" className="site-footer__brand">
             <span className="site-footer__mark">
-              <BrandMark size={16} />
+              <BrandMark size={20} />
             </span>
-            <span className="site-footer__wordmark">Ateva</span>
+            <span className="brand-wordmark">ateva</span>
           </Link>
           <p className="site-footer__description">
-            Delivery verification for explicitly integrated AI-agent workflows.
+            Ateva shows one small, clearly labelled sponsored card while your AI coding agent works,
+            and nothing while you type or read code.
           </p>
         </div>
 
         <div className="grid grid-cols-2 gap-x-8 gap-y-8 py-10 sm:gap-10 lg:grid-cols-[1.4fr_1fr_1.35fr_1fr] lg:gap-12 lg:py-12">
           <div>
-            <p className="site-footer__heading">Product boundary</p>
+            <p className="site-footer__heading">What Ateva never sees</p>
             <p className="site-footer__note">
-              No source-code access. No prompt access. No terminal-output collection.
+              Your source code, your prompts or your terminal output.
             </p>
           </div>
 
@@ -132,7 +134,7 @@ export default function SiteFooter() {
           <button type="button" onClick={openCookieSettings} className="site-footer__cookie">
             Cookie settings
           </button>
-          <span>Private beta · rewards disabled</span>
+          <span>Private beta. Rewards are off.</span>
         </div>
       </div>
     </footer>

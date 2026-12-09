@@ -1,3 +1,5 @@
+import { humanizeEnum } from '@/lib/format';
+
 export function StatusBadge({
   status,
   kind = 'status',
@@ -60,16 +62,17 @@ export function StatusBadge({
   };
 
   const tone = getTone(normalizedStatus);
+  const label = humanizeEnum(normalizedStatus);
 
   return (
     <span
       className={`status-badge ${kind === 'metadata' ? 'status-badge--metadata' : ''}`}
       data-status-tone={tone}
       data-status-kind={kind}
-      aria-label={kind === 'metadata' ? normalizedStatus : `Status: ${normalizedStatus}`}
+      aria-label={kind === 'metadata' ? label : `Status: ${label}`}
     >
       {kind === 'status' && <span className="status-badge__dot" aria-hidden="true" />}
-      {normalizedStatus.replace(/_/g, ' ')}
+      {label}
     </span>
   );
 }

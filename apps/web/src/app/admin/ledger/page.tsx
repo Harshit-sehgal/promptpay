@@ -5,7 +5,12 @@ import { LoadingSpinner, StatCard } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Pill, type Tone } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { ledgerApi } from '@/lib/api/services';
-import { formatCurrency, formatCurrencyBreakdown, formatRelativeTime } from '@/lib/format';
+import {
+  formatCurrency,
+  formatCurrencyBreakdown,
+  formatRelativeTime,
+  humanizeEnum,
+} from '@/lib/format';
 
 interface Breakdown {
   earningsLedger: {
@@ -54,6 +59,7 @@ export default function AdminLedgerPage() {
       .then(([bdRes, histRes]: [{ data: Breakdown }, { data: LedgerHistoryResponse }]) => {
         setBreakdown(bdRes.data);
         setEntries(histRes.data.entries || []);
+        setError(null);
       })
       .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load ledger')))
       .finally(() => setLoading(false));
@@ -67,7 +73,7 @@ export default function AdminLedgerPage() {
 
   return (
     <>
-      <PageHeader title="Ledger & revenue" />
+      <PageHeader title="Ledger" />
 
       {loading && <LoadingSpinner />}
       {error && (
@@ -110,11 +116,6 @@ export default function AdminLedgerPage() {
                   USD: breakdown.platformLedger.revenueMinor,
                 },
               )}
-              subtitle={`Reserve: ${formatCurrencyBreakdown(
-                breakdown.platformLedger.reserveByCurrency ?? {
-                  USD: breakdown.platformLedger.reserveMinor,
-                },
-              )}`}
             />
           </div>
 
@@ -122,8 +123,8 @@ export default function AdminLedgerPage() {
             <PanelHeader title="Revenue split" />
             <div className="dash-grid dash-grid--3">
               <div>
-                <p className="dash-eyebrow">User share (60-80%)</p>
-                <p className="dash-mono text-lg text-[var(--ink)]">
+                <p className="dash-eyebrow">Developers</p>
+                <p className="dash-mono text-lg font-semibold text-[var(--ink)]">
                   {formatCurrencyBreakdown(
                     breakdown.earningsLedger.byCurrency ?? {
                       USD: breakdown.earningsLedger.confirmedMinor,
@@ -132,8 +133,8 @@ export default function AdminLedgerPage() {
                 </p>
               </div>
               <div>
-                <p className="dash-eyebrow">Platform (30-10%)</p>
-                <p className="dash-mono text-lg text-[var(--ink)]">
+                <p className="dash-eyebrow">Platform</p>
+                <p className="dash-mono text-lg font-semibold text-[var(--ink)]">
                   {formatCurrencyBreakdown(
                     breakdown.platformLedger.revenueByCurrency ?? {
                       USD: breakdown.platformLedger.revenueMinor,
@@ -142,8 +143,8 @@ export default function AdminLedgerPage() {
                 </p>
               </div>
               <div>
-                <p className="dash-eyebrow">Reserve (10%)</p>
-                <p className="dash-mono text-lg text-[var(--ink)]">
+                <p className="dash-eyebrow">Reserve</p>
+                <p className="dash-mono text-lg font-semibold text-[var(--ink)]">
                   {formatCurrencyBreakdown(
                     breakdown.platformLedger.reserveByCurrency ?? {
                       USD: breakdown.platformLedger.reserveMinor,
@@ -152,20 +153,24 @@ export default function AdminLedgerPage() {
                 </p>
               </div>
             </div>
+            <p className="mt-5 border-t border-[var(--hair)] pt-4 text-[13px] text-[var(--muted)]">
+              Each impression splits 60% to developers, 30% to the platform and 10% to reserve.
+              During the launch period the split is 80%, 10% and 10%.
+            </p>
           </Panel>
 
           {/* Filter */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-[var(--muted)]">Ledger:</span>
+          <div className="flex flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none]">
             {['', 'earnings', 'advertiser', 'platform'].map((k) => (
               <button
                 key={k || 'all'}
                 onClick={() => setLedgerKind(k)}
+                aria-pressed={ledgerKind === k}
                 className={`dash-btn dash-btn--sm ${
                   ledgerKind === k ? 'dash-btn--primary' : 'dash-btn--secondary'
                 }`}
               >
-                {k || 'All'}
+                {k ? k.charAt(0).toUpperCase() + k.slice(1) : 'All ledgers'}
               </button>
             ))}
           </div>
@@ -173,9 +178,7 @@ export default function AdminLedgerPage() {
           {/* Entries */}
           <Panel label="Ledger entries" flush>
             {entries.length === 0 ? (
-              <div className="py-12 text-center text-sm text-[var(--muted)]">
-                No ledger entries.
-              </div>
+              <p className="px-[22px] py-5 text-sm text-[var(--muted)]">No ledger entries.</p>
             ) : (
               <div
                 className="overflow-x-auto"
@@ -199,7 +202,7 @@ export default function AdminLedgerPage() {
                         <td>
                           <Pill tone={kindTone[e.ledgerKind]}>{e.ledgerKind}</Pill>
                         </td>
-                        <td className="capitalize">{e.entryType.replace('_', ' ')}</td>
+                        <td>{humanizeEnum(e.entryType)}</td>
                         <td className="dash-mono text-right">
                           {formatCurrency(e.amountMinor, e.currency)}
                         </td>

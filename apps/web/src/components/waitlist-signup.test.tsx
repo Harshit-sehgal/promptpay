@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+vi.mock('@ateva/ui', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+}));
+
+import { WaitlistSignup } from './waitlist-signup';
+
+const fetchMock = vi.fn();
+
+function fillAndSubmit(email: string, buttonName: RegExp) {
+  fireEvent.change(screen.getByLabelText(/^(work )?email$/i), { target: { value: email } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: buttonName }));
+}
+
+function sentBody() {
+  return JSON.parse(fetchMock.mock.calls[0][1].body as string);
+}
+
+describe('WaitlistSignup', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('asks a developer only for email and consent, and tags the signup', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup audience="developer" />);
+
+    expect(screen.queryByLabelText(/company/i)).toBeNull();
+    expect(screen.queryByLabelText(/country/i)).toBeNull();
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    await screen.findByText(/when beta access opens/i);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/marketing/waitlist');
+    expect(sentBody()).toEqual({ email: 'dev@example.com', consent: true, audience: 'developer' });
+  });
+
+  it('keeps the draft and shows no success when a developer signup fails', async () => {
+    fetchMock.mockResolvedValue({ ok: false });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /join the developer waitlist/i })).toBeTruthy(),
+    );
+    expect(screen.queryByText(/when beta access opens/i)).toBeNull();
+    expect((screen.getByLabelText(/^(work )?email$/i) as HTMLInputElement).value).toBe(
+      'dev@example.com',
+    );
+  });
+
+  it('shows the failure inline as an alert, and clears it on the next try', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/could not add you/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /join the developer waitlist/i }));
+    await screen.findByText(/when beta access opens/i);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('moves keyboard focus to the success message', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(document.activeElement).toBe(status));
+  });
+
+  it('lets a mistyped email be changed in place, keeping the draft', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@exmaple.com', /join the developer waitlist/i);
+    await screen.findByText('dev@exmaple.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
+
+    expect((screen.getByLabelText(/^email$/i) as HTMLInputElement).value).toBe('dev@exmaple.com');
+  });
+
+  it('sends the country code upper-cased', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup />);
+
+    fireEvent.change(screen.getByLabelText(/country/i), { target: { value: 'gb' } });
+    fillAndSubmit('ads@example.com', /join the advertiser waitlist/i);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentBody().country).toBe('GB');
+  });
+
+  it('sends a filled honeypot so the server can refuse the bot', async () => {
+    fetchMock.mockResolvedValue({ ok: false });
+    const { container } = render(<WaitlistSignup audience="developer" />);
+
+    fireEvent.change(container.querySelector('#wl-website')!, {
+      target: { value: 'https://spam.example' },
+    });
+    fillAndSubmit('bot@example.com', /join the developer waitlist/i);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentBody().website).toBe('https://spam.example');
+  });
+
+  it('keeps the advertiser form unchanged when no audience is given', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup />);
+
+    expect(screen.getByLabelText(/company/i)).toBeTruthy();
+    fillAndSubmit('ads@example.com', /join the advertiser waitlist/i);
+
+    await screen.findByText(/on the advertiser waitlist/i);
+    expect(sentBody()).not.toHaveProperty('audience');
+    expect(sentBody()).not.toHaveProperty('website');
+  });
+});

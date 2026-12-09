@@ -1,0 +1,15 @@
+{
+  "name": "ateva-desktop-widget-demo",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Demo of the Ateva desktop widget: tools plus one sponsor card. Not part of the pnpm workspace.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test view-rules.test.js todos.test.js minutes.test.js",
+    "smoke": "electron smoke.js"
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  }
+}

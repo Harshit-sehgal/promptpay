@@ -137,7 +137,7 @@ export default function AdvertiserBillingPage() {
     try {
       const res = await advertiserApi.createDepositSession(amountMinor, depositCurrency);
       const { url } = res.data as { sessionId: string; url: string };
-      // Redirect to the hosted checkout (Dodo Payments at launch — decision D1).
+      // Redirect to the hosted checkout (Dodo Payments at launch, decision D1).
       window.location.assign(url);
     } catch (err: unknown) {
       setDepositError(getErrorMessage(err, 'Failed to create deposit session'));
@@ -212,11 +212,11 @@ export default function AdvertiserBillingPage() {
           <Panel label="Deposit funds">
             <PanelHeader title="Deposit funds" />
             <p className="mb-5 text-sm text-[var(--copy)]">
-              Add funds to your account via Dodo Payments. Your balance is used to run ad campaigns.
+              Add funds through Dodo Payments. Your campaigns spend from this balance.
             </p>
 
             <div className="mb-4">
-              <label htmlFor="deposit-currency" className="mb-1.5 block">
+              <label htmlFor="deposit-currency" className="mb-1.5 block text-sm font-medium">
                 Deposit currency
               </label>
               <select
@@ -240,7 +240,7 @@ export default function AdvertiserBillingPage() {
             </div>
 
             {/* Amount presets */}
-            <div className="mb-4 flex flex-wrap gap-2">
+            <div className="dash-choices mb-4 flex flex-wrap gap-2">
               {depositPresetMinorUnits(depositCurrency).map((amount) => (
                 <button
                   key={amount.toString()}
@@ -251,6 +251,7 @@ export default function AdvertiserBillingPage() {
                     setCustomAmount('');
                     setDepositError(null);
                   }}
+                  aria-pressed={!showCustom && selectedMinor === amount}
                   className={`dash-btn dash-btn--md ${
                     !showCustom && selectedMinor === amount
                       ? 'dash-btn--primary'
@@ -267,6 +268,7 @@ export default function AdvertiserBillingPage() {
                   setSelectedMinor(null);
                   setDepositError(null);
                 }}
+                aria-pressed={showCustom}
                 className={`dash-btn dash-btn--md ${
                   showCustom ? 'dash-btn--primary' : 'dash-btn--secondary'
                 }`}
@@ -315,11 +317,11 @@ export default function AdvertiserBillingPage() {
               isLoading={depositing}
               variant="brand"
               size="md"
-              className="w-full sm:w-auto"
+              className="w-full disabled:!cursor-not-allowed disabled:!border-transparent disabled:!bg-[color-mix(in_srgb,var(--ink)_8%,var(--solid))] disabled:!text-[var(--muted)] disabled:!opacity-100 sm:w-auto"
             >
               {validAmount
-                ? `Deposit ${formatCurrency(validAmount, displayDepositCurrency)} via Dodo Payments`
-                : 'Select an amount to deposit'}
+                ? `Deposit ${formatCurrency(validAmount, displayDepositCurrency)}`
+                : 'Choose an amount'}
             </Button>
 
             {depositError && (
@@ -329,7 +331,7 @@ export default function AdvertiserBillingPage() {
             )}
 
             <p className="mt-4 text-xs text-[var(--muted)]">
-              Securely processed by Dodo Payments. Funds are available immediately after payment.
+              Your balance updates once the payment is confirmed.
             </p>
           </Panel>
 

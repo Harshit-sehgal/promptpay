@@ -90,15 +90,15 @@ describe('developer payout runtime readiness and removal', () => {
 
     expect(await screen.findByText('Available balance')).toBeTruthy();
     expect(screen.getByText('Payout method registration is temporarily disabled.')).toBeTruthy();
-    expect(
-      (screen.getByRole('button', { name: '+ Add method' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add method' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 
   it('renders only live-ready providers as selectable', async () => {
     render(<DevPayoutsPage />);
 
-    const add = await screen.findByRole('button', { name: '+ Add method' });
+    const add = await screen.findByRole('button', { name: 'Add method' });
     await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(add);
 

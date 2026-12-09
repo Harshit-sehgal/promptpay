@@ -5,6 +5,7 @@ import { LoadingSpinner } from '@/components';
 import { Notice, PageHeader, Panel, Pill, type Tone } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
+import { humanizeEnum } from '@/lib/format';
 
 interface AuditEntry {
   id: string;
@@ -28,7 +29,7 @@ interface AuditLogResponse {
 const PAGE_SIZE = 50;
 
 function roleTone(role: string): Tone {
-  return role === 'admin' ? 'warn' : 'neutral';
+  return role === 'admin' || role === 'super_admin' ? 'warn' : 'neutral';
 }
 
 export default function AdminAuditPage() {
@@ -72,34 +73,35 @@ export default function AdminAuditPage() {
 
   return (
     <>
-      <PageHeader title="Audit log" lede="Append-only record of admin and system actions" />
+      <PageHeader title="Audit log" lede="Append-only record of admin and system actions." />
 
       <div className="dash-bar flex flex-wrap items-end gap-3">
         <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-[var(--muted)]">Actor role</span>
+          <span className="dash-eyebrow mb-1.5 block">Actor role</span>
           <select
             id="admin-audit-actor"
             value={actorFilter}
             onChange={(e) => setActorFilter(e.target.value)}
-            className="px-4 py-2 text-sm"
+            className="h-9 px-4 py-0 text-sm"
           >
             <option value="">All actors</option>
             <option value="admin">Admin</option>
+            <option value="super_admin">Super admin</option>
             <option value="support">Support</option>
             <option value="system">System</option>
           </select>
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-[var(--muted)]">
-            Action (current page)
+          <span className="dash-eyebrow mb-1.5 block" title="Filters the rows on this page">
+            Action
           </span>
           <input
             id="admin-audit-action"
             type="text"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            placeholder="Filter by action..."
-            className="px-4 py-2 text-sm"
+            placeholder="Filter by action…"
+            className="h-9 px-4 py-0 text-sm"
           />
         </label>
       </div>
@@ -113,10 +115,9 @@ export default function AdminAuditPage() {
 
       <Panel label="Audit log" flush>
         {visibleEntries.length === 0 && !loading ? (
-          <div className="py-12 text-center text-sm text-[var(--muted)]">
-            No audit entries match the current filters. Audit log will populate as actions are
-            recorded.
-          </div>
+          <p className="px-[22px] py-5 text-sm text-[var(--muted)]">
+            No audit entries match the current filters.
+          </p>
         ) : (
           <div
             className="overflow-x-auto"
@@ -137,20 +138,25 @@ export default function AdminAuditPage() {
               <tbody>
                 {visibleEntries.map((e) => (
                   <tr key={e.id}>
-                    <td className="text-xs">{new Date(e.createdAt).toLocaleString()}</td>
-                    <td className="text-xs">
-                      <Pill tone={roleTone(e.actorRole)}>{e.actorRole}</Pill>
+                    <td className="text-xs tabular-nums">
+                      {new Date(e.createdAt).toLocaleString('en-US', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
                     </td>
-                    <td className="dash-mono text-xs text-[var(--ink)]">{e.action}</td>
+                    <td className="text-xs">
+                      <Pill tone={roleTone(e.actorRole)}>{humanizeEnum(e.actorRole)}</Pill>
+                    </td>
+                    <td className="text-xs text-[var(--ink)]">{humanizeEnum(e.action)}</td>
                     <td className="text-xs">
                       {e.targetType && (
                         <span>
-                          {e.targetType} ·{' '}
-                          <span className="dash-mono">{e.targetId?.slice(0, 8)}</span>
+                          {humanizeEnum(e.targetType)}{' '}
+                          <span className="text-[var(--muted)]">{e.targetId?.slice(0, 8)}</span>
                         </span>
                       )}
                     </td>
-                    <td className="dash-mono text-xs">{e.ip || '—'}</td>
+                    <td className="dash-code text-xs text-[var(--muted)]">{e.ip}</td>
                   </tr>
                 ))}
               </tbody>
@@ -161,7 +167,7 @@ export default function AdminAuditPage() {
 
       <div className="dash-bar flex items-center justify-between text-sm">
         <span className="text-[var(--muted)]">
-          {total.toLocaleString()} entries · page {page} of {totalPages}
+          {total.toLocaleString()} entries, page {page} of {totalPages}
         </span>
         <div className="flex gap-2">
           <button

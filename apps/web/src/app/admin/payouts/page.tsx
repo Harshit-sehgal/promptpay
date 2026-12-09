@@ -6,7 +6,12 @@ import { Notice, PageHeader, Panel, Stat } from '@/components/dash';
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { formatCurrency, formatCurrencyBreakdown, formatRelativeTime } from '@/lib/format';
+import {
+  formatCurrency,
+  formatCurrencyBreakdown,
+  formatRelativeTime,
+  humanizeEnum,
+} from '@/lib/format';
 
 import {
   authoritativePayoutAmountMinor,
@@ -256,19 +261,21 @@ export default function AdminPayoutsPage() {
 
   return (
     <>
-      <PageHeader title="Payout requests" lede="Approve or reject pending developer payouts" />
+      <PageHeader title="Payout requests" lede="Approve or reject pending developer payouts." />
 
       {/* Summary */}
-      <Panel label="Payout summary">
-        <div className="grid grid-cols-2 gap-4">
-          <Stat label="Pending payouts" value={payouts.length} />
-          <Stat
-            label="Total amount"
-            value={<span className="break-words">{totalSummary}</span>}
-            chip
-          />
-        </div>
-      </Panel>
+      {payouts.length > 0 && (
+        <Panel label="Payout summary">
+          <div className="grid grid-cols-2 gap-4">
+            <Stat label="Pending payouts" value={payouts.length} />
+            <Stat
+              label="Total amount"
+              value={<span className="break-words">{totalSummary}</span>}
+              chip
+            />
+          </div>
+        </Panel>
+      )}
 
       {loading && <LoadingSpinner />}
       {error && (
@@ -279,9 +286,7 @@ export default function AdminPayoutsPage() {
 
       {payouts.length === 0 && !loading ? (
         <Panel label="No pending payouts">
-          <p className="py-6 text-center text-sm text-[var(--muted)]">
-            No pending payouts. Queue clear.
-          </p>
+          <p className="text-sm text-[var(--muted)]">No pending payouts.</p>
         </Panel>
       ) : (
         <Panel label="Pending payouts" flush>
@@ -295,7 +300,7 @@ export default function AdminPayoutsPage() {
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--copy)]">
                       <span>
-                        via {p.payoutAccount.provider} — {p.payoutAccount.destination}
+                        via {p.payoutAccount.provider}, {p.payoutAccount.destination}
                       </span>
                       {p.payoutAccount.isVerified === false && (
                         <span className="font-semibold text-[var(--ink)]">· unverified</span>
@@ -304,10 +309,10 @@ export default function AdminPayoutsPage() {
                         <span className="font-semibold text-[var(--ink)]">· frozen</span>
                       )}
                     </p>
-                    <p className="dash-mono mt-1 text-xs text-[var(--muted)]">
+                    <p className="dash-code mt-1 text-xs text-[var(--muted)]">
                       Account {p.payoutAccount.id}
                     </p>
-                    <p className="dash-eyebrow mt-1">{p.status.replace('_', ' ')}</p>
+                    <p className="dash-eyebrow mt-1">{humanizeEnum(p.status)}</p>
                     {p.payoutAccount.isFrozen && (
                       <p className="mt-2 text-xs text-[var(--ink)]">
                         Outbound processing is blocked until this payout account is unfrozen.
@@ -340,7 +345,7 @@ export default function AdminPayoutsPage() {
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--primary dash-btn--sm"
                       >
-                        {processing === p.id ? 'Working...' : 'Verify method'}
+                        {processing === p.id ? 'Working…' : 'Verify method'}
                       </button>
                     )}
                     {(p.status === 'requested' || p.status === 'under_review') && (
@@ -349,7 +354,7 @@ export default function AdminPayoutsPage() {
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--primary dash-btn--sm"
                       >
-                        {processing === p.id ? 'Working...' : 'Approve'}
+                        {processing === p.id ? 'Working…' : 'Approve'}
                       </button>
                     )}
                     {p.status === 'approved' && (
@@ -363,7 +368,7 @@ export default function AdminPayoutsPage() {
                         }
                         className="dash-btn dash-btn--primary dash-btn--sm"
                       >
-                        {processing === p.id ? 'Working...' : 'Process'}
+                        {processing === p.id ? 'Working…' : 'Process'}
                       </button>
                     )}
                     {p.status === 'processing' && (
@@ -372,7 +377,7 @@ export default function AdminPayoutsPage() {
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--primary dash-btn--sm"
                       >
-                        {processing === p.id ? 'Working...' : 'Mark paid'}
+                        {processing === p.id ? 'Working…' : 'Mark paid'}
                       </button>
                     )}
                     {p.status === 'processing' && (
@@ -396,7 +401,7 @@ export default function AdminPayoutsPage() {
                     {p.user?.email || p.user?.name || p.userId}
                   </a>
                   {p.user?.trustLevel && (
-                    <span className="ml-2">· trust {p.user.trustLevel.replace(/_/g, ' ')}</span>
+                    <span className="ml-2">· {humanizeEnum(p.user.trustLevel)}</span>
                   )}
                   <span className="mx-2">·</span>
                   Requested {formatRelativeTime(p.createdAt)}
@@ -424,10 +429,10 @@ export default function AdminPayoutsPage() {
                 : 'Unfreeze payout account'}
             </h3>
             <p className="mb-1 text-sm text-[var(--copy)]">
-              {accountAction.payout.payoutAccount.provider} —{' '}
+              {accountAction.payout.payoutAccount.provider},{' '}
               {accountAction.payout.payoutAccount.destination}
             </p>
-            <p className="dash-mono mb-4 text-xs text-[var(--muted)]">
+            <p className="dash-code mb-4 text-xs text-[var(--muted)]">
               {accountAction.payout.payoutAccount.id}
             </p>
             <label htmlFor="payout-account-action-reason" className="mb-1 block text-xs">
@@ -462,7 +467,7 @@ export default function AdminPayoutsPage() {
                 }`}
               >
                 {processing === accountAction.payout.id
-                  ? 'Working...'
+                  ? 'Working…'
                   : accountAction.mode === 'freeze'
                     ? 'Confirm freeze'
                     : 'Confirm unfreeze'}
@@ -569,7 +574,7 @@ export default function AdminPayoutsPage() {
                 disabled={processing === approveModalFor.id}
                 className="dash-btn dash-btn--primary dash-btn--md"
               >
-                {processing === approveModalFor.id ? 'Working...' : 'Approve'}
+                {processing === approveModalFor.id ? 'Working…' : 'Approve'}
               </button>
             </div>
           </>
@@ -602,7 +607,7 @@ export default function AdminPayoutsPage() {
                 <input
                   value={reconcileProviderTxId}
                   onChange={(e) => setReconcileProviderTxId(e.target.value)}
-                  placeholder="txn_..."
+                  placeholder="txn_…"
                   className="w-full px-4 py-3"
                 />
               </div>
@@ -650,7 +655,7 @@ export default function AdminPayoutsPage() {
                 disabled={processing === reconcileModalFor.id}
                 className="dash-btn dash-btn--primary dash-btn--md"
               >
-                {processing === reconcileModalFor.id ? 'Working...' : 'Mark paid'}
+                {processing === reconcileModalFor.id ? 'Working…' : 'Mark paid'}
               </button>
             </div>
           </>

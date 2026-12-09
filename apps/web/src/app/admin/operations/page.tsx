@@ -5,7 +5,12 @@ import { LoadingSpinner, StatCard } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Pill, type Tone } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { formatCurrency, formatCurrencyBreakdown, formatRelativeTime } from '@/lib/format';
+import {
+  formatCurrency,
+  formatCurrencyBreakdown,
+  formatRelativeTime,
+  humanizeEnum,
+} from '@/lib/format';
 
 interface MoneyIntegrityReport {
   timestamp: string;
@@ -201,7 +206,7 @@ export default function AdminOperationsPage() {
           <div className="dash-grid dash-grid--4">
             <StatCard
               label="Money integrity"
-              value={integrity.status}
+              value={humanizeEnum(integrity.status)}
               subtitle={`Checked ${formatRelativeTime(integrity.timestamp)}`}
             />
             <StatCard
@@ -210,11 +215,6 @@ export default function AdminOperationsPage() {
             />
             <StatCard label="Campaign mismatches" value={String(campaignDiscrepancies.length)} />
             <StatCard label="Negative balances" value={String(negativeBalances.length)} />
-            <StatCard
-              label="Legacy refund rows"
-              value={String(refunds.length)}
-              subtitle="Reconciliation required"
-            />
           </div>
 
           {(campaignDiscrepancies.length > 0 || negativeBalances.length > 0) && (
@@ -254,7 +254,7 @@ export default function AdminOperationsPage() {
             <>
               Legacy archive refund rows
               <span className="mt-1 block text-xs font-normal text-[var(--muted)]">
-                Read-only anomalies; reconcile against Stripe and webhook ledgers
+                Read-only. Reconcile these against Stripe and the webhook ledgers.
               </span>
             </>
           }
@@ -262,7 +262,7 @@ export default function AdminOperationsPage() {
         />
 
         {refunds.length === 0 ? (
-          <p className="px-[22px] py-5 text-sm text-[var(--muted)]">
+          <p className="px-[22px] pb-6 pt-2 text-sm text-[var(--muted)]">
             No legacy archive refund rows require review.
           </p>
         ) : (
@@ -318,7 +318,7 @@ export default function AdminOperationsPage() {
             action={<span className="text-xs text-[var(--muted)]">{tools.length} configured</span>}
           />
           {tools.length === 0 ? (
-            <p className="px-[22px] py-5 text-sm text-[var(--muted)]">
+            <p className="px-[22px] pb-6 pt-2 text-sm text-[var(--muted)]">
               No tool integrations configured.
             </p>
           ) : (
@@ -329,16 +329,34 @@ export default function AdminOperationsPage() {
                     <p className="truncate text-sm font-medium text-[var(--ink)]">
                       {tool.name || tool.slug}
                     </p>
-                    <p className="truncate text-xs text-[var(--muted)]">{tool.type || tool.slug}</p>
+                    {(() => {
+                      const sub = tool.type || tool.slug;
+                      const norm = (v: string) => v.toLowerCase().replace(/[_\s-]/g, '');
+                      const name = tool.name || tool.slug;
+                      return norm(sub) === norm(name) ||
+                        norm(sub) === norm(name.split(/\s+/)[0]!) ? null : (
+                        <p className="truncate text-xs text-[var(--muted)]">{humanizeEnum(sub)}</p>
+                      );
+                    })()}
                   </div>
                   <button
+                    type="button"
+                    role="switch"
+                    aria-checked={tool.isActive}
+                    aria-label={`${tool.name || tool.slug} enabled`}
                     onClick={() => toggleTool(tool)}
                     disabled={busyTool === tool.slug}
-                    className={`dash-btn dash-btn--sm ${
-                      tool.isActive ? 'dash-btn--primary' : 'dash-btn--secondary'
+                    className={`relative inline-flex h-[30px] w-[50px] shrink-0 items-center rounded-full transition-colors duration-200 disabled:opacity-60 motion-reduce:transition-none ${
+                      tool.isActive
+                        ? 'bg-[var(--focal)]'
+                        : 'bg-[color-mix(in_srgb,var(--ink)_16%,var(--solid))]'
                     }`}
                   >
-                    {busyTool === tool.slug ? 'Saving...' : tool.isActive ? 'Active' : 'Inactive'}
+                    <span
+                      className={`absolute top-[2px] h-[26px] w-[26px] rounded-full bg-white shadow-[0_2px_4px_rgb(0_0_0/0.2)] transition-[left] duration-200 motion-reduce:transition-none ${
+                        tool.isActive ? 'left-[22px]' : 'left-[2px]'
+                      }`}
+                    />
                   </button>
                 </div>
               ))}
@@ -346,13 +364,13 @@ export default function AdminOperationsPage() {
           )}
         </Panel>
 
-        <Panel label="Webhook events" flush>
+        <Panel label="Webhook events" flush className="self-start">
           <PanelHeader
             title={
               <>
                 Webhook events
                 <span className="mt-1 block text-xs font-normal text-[var(--muted)]">
-                  {webhooks?.total ?? 0} total matching events
+                  {webhooks?.total ?? 0} matching
                 </span>
               </>
             }
@@ -361,15 +379,17 @@ export default function AdminOperationsPage() {
                 <input
                   value={webhookProvider}
                   onChange={(e) => setWebhookProvider(e.target.value)}
-                  placeholder="provider"
-                  className="w-28 px-3 py-2 text-xs"
+                  placeholder="Provider"
+                  aria-label="Filter by provider"
+                  className="h-9 w-28 px-3 py-0 text-xs"
                 />
                 <select
+                  aria-label="Filter by status"
                   value={webhookStatus}
                   onChange={(e) => setWebhookStatus(e.target.value)}
-                  className="px-3 py-2 text-xs"
+                  className="h-9 px-3 py-0 text-xs"
                 >
-                  <option value="">All</option>
+                  <option value="">All statuses</option>
                   <option value="pending">Pending</option>
                   <option value="processed">Processed</option>
                   <option value="failed">Failed</option>
@@ -379,7 +399,7 @@ export default function AdminOperationsPage() {
           />
 
           {webhookEvents.length === 0 ? (
-            <p className="px-[22px] py-5 text-sm text-[var(--muted)]">
+            <p className="px-[22px] pb-6 pt-2 text-sm text-[var(--muted)]">
               No webhook events match the current filters.
             </p>
           ) : (
@@ -391,11 +411,13 @@ export default function AdminOperationsPage() {
                       <p className="truncate text-sm font-medium text-[var(--ink)]">
                         {event.eventType}
                       </p>
-                      <p className="dash-mono truncate text-xs text-[var(--muted)]">
-                        {event.provider} · {event.eventId}
+                      <p className="dash-code truncate text-xs text-[var(--muted)]">
+                        {event.provider}, {event.eventId}
                       </p>
                     </div>
-                    <Pill tone={statusTone(event.processingStatus)}>{event.processingStatus}</Pill>
+                    <Pill tone={statusTone(event.processingStatus)}>
+                      {humanizeEnum(event.processingStatus)}
+                    </Pill>
                   </div>
                   {event.error && (
                     <p className="mt-2 line-clamp-2 text-xs text-[var(--copy)]">{event.error}</p>
@@ -403,7 +425,7 @@ export default function AdminOperationsPage() {
                   <p className="mt-2 text-xs text-[var(--muted)]">
                     Received {formatRelativeTime(event.createdAt)}
                     {event.processedAt
-                      ? ` · processed ${formatRelativeTime(event.processedAt)}`
+                      ? `, processed ${formatRelativeTime(event.processedAt)}`
                       : ''}
                   </p>
                 </div>

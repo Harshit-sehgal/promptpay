@@ -23,6 +23,807 @@
   stash machinery produced phantom commits); if a commit is made with hooks
   bypassed, run `pnpm lint` + `pnpm typecheck` manually before pushing.
 
+## Resolved 2026-12-09 — site-wide copy and design pass (no AI-slop tells)
+
+Every public, auth and dashboard page was reviewed against the homepage (the
+owner's own design and the reference) by screenshot reviewers, and fixed.
+Rules that now hold, so new work keeps them:
+
+- **No em dashes in visible text.** Page titles are `X - Ateva`; placeholders
+  in tables are words (`Unknown date`, `Not scheduled`, `None`, `Never`).
+  Use commas, colons or full stops in prose. `…` (one glyph), never `...`.
+- **Status page follows Apple System Status:** one summary line with a single
+  dot, then a ruled list where only the state word is coloured
+  (`.status-board*` in `globals.css`). No cards, no banner, no per-row dots.
+- **Raw enum values are never shown.** Use `humanizeEnum` from
+  `apps/web/src/lib/format.ts` (`pending_review` -> `Pending review`);
+  `StatusBadge` uses it. CSS `text-transform: capitalize` was removed because
+  it produced Title Case. Tests that `vi.mock('@/lib/format')` must export it.
+- **Legal pages share `components/legal-document.tsx`** (utility width, no back
+  link, `Last updated July 19, 2026`). Public utility pages (pricing, FAQ,
+  security, contact, manifesto, comparison, feedback) use the same
+  `mx-auto max-w-3xl` column and left-aligned h1.
+- **Segmented filters use `aria-pressed`** on `.dash-btn` (styled anywhere,
+  not only inside `.dash-bar`); no "Filter:" captions in front of them.
+- **Payout state is honest while earnings are off:** the developer overview
+  reads `useWaitLaunchMode`/`earningsAreLive` and shows "Payouts off during
+  beta" instead of a green "Ready for payouts".
+- **Toggles are switches** (`role="switch"`, `aria-checked`), not buttons that
+  read "Active"/"Inactive". Tables are `<table>`s with a `<tfoot>` for totals,
+  not div grids with share bars.
+- **Empty states state the fact** ("No open flags.") with no advice or jokes
+  ("The queue is clean.").
+- **The changelog's earlier entries were removed** because they described
+  releases that never happened; it now says release notes start when the beta
+  opens.
+- **Switches show state on their own**, with no "On"/"Off" words beside
+  them, and helper text describes the setting ("A labelled sponsored card
+  appears while your agent works."), not how to turn it off.
+- **Phones scroll; they don't wrap or clip:** filter rows (`.dash-bar` with
+  `aria-pressed` buttons) and wide tables scroll sideways with a right-edge
+  fade (`globals.css`, end of file); code boxes scroll instead of breaking a
+  command mid-token.
+- **Numbered legal headings wrap the number** in
+  `<span className="mr-1.5 tabular-nums">`, as Terms and the GDPR DPA do.
+- **Dashboard fields share one line box** (`line-height: 1.5rem` in the base
+  layer), so a select sits level with an input.
+
+Owner items, settled from the code on 2026-12-09:
+
+- `/desktop` now states the published 60% rate like Terms, FAQ and the
+  developer page (`ledger-math.trait.ts` `USER_BPS = 6000n`). The 80%
+  launch-incentive split is not published on any page; publish it in one
+  place first if it should be advertised.
+- `/admin/operations` mentions Stripe only for "Legacy archive refund rows",
+  which are Stripe-era rows; that is accurate, so it stays.
+- The GDPR DPA payout providers (PayPal, Wise, Payoneer, Razorpay) are real
+  `PayoutProvider` enum values with provider code, and Privacy's "payout
+  details you provide" matches the payout-method flow, so legal copy stays.
+  "Reward marketplace" (DPA) and "high-intent developer audience" (Terms)
+  were marketing phrases and now read plainly.
+- Security reports go through `/feedback`. No dedicated address exists and
+  none was invented; add one (and `/.well-known/security.txt`) when the owner
+  has a real mailbox.
+- `/advertiser/billing` does not contradict the homepage: the API refuses
+  deposit sessions unless the `deposits/global` runtime flag is on, and it
+  defaults to off (`runtime-config.service.ts` `isDepositsEnabled`).
+
+## Resolved 2026-12-09 — CodeQL double-escaping alert in the widget demo
+
+CodeQL (`js/double-escaping`, high) failed PR #181 on
+`demos/desktop-widget/main.js`: the XDG autostart `Exec=` quoting ran two
+chained `.replace()` passes (spec quoting, then backslash doubling). The two
+layers now run as one lookup-table replacement, so each character is escaped
+once. Output is byte-identical to the old two-pass version; checked with node
+on paths containing backslashes, quotes, backticks, `$`, `%`, spaces
+and an empty string.
+
+## Scheduled production backup (2026-12-09)
+
+`.github/workflows/backup.yml` dumps the production schema daily at 03:17 UTC
+(and on demand) with `pg_dump` 17, encrypts it with age to the owner's public
+key, keeps only the `.age` file as a 30-day artifact (the repository is public),
+then restores the plaintext dump into a throwaway Postgres and fails if no
+tables or migrations come back. It runs in its own `production-backup`
+environment because `production` requires a reviewer. `scripts/backup-db.sh`
+gained `BACKUP_SCHEMA` (Supabase's own schemas do not restore into plain
+Postgres) and now drops Prisma-only URL parameters (`schema`, `pgbouncer`, ...)
+that libpq rejects. Rehearsed locally against a throwaway Postgres 17 with a
+Supabase-like `auth` schema: dump, decrypt, restore and `verify-backup.mjs`
+passed (62 tables, ledger invariant), the `auth` schema stayed out, and a wrong
+password failed the run with nothing uploaded. Not yet run against production:
+it needs the owner to create the environment with `BACKUP_DATABASE_URL`
+(session pooler) and `BACKUP_AGE_RECIPIENT`, merge to `main`, and run it once.
+Setup: `docs/ops/backup-restore-runbook.md` §3.1.
+
+## Resolved 2026-12-08 — hidden-bug sweep (web, BFF proxy, reports, storage)
+
+The BFF catch-all proxy (`apps/web/src/app/api/[...proxy]/route.ts`) had no
+timeout. A hung API held the request open until the platform killed it. Calls
+now abort after `BFF_API_TIMEOUT_MS` (15 s) and return 504; export paths
+(`/export`, `/export-data`) get 120 s. An unreachable API returns 502 instead of
+throwing. An empty or non-JSON body on a JSON response keeps the upstream status
+(an empty 401 used to become a 500, which skipped the client's refresh).
+Non-JSON bodies are served as `text/plain` when the upstream sent HTML or no
+type, with `X-Content-Type-Options: nosniff`. `Content-Disposition` is passed
+through.
+
+Advertiser CSV export was broken end to end. The API sent CSV without a CSV
+type, the page fetched it outside the axios client (no refresh, no step-up), and
+`coerceBigInts` turned a `Blob` into `{}`. Now the API sets `text/csv` plus an
+attachment filename. `advertiserApi.exportReportsCsv` fetches a `Blob` through
+the client, and `coerceBigInts` passes Blobs untouched. An export failure shows
+the server's message, read out of the Blob. `getReports` threw on
+`Prisma.join([])` for an advertiser with no campaigns, so every new
+advertiser's Reports page returned a 500. It now returns an empty report. The
+Reports page's campaign filter dropped every other campaign from its own
+dropdown. Options now merge across responses. A custom range that ends before
+it starts, or spans more than 366 days, is refused with a `role="status"`
+message instead of being sent.
+
+Smaller fixes:
+
+- **Storage.** `localStorage` calls that throw when storage is blocked (Safari
+  private mode, enterprise policy) go through `apps/web/src/lib/safe-storage.ts`
+  or a try block (auth context, admin security, privacy page, consent
+  preferences). Sign-in no longer fails there. The dead `lastDashboard` writes
+  are gone.
+- **Consent re-prompt.** A failed save now says so instead of closing silently.
+- **Dates.** `formatDate` returns "—" for an invalid date instead of
+  "Invalid Date".
+- **Login link.** The login page says "Create an account" only when the
+  runtime config reports `signupMode: 'open'`, and "Join the waitlist"
+  otherwise.
+- **Tray demo.**
+  - Start no longer shows 50:01, and Pause keeps the exact seconds left.
+  - Only presence changes are announced. The per-second countdown sits outside
+    the live region.
+  - Dark-mode borders beat the global `html.dark *` rule.
+  - The homepage now carries it in a `#desktop` section, linked to `/desktop`.
+- **a11y e2e.** `/desktop` is now in the per-palette checks.
+
+A live probe of every API route on the throwaway stack sent junk ids, query
+params and bodies as developer, advertiser and super_admin. It found seven list
+endpoints that answered 500 to a bad filter: `GET /developer/earnings`,
+`/advertiser/campaigns`, `/admin/users` (`status`, `role`),
+`/admin/campaigns/pending`, `/admin/fraud` (comma list), `/admin/waitlist` and
+`/fraud/flags` (`severity`). Each cast the raw string into a Prisma enum.
+`/fraud/flags` also passed `parseInt('abc')` (NaN) and a negative page straight
+to `skip`/`take`, with no limit cap. All now go through
+`apps/api/src/common/utils/enum-query.ts` (`parseEnumQuery` /
+`parseEnumListQuery`) and answer 400; `/fraud/flags` paging is parsed and
+clamped to 1–100. After the fix, all 73 GET routes return no 5xx. All 103
+write routes return no 5xx either, apart from the deliberate 503 from the
+Stripe/Dodo webhooks when the provider is unconfigured. A separate pass covered
+logout, session revoke and both delete-account routes with fresh accounts. Each
+bad input got a 4xx, and a revoked session is refused afterwards.
+
+A Playwright crawl visited all 52 pages as anonymous, developer, advertiser
+and super_admin, in light and dark. It found no page errors, no 5xx, and no
+"NaN", "undefined", "Invalid Date" or "[object Object]" text. It also caught the
+production CSP blocking Google Identity Services' button stylesheet
+(`accounts.google.com/gsi/style`), so the Google sign-in button rendered
+unstyled. `apps/web/src/lib/csp.js` now allows that stylesheet in `style-src`
+and `https://accounts.google.com/gsi/` in `connect-src`, and the re-crawl shows
+no CSP violations. What remains locally is Google refusing the localhost
+origin, which is the OAuth client's setting, not code.
+
+The web client now decodes a JSON error body that arrived as a `Blob` (any
+`responseType: 'blob'` request) before its step-up check. A step-up refusal on
+a download therefore still opens the prompt, and callers read `{ message }`
+as usual. The CLI's waitlist link used the API origin, which pointed a local
+API at `localhost:4002`. A local API now links to `WEB_BASE_URL`, or
+`http://localhost:3000` when that is unset.
+
+Last, the parts no HTTP probe or page crawl reaches:
+
+- **VS Code extension, wait detector** (`apps/vscode-extension/src/wait-detector.ts`):
+  - If an inactivity check ran while the window was unfocused, the loop
+    stopped, and refocusing did not restart it. A developer who came back and
+    read AI output without typing was never detected.
+  - The terminal 3 s timer and a task's end could each close a later,
+    unrelated wait. Each now ends only the wait it started.
+  - The edit burst that ends a wait never decayed, so three edits minutes
+    apart ended it. They must now fall within 1.5 s of each other.
+  - Covered by `wait-detector.lifecycle.spec.ts` (4 tests, all red before the
+    fix).
+- **VS Code extension, quiet hours** were compared as text, so a
+  settings.json value like `"9:00"` sorted after `"22:00"` and silenced ads
+  for most of the day. `config.ts` now parses times to minutes, and a
+  malformed value falls back to the default.
+- **CLI.** It printed two loopback warnings. The remaining one now recognises
+  `[::1]`: `URL.hostname` keeps the brackets, so `'::1'` never matched.
+- **API background crons.** All 14 started against the throwaway DB and logged
+  no errors during the probe runs.
+- **Shared packages.** `agent-protocol` (26), `shared` (77) and `config` (25)
+  pass, and `db`/`ui` typecheck. `shared/src/currency.ts` and `auction.ts`
+  (bigint sampling, exact decimal parsing) were read and hold up.
+
+Files read in full after that:
+
+- **Extension, `api-client.ts`.** A non-JSON error body made `JSON.parse` throw
+  a bare `SyntaxError`. That covers the HTML 502/503 a gateway or CDN returns.
+  The error was never retried, even though 5xx is meant to be, and it hid the
+  status. Such a body now counts as empty, so 5xx is retried and the error
+  carries its `statusCode`. A 2xx that is not JSON is still an error.
+  `test/api-client.test.ts` adds 2 tests, red before the fix. The CLI client
+  already handled this.
+- **`packages/config`.** `z.coerce.number()` read a blank `VAR=` as 0, so a
+  blank `REDIS_CONNECT_TIMEOUT_MS`, `THROTTLE_*`, `API_PORT` and the like
+  failed validation and stopped the API booting. All 28 numeric variables now
+  treat blank as unset, as the allowlists already did. Added 2 tests in
+  `index.spec.ts`.
+- **Read, no change needed:**
+  - `ad-panel.ts` (escaping and CSP are sound);
+  - `agent-bridge-client.ts`;
+  - `agent-protocol/src/index.ts`. The CLI projects hook payloads to an
+    allowlist before sanitizing, so `cwd`/`transcript_path` never reach the
+    forbidden-field check.
+- **`attention-state-machine.ts` could keep two owners.** The lease was
+  refreshed only on observation events, so an owner that stayed visible with no
+  events for longer than 60 s kept calling itself owner while a second surface
+  took the lease. `isOwner()` now also checks that the lease is still this
+  surface's and unexpired, and a new `heartbeat()` renews it or demotes the
+  surface to `foreground_not_visible`. The module is still not wired into the
+  extension. Spec updated, plus a test that a heartbeating owner survives past
+  the lease length.
+- **Creative approve/reject could act on a version the reviewer never saw.**
+  Approve and reject did a plain update by id. A creative edited (or decided by
+  another admin) between page load and click got the stale decision.
+  `approveCreative`/`rejectCreative` now take an optional `reviewedUpdatedAt`
+  (409 `CREATIVE_CHANGED` on mismatch) and write with a compare-and-set
+  `updateMany` on the prior status (409 when 0 rows change). The admin campaigns
+  page sends the creative's `updatedAt`. 2 new tests in `campaign.service.spec.ts`.
+- **Payout-account verify** was checked for the same race: a destination change
+  creates a new row and deactivates the old one, so a verify can never approve a
+  destination the admin did not review. No change.
+- **Signed-in feedback was recorded as anonymous.** `POST /feedback` had no
+  JWT guard, so `req.user` was never set and every submission was audited as
+  `anonymous` (and the role was hard-coded `developer` when it was set). New
+  `common/guards/optional-jwt-auth.guard.ts` identifies a valid token and never
+  rejects; the controller passes the real role. Checked live through the BFF
+  (`__Host-access_token` cookie): signed-in rows carry the user id and role, and
+  no-token and bad-token requests still succeed as anonymous.
+- **Admin audit log:** the actor filter had no `super_admin` option (super
+  admin actions are logged as `super_admin`, so they could not be filtered to),
+  and `from`/`to` were plain strings, so a non-date reached Prisma as Invalid
+  Date. Added the option (and the admin tone for it) and `@IsDateString()` on
+  both. Tests: `admin/dto/audit-log-query.dto.spec.ts`,
+  `app/admin/audit/page.test.tsx`.
+- **A saturated database answered 500.** Under heavy machine load an e2e
+  account deletion failed with Prisma P2028 ("Unable to start a transaction in
+  the given time"), which the exception filter turned into a generic 500.
+  P2024 (pool timeout), P2028 and P2034 (serialization conflict) never commit
+  and are safe to retry, so the filter now answers 503 with `Retry-After: 1` and
+  "The service is busy. Please try again." The web client already shows its
+  try-again message for 503. Tests in `http-exception.filter.spec.ts`. The
+  same load made the signup gate fail closed (403 `SIGNUPS_CLOSED`), which is
+  intended.
+- **Fraud spike check added amounts across currencies.**
+  `checkRapidEarningSpike` summed `amountMinor` for every currency, so 3000 US
+  cents plus 3000 yen counted as 6000 and could raise a flag. It now groups by
+  currency and compares each currency only with its own trailing average; the
+  flag evidence records the currency. 2 tests in `fraud.service.spec.ts`.
+- **Date-only `to` dropped the whole end day** in developer earnings and the
+  admin audit log (`lte` midnight). The reports helper already handled this,
+  so it moved to `common/utils/date-range.ts` (`buildDateRangeFilter`, with an
+  optional span cap; reports keep their 366-day cap) and all three use it.
+  Tests in `date-range.spec.ts` and `developer.service.spec.ts`.
+- **A `support` user had no usable screen.** They were sent to `/developer`
+  and saw "Access denied", although the API grants `support` device recovery
+  (list devices, issue recovery tokens) plus a few payout-account, fraud and
+  audit-outbox routes. The web UI now follows what the API allows: `support`
+  lands on `/admin/devices`, and the admin layout admits it. Admin nav entries
+  carry `roles` (`lib/nav-access.ts`); the sidebar hides entries a role cannot
+  open, and `ProtectedRoute` refuses those pages (and pages under them). Only
+  Device recovery and Account security are open to `support`, because every
+  other admin page calls admin-only endpoints. Verified in the browser as a real
+  `support` account. Tests: `nav-access.test.ts`, `protected-route.test.tsx`,
+  `sidebar.test.tsx`, `auth-routing.test.ts`. Still no endpoint assigns the role.
+- **A second render could move the render time later.** `recordRendered`
+  checked `renderedAt` and then did a plain update, so two concurrent renders
+  could both write and the later stamp won, shortening the measured visible
+  duration and failing a valid impression's minimum-visible check. The write is
+  now `updateMany` where `renderedAt IS NULL`, and the call returns the stored
+  row. Assertions added to the render step of `e2e-money-loop.spec.ts`.
+- **A referral-code collision failed the whole signup.** `signUp` and
+  `googleOAuth` retried a duplicate referral code inside the same interactive
+  transaction, but Postgres aborts a transaction after a failed statement, so
+  the retry hit "current transaction is aborted". Each attempt now runs in its
+  own transaction (`withReferralCodeRetry`, 5 attempts, then 409). The test
+  models the aborted transaction and was red before the fix.
+- **Backup-code hashes left the API.** `sanitizeUser` stripped the password
+  and TOTP secret but not `twoFactorBackupCodeHashes`. Now stripped. Test in
+  `auth.service.spec.ts`.
+- **Suspending a user returned the full user row** (password hash, TOTP
+  secret). `setUserStatus` now returns only `id`, `email`, `name`, `role` and
+  `status`, on both the change and no-change paths. Test in
+  `admin.service.spec.ts`.
+- **A lower-case or padded backup code failed step-up.** The step-up token is
+  now trimmed and upper-cased, as login already did. Spec:
+  `auth/dto/step-up.dto.spec.ts`.
+- **A bad `JWT_ACCESS_TTL`/`JWT_REFRESH_TTL` failed only at the first login.**
+  The config schema now requires `<positive integer><s|m|h|d>` (blank means
+  the default), so `1h30m`, `2w`, `30` or `0d` fail at boot. Tests in
+  `packages/config/src/index.spec.ts`.
+- **Freezing an attention policy or model could overrule a promotion.**
+  `freezePolicy`/`freezeModel` read the status and then wrote by id, so a
+  policy promoted to canary or active between the two was revoked past the
+  release gate. The write is now `updateMany` on the status that was checked
+  (409 when it changed). 2 tests in `attention-shadow-admin.service.spec.ts`.
+- **Super admin actions were audited as `admin`.** Payout approve/reject,
+  campaign approve/reject and every runtime-setting write (kill switches
+  included) hard-coded `actorRole: 'admin'`, while the other payout actions
+  already passed the caller's role. The controller now passes the real role
+  (an optional trailing argument that defaults to `admin`, so scripts and
+  scenarios are unchanged). Tests in `admin.service.spec.ts` and
+  `runtime-config.service.spec.ts`.
+- **A TOTP code could be used twice within its validity window.** Login,
+  step-up and 2FA enable all accepted the same code again for up to 90 seconds.
+  New column `users.two_factor_last_totp_step` (migration
+  `20261208000000_totp_last_step`, additive and nullable) stores the last
+  accepted time step. `consumeTotp` takes it with a compare-and-set, so a code
+  from that step or earlier is refused ("This code was already used. Wait for
+  the next code."), even under two concurrent requests. `matchTotpStep` in
+  `@ateva/shared` returns the matched step. The production e2e journey uses one
+  secret for enable plus three step-ups, so its helper `freshTotp`
+  (`e2e/fixtures/users.ts`) never reuses a step. Tests in `totp.spec.ts` and
+  `auth.service.spec.ts`. The step is cleared whenever the secret changes
+  (2FA setup, disable, account erasure), because it belongs to the old secret
+  and would otherwise refuse the new app's first code. `sanitizeUser` strips
+  it. `pnpm --filter @ateva/db run migrate:drift` against a freshly migrated
+  throwaway database reports no difference. Step-up tokens can still be reused
+  for the rest of their 5-minute life on the action they name; that is by
+  design.
+- **Dodo is the launch payment rail (owner, 2026-12-08); Stripe may come later.**
+- **Dodo deposits would never have credited anyone.** `payment.succeeded` read
+  `data.amount`, but a Dodo Payment carries the charge as `total_amount`
+  (minor units, tax included) and has no `amount` field (Dodo's Payment
+  schema, checked 2026-12-08). Every live deposit would have been retained as
+  `unresolvable_payment_payload`. The handler now credits `total_amount - tax`
+  (tax is collected by Dodo as Merchant of Record, so the advertiser gets the
+  pre-tax value, which is the chosen deposit when tax is added on top), on both
+  the advertiser credit and the platform cash row. `scripts/dodo-reconciliation.mjs`
+  had the same mistake and silently skipped payment amount parity; it now
+  compares the same pre-tax value. Tests in `dodo-webhook.controller.spec.ts`
+  and `scripts/dodo-reconciliation.test.mjs`. **Still to confirm with one
+  test-mode delivery:** that the webhook `data` matches the REST Payment shape,
+  and the units of refund `amount` (integer, units not documented) and dispute
+  `amount` (a string; a decimal like `"10.00"` is refused for review, never
+  guessed). A refund includes tax, so a full refund reverses at most the
+  credited amount on the advertiser side while the platform cash refund row
+  records the full refund; check this against the first real refund.
+- **A redelivered Dodo `dispute.opened` returned 500 forever.** The hold
+  insert hit its idempotency key inside the transaction. The hold is now
+  looked up first and skipped when present. The parent decrement also requires
+  `amountMinor >= hold` (two disputes on one deposit could drive it negative)
+  and rolls back when it fails, as Stripe already did.
+- **A lost Dodo dispute could lose its platform cash row.** The holds were
+  retired first and the cash outflow written afterwards, outside any
+  transaction, so a crash in between left it unrecorded forever (a redelivery
+  no longer finds `held` rows). Retire-then-settle now runs per hold in one
+  transaction, with the cash row keyed `dodo_dispute_plat_<dispute>_<hold>`,
+  and a hold another delivery already retired is skipped. 4 tests.
+- **Stripe credited checkouts without checking payment status.**
+  `checkout.session.completed` also fires before an async payment method has
+  paid. Checkout is card-only today, so this was latent; `handleCheckoutComplete`
+  now reports `paid` (`payment_status === 'paid'`) and unpaid sessions credit
+  nothing (`checkout_not_paid`). 2 tests.
+- **Not read line by line yet:** most of `payout/payout-request.trait.ts`
+  (`processPayout`, `markPayoutPaid`, `markPayoutFailed`, allocation),
+  `extension/extension-ad.trait.ts`, the Stripe `account.updated` and
+  `payout.failed` handlers, and the shadow-only attention model
+  (`agent/attention-response-model.ts` and neighbours, no money effects). The
+  money paths are covered by the integration specs (double execution,
+  idempotency races, fences, partial approval, webhooks). Read now: the whole
+  Dodo webhook controller, and Stripe's deposit, refund, dispute open/close
+  and `payout.paid` handlers, plus `requestPayout`.
+- **Read, no change needed (this round):** the observability controller and
+  alerts, the payout cron's reconciliation writes, the auth controller, JWT strategy,
+  JWKS, session cleanup cron, the email queue and its cron (claim lease covers
+  the worst-case batch), the agent ingest path (its work-unit race catch
+  never fires, because the per-correlation advisory lock serialises it) and the
+  session reconciliation cron (lock, re-check, compare-and-set; the candidate
+  scan is unbounded on purpose, since a cap would starve sessions behind
+  skipped ones). Earlier in the round: referral rewards (DB unique keys
+  back the in-transaction check), compliance consent and retention, sandbox
+  role overrides, waitlist, every fire-and-forget promise and cron tick (all
+  catch), and every list `take` (all capped at 100).
+
+Verified by (all run after the last change):
+
+- **apps/web:** `vitest run` passed 596/596, with new specs for the proxy
+  route, reports page, consent re-prompt, safe storage, client Blob handling and
+  `formatDate`. `tsc --noEmit` and `eslint src` are clean, and `next build`
+  exits 0.
+- **apps/api:** `pnpm run test:unit` passed 1696/1696 before the probe fixes and
+  1699/1699 after them, 1701/1701 after the creative review fix, 1709/1709
+  after the feedback, audit-filter and 503 fixes, and 1715/1715 after the
+  per-currency spike and date-range fixes, then 1722/1722 (171 files) after the
+  referral, sanitize, user-status, step-up, TTL and freeze fixes, and 1724/1724
+  after the audit-role fix, then 1726/1726 after the TOTP replay fix.
+  **apps/cli:** `vitest run` passed 200/200. **packages:** `config` 34,
+  `agent-protocol` 26 and `shared` 77 passed.
+- **apps/api integration (real Postgres + Redis):** every
+  `src/integration/*.spec.ts` plus `auth-logout`/`auth-refresh`, each on a
+  freshly migrated throwaway database, passed 275 with 1 skipped (Dodo sandbox,
+  needs keys). Rerun after the referral-retry fix and again with the audit-role
+  change in place, and again with the TOTP migration applied: the same 275
+  passed, 1 skipped.
+- **apps/vscode-extension:** `vitest run` gave 165 passed and 1 skipped; tsc and eslint
+  are clean.
+- **Playwright e2e:** `E2E_BASE_URL=http://localhost:3101
+E2E_API_URL=http://localhost:4102/api/v1 pnpm exec playwright test`, run
+  against `next start` and the compiled API on throwaway Postgres/Redis, gave
+  174 passed and 2 skipped, rerun after the support access fix. After the TOTP
+  replay fix, the production-mode runner (`NODE_ENV=production` API, MFA
+  step-up active, overridden to ports 4102/3101 and throwaway Postgres/Redis)
+  passed all 176, including the sensitive developer journey (2FA enable, three
+  step-ups, erasure) on desktop and mobile Chromium. (A run
+  under load average ~60 from other sessions timed out 27 mobile tests; all 27
+  passed on a rerun, then the full suite passed.)
+- **Live check through the BFF:** a freshly signed-up advertiser got 200 from
+  `/api/advertiser/reports`. `/api/advertiser/reports/export?format=csv` returned
+  200 with `text/csv`, `attachment; filename="campaign-report.csv"` and
+  `nosniff`. Empty advertiser, developer and super_admin accounts saw no 500s.
+
+### Homepage layout consistency (same day)
+
+- **Hero timer tile:** it now sits inside `.hero-folder--sponsor` in
+  `components/home/hero.tsx`, pinned to the folder's corner, so it follows the
+  folder's zoom and tilt.
+  - Before, it used `right: 18%` while the folder used `right: -14px`, so it
+    drifted off the folder on wide screens and covered "Sponsored" on others.
+  - Tile and folder position now match from 641 to 1700 px.
+- **Clipped hero folders:** the canvas has `overflow: hidden`. The sponsor
+  folder (`right: -14px`) and both bottom folders (`bottom: -4px` / `-2px`) ran
+  past its edge and were cut off. They now sit inside: `right: 20px` and
+  `bottom: 24px`.
+- **Phones (≤640 px):** the sticky note (`left: 2%`, `width: 236px`) and the
+  sponsor folder (`right: 10px`) no longer overlap.
+- **Closing heading clock:** it now uses the hero's plain-numeral style.
+  - Its pill used `--solid`, the panel's own colour on dark palettes, so the
+    pill was invisible and only its padding showed, as wide gaps.
+- **Sweep result:** every public page (home, desktop, advertisers, pricing,
+  FAQ, manifesto, comparison, changelog, contact, feedback, status, security,
+  legal, auth) was checked at 1440 and 390 px for page-wide horizontal scroll,
+  clipped text and overlapping text. There are no other findings: the only hits
+  were `sr-only` text, and inline bold words that wrap within one list item on
+  `/legal/gdpr-dpa`.
+- **Brand, settled:**
+  - The wordmark is lowercase `ateva` everywhere: header, dashboard rail,
+    footer and auth shell. The footer and auth shell use the shared
+    `.brand-wordmark` class.
+  - The footer tagline, the site `<title>`, the OpenGraph and Twitter
+    metadata, and the OpenGraph alt text now all come from the hero lede.
+    "Delivery verification" no longer appears in the web source.
+- **New mark (owner's reference):** `components/brand-mark.tsx` draws an "A"
+  folded from one ribbon, with the curl showing the ribbon's underside.
+  - The face is `currentColor`; the underside is `--focal` (blue on Warm and
+    Graphite, amber on Midnight).
+  - Its paths are exported as `BRAND_MARK_FACE` / `BRAND_MARK_FOLD`, and the
+    OpenGraph card reuses them.
+  - `public/favicon.svg` repeats them on a graphite tile.
+  - The hero's "a" tile now shows the mark. The footer and auth tiles are
+    rounded squares instead of circles.
+- **Signed-in dashboards:** checked as seeded developer, advertiser and
+  super_admin accounts on a throwaway stack, at 1440 and 390 px. The only real
+  fault was in the admin rail.
+  - At a 900 px window it hid "Ledger / Revenue" and "Account security" below
+    its scroll edge, with no cue that the list scrolls.
+  - The fix tightens desktop mouse spacing: links 34 → 30 px, section labels
+    20 → 12 px above, nav top margin 28 → 20 px. Touch layouts keep 44 px.
+  - Now all 15 admin links fit at 1440×900, with no scroll and no fade.
+  - On shorter windows (1280×720) `.dash-rail__nav` scrolls and fades its
+    bottom edge. The fade is a scroll-driven animation (`dash-rail-fade`),
+    so it appears only while the list overflows and lifts at the scroll end.
+  - Verified in the browser: the developer and advertiser rails don't scroll
+    at either size, and the phone menu is unchanged.
+  - Other hits were the cookie and terms-reprompt overlays, and `sr-only`
+    labels.
+  - The `/admin/metrics` flags ("Nov 12" / "0" over the footer) came from
+    the rows of the collapsed "Daily breakdown table" `<details>`. Chrome
+    still lays those rows out below the summary but does not paint them, so
+    nothing shows on screen. Opening the table grows its panel.
+  - Checked in the browser:
+    - Collapsed, 152 cells sit over the footer and none pass
+      `checkVisibility()`.
+    - Open, no cell overlaps the footer, at 1440 or 390 px.
+  - The open table on a phone showed one real fault: the date cells wrapped
+    ("Dec / 4"). They are now `whitespace-nowrap`, as is the referral table's
+    date cell.
+  - **Final rerun:** every dashboard page for all three roles was checked again
+    at 1440 and 390 px, ignoring unpainted and `sr-only` text. There are no
+    findings, apart from the admin rail fold, which is fixed above.
+- **Visual review of the sweep shots** found two faults the detector missed:
+  - `/advertiser/campaigns` showed "Failed to load this section". The page
+    reads `campaign.impressions` / `campaign.clicks`, but `listCampaigns`
+    (A-074) never returned them.
+    - It now adds both per campaign, with the dashboard's A-024 definitions
+      (every served impression, valid clicks only).
+    - Two `groupBy` queries cover only the page's campaign ids.
+    - A spec covers this, and the page renders in the browser.
+  - The `/admin/operations` "Money integrity" strip has five figures in a
+    4-column (2 on phones) grid. The short last row showed the strip's
+    `--hair` background as empty grey tracks.
+    - The fifth figure now spans the row (`StatCard` gained an optional
+      `className`).
+    - A geometry sweep of every stat strip, for all three roles at 1440,
+      1024 and 390 px, found no other short row.
+- **More stat strips:** `/advertiser/reports` and `/admin/fraud` now use
+  `.dash-grid`, so their figures read as one ruled strip, like every other
+  page, instead of separate cards with gaps.
+  - On reports, the fifth figure spans its row below `lg`.
+  - Fraud uses 3 columns at `md` (6 figures).
+  - `/advertiser/settings` lost its `max-w-2xl` cap. Both other settings pages
+    are full width.
+- **Dashboards follow the homepage (owner asked: landing-page feel, Apple
+  restraint).** All changes are shared rules in `globals.css` unless noted.
+  - **Notices** (`.dash-notice`, including the "Ad serving is paused"
+    banner) are a plain panel. The tone is one status dot, not a tinted
+    yellow or red box. Inside a panel, a notice is an inset well with no
+    border.
+  - **Lead figures** (`.dash-stat__value--chip`) are a large numeral in
+    `--focal`, like the homepage clock, not a black box.
+  - **Figures** (`.dash-mono`) use the system face with tabular numerals.
+    Real identifiers moved to `.dash-code` (monospace): keys, ids, IPs,
+    audit actions, JSON, backup codes, CLI commands, referral codes. Role
+    badges are no longer monospace.
+  - **Destructive buttons** (`.dash-btn--danger`) are a red label on the
+    neutral capsule, not a filled red block.
+  - **Bars that only repeat a number are gone:**
+    - the trust-score bar on the developer dashboard;
+    - the per-factor trust bars, now a ruled list like the earnings
+      breakdown;
+    - the admin active-users bars, and the fraud severity and flag-type bars;
+    - the campaign card budget bar.
+      The campaign-status stacked bar and the reports impression-share bars
+      stay: they compare parts of a whole.
+  - **Smaller fixes:**
+    - The settings switches are Apple-style: a white knob, a `--focal` track
+      when on, and accessible names.
+    - Dashboard fields get `10px 14px` padding by default, in
+      `@layer base`, so a field's own padding utilities still win. The
+      Create campaign fields used to sit flush against their borders.
+    - The NumberField suffix ("/ hr") no longer wraps.
+    - The reports campaign select can shrink, so long names don't
+      overflow on phones.
+    - Panel titles are in sentence case.
+    - "+ New campaign" is now "Create campaign"; "+ Add method" is now
+      "Add method".
+    - The People field-error side bar is now a status dot.
+  - **Palettes:** dashboards use Apple's neutral system greys in the light
+    palettes and in Graphite. Midnight is the exception: its dashboards now
+    take the navy palette tokens, because a near-black dashboard under a navy
+    homepage read as a different product. The rule is
+    `html[data-palette='midnight'] .dash-shell { --page: inherit; ... }`,
+    placed after `html.dark .dash-shell` in `globals.css`.
+  - The status page used one-off tints (`bg-surface-50/50`, emerald and rose
+    badges) that the palette mapping didn't cover, so in dark palettes it
+    showed a light box and badges you couldn't read. It now uses the mapped
+    neutral surfaces, with a green or red dot for each state.
+- **Trust score showed three different numbers for one developer.**
+  - Before:
+    - the dashboard read the stored score, which could be stale;
+    - the trust page recomputed the score first;
+    - the admin users table mapped trust level to an invented number
+      (normal = 60).
+  - Also, "Fraud record 20/20" looked like earned points, so the factors
+    didn't add up to the score.
+  - Now:
+    - `getDashboard` calls `computeTrustScore` before reading, as `getTrust`
+      does.
+    - The fraud row is "Fraud deductions": `points` is −penalty,
+      `maxPoints` is 0, and the page shows "None" or "−N". The rows add up
+      to the score, and a note says it is kept between 0 and 100.
+    - `getUsers` returns the stored `trustScore` (null before one exists).
+  - Covered by `developer/developer-trust.spec.ts` and the `getUsers` shape
+    test.
+- **Checked:** all dashboard pages for the three roles at 1440 and 390 px
+  (no findings); every dashboard route in Graphite and Midnight; 22 public
+  and auth routes in Warm, Graphite and Midnight; and the impeccable
+  detector (clean). Web: 596 tests, tsc and eslint clean. API: 1736 tests,
+  tsc clean.
+
+## Resolved 2026-12-07 — Codex hooks are live (owner approved)
+
+The owner approved counting Codex activity as wait time. `ateva integrations
+install codex` now writes `$CODEX_HOME/hooks.json` (default
+`~/.codex/hooks.json`, resolved by `resolveCodexHooksPath`; never
+`config.json`, and the `[hooks]` table in `config.toml` is not edited). The
+file uses the same `{ hooks: { Event: [{ hooks: [{ type, command, timeout }] }] } }`
+shape as Claude Code, so the same merge, backup, repair, uninstall and
+disable code paths apply.
+
+- Events (`CODEX_HOOK_EVENTS` in `apps/cli/src/lib/codex-adapter.ts`):
+  SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse,
+  SubagentStart, SubagentStop, Stop, Interrupt, SessionEnd. `Interrupt` maps
+  to `turn.cancelled`. Source: developers.openai.com/codex/hooks, checked
+  2026-12-07. Every name and field also appears in the installed
+  codex-cli 0.174.0 binary.
+- Timeouts: SessionEnd and Interrupt get 3s, which is Codex's cap for them.
+  All other events get 10s.
+- The hook must stay observational: exit 0 and no stdout. Exit 2 blocks
+  Codex. Stdout becomes model context on some events and is invalid on Stop.
+  `hooks ingest` swallows every failure. Checked end to end: the exact
+  command string from a generated `hooks.json` ran under `sh -c`, with stub
+  credentials in a throwaway HOME. It exited 0, printed nothing, and spooled
+  two distinct sanitized `codex_cli` `tool.started` events for two tool calls
+  in one turn. Bad JSON also exits 0 silently.
+- Live check against real codex-cli 0.174.0, using a throwaway `CODEX_HOME`,
+  `codex exec --dangerously-bypass-hook-trust` and a local mock Responses-API
+  model provider (no paid model call). The mock answered one `exec_command`
+  call and then a text reply. Codex ran every installed hook and reported
+  each as Completed. Six events were spooled: session.started,
+  turn.submitted, tool.started (shell), tool.succeeded, turn.completed and
+  session.ended. The spool held no prompt, command, cwd, model name or raw
+  call id. Also run live with mock scenarios:
+  - Interrupt: SIGINT during `sleep 30` gave `turn.cancelled`.
+  - PermissionRequest: an escalated command under `approval_policy="on-request"`
+    with `-s read-only` gave `permission.required`. `codex exec` rejects the
+    approval, there is no PostToolUse, and the turn still closes.
+  - Subagent: `multi_agent_v1` `spawn_agent` and then `wait_agent` (Responses
+    function calls need `namespace: "multi_agent_v1"`) gave `subagent.started`,
+    the child's turn under the same task hash, and then `subagent.stopped`.
+    Two tool calls in one parent turn both survived dedupe.
+    No run leaked private content.
+- Server side is provider-agnostic: `turn.cancelled` closes a work unit as
+  `cancelled` (`agent.service.spec.ts` has a Codex case). Scenarios
+  `terminal-codex-*` and `provider-version-unsupported` now assert the live
+  contract. The second also checks that an event Ateva does not subscribe
+  to, such as `PreCompact`, is still rejected.
+- `adaptCodexHook` projects only these fields: session_id, turn_id,
+  agent_id→task_id, tool family, success and permission_mode. It never
+  keeps prompt, tool_input, cwd, transcript_path or last_assistant_message.
+- Replay: several tool calls share one `turn_id`, so the adapter uses
+  `tool_use_id` as the event id. A tool event without one gets a
+  whole-second timestamp instead. Without this, every tool call in a turn
+  after the first would be dropped as a replay.
+- Codex runs user hooks only after the user trusts them in `/hooks`. Install
+  and status print that step (`note`), because Ateva cannot see whether the
+  user has done it.
+- Still open: where ads show inside the Claude and Codex desktop apps. The
+  owner was shown three options to choose from: the VS Code panel,
+  desktop notifications, or a tray widget.
+
+## Resolved 2026-12-07 — repeat Claude Code turns were deduplicated away
+
+`normalizeHookEvent` (`apps/cli/src/lib/hook-ingestion.ts`) derives
+`eventId`/`idempotencyKey` from a replay hash. Claude Code's `Stop`,
+`UserPromptSubmit` and `SessionStart` payloads carry only `session_id` (no
+event id, turn id or timestamp), so every turn after the first in a session
+hashed alike and was dropped as a replay. When the payload has no provider
+identity the hash now includes the arrival time in whole seconds: a hook that
+fires twice for one event still collapses, real turns stay distinct, and a
+provider-supplied id or timestamp still wins. Three tests in
+`hook-ingestion.test.ts`; the first failed before the fix.
+
+## Resolved 2026-12-07 — new accounts are waitlist-only
+
+The owner asked that people join the waitlist instead of signing up and using
+the product directly. `SignupGateService` (`apps/api/src/auth/`) now runs on
+both account-creation paths: `AuthService.signUp` (first check, so a closed
+gate answers 403 for known and unknown emails alike) and the new-user branch
+of `googleOAuth` (existing Google users still sign in). It admits an email
+when the runtime switch `auth.signups.open` is on, or when its waitlist row
+is `invited`/`onboarded`; otherwise `403 { code: 'SIGNUPS_CLOSED' }`. Every
+read failure refuses. After creation the row moves `invited → onboarded`
+(best-effort). Admins invite from the People CRM; operators flip the switch
+with `POST /admin/settings/auth/signups.open/toggle`. Runbook:
+`docs/ops/signup-waitlist-runbook.md`. Design:
+`docs/superpowers/specs/2026-12-07-waitlist-only-signup-design.md`.
+
+The switch's unset default comes from `AUTH_SIGNUPS_OPEN_DEFAULT` (default
+`false`). `apps/api/src/test-setup.ts`, `.e2e/run-e2e.sh`, `docker-compose.yml`,
+`.env.example` and the staging deploy set it `true`; config validation refuses
+`true` when `ATEVA_ENVIRONMENT_KIND=production`, and the gate re-checks the
+kind. `.e2e/run-e2e-production.sh` runs as production, so it opens signups
+the operator way (inserts the `auth.signups.open` row). Any spec or script
+that constructs `AuthService` directly must pass a gate (8th argument).
+
+`GET /auth/config` now returns `signupMode` (`open` | `waitlist`). The web
+`/auth/signup` shows the role's waitlist form unless that says `open` (a
+failed, slow or odd config response stays on the waitlist), with an "I have
+an invite" control to the account form and a "Join the waitlist instead"
+action on a `SIGNUPS_CLOSED` error. Home, login, pricing and comparison copy
+now point to the waitlist. `ateva auth --signup` asks whether the email was
+invited before asking for a password and prints the waitlist link on refusal.
+
+Found while testing: a concurrent duplicate signup returned 500, not 409.
+With the Prisma 7 pg driver adapter a P2002 has no `meta.target`; the columns
+are in `meta.driverAdapterError.cause.constraint.fields`.
+`uniqueViolationIncludes` (auth-core.trait.ts) reads both. It was the only
+reader of `meta.target` in the repo.
+
+Also found in the browser check: `HttpExceptionFilter` rebuilt every error
+body from an allowlist that did not include `code`, so production clients
+never saw `SIGNUPS_CLOSED` (the integration spec passed only because it did
+not register main.ts's filters). The filter now forwards `code` when it is a
+constant-style string (`/^[A-Z][A-Z0-9_]{1,63}$/`), and
+`signup-waitlist.spec.ts` registers the same filters as main.ts. Removing the
+passthrough fails 4 of its 9 tests.
+
+Verified: gate unit spec (19), auth service waitlist specs (6),
+unique-violation spec (5), filter spec, config spec, web suite (527), CLI
+suite (178), VS Code suite, API unit suite (1681), `pnpm typecheck`,
+`pnpm lint`, release-gate script tests (148) and scenario checks (re-run on a
+fresh API build). Every integration spec ran on a fresh throwaway Postgres
+(and Redis where needed); all pass except `dodo-deposit-sandbox`, which skips
+without Dodo sandbox credentials. Mutation checks: removing the gate call
+fails 3 unit and 5 integration tests. Browser check against a local API with
+signups closed: waitlist form shown, uninvited signup refused with the
+"Join the waitlist instead" action, the same email marked `invited` then
+signs up (201) and its row becomes `onboarded`. Not run: the Playwright
+suites (`.e2e/run-e2e*.sh`), which need the full local stack on port 5432.
+
+Integration-run trap: a spec that boots `AppModule` without
+`process.env.REDIS_URL = ''` reads `REDIS_URL=redis://localhost:6379` from
+`.env` and its `beforeAll` hangs for 60s when no Redis listens there. Vitest
+then reports its tests as "skipped" with `Test Files 1 failed`. Read the
+`Test Files` line, not just `Tests`.
+
+Invite claiming (closed): a password signup alone proves nothing about owning
+an invited inbox. In waitlist mode an invited email/password signup now
+creates no account. The API mails that inbox a 24h RS256 link (`aud:
+signup-invite`, the normalized email inside) and answers `202
+INVITE_EMAIL_SENT` (the token is in the body only under NODE_ENV
+development/test, like email verification). Resubmitting with `inviteToken`
+creates the account with `emailVerified: true` and marks the invite
+`onboarded`. A token for another email, a bad or expired token, or another
+audience answers `400 INVITE_TOKEN_INVALID` and creates nothing. When signups
+are open a stale token is ignored. Google signups are verified by Google and
+skip the link. The BFF passes the 202 through without cookies, the web page
+reads `?invite=` (prefills the email, sends the token, shows "Check your
+inbox"), and the CLI prints the same and stores no credentials. If the mail
+cannot be sent the API answers 503 and creates nothing. Covered by 10 auth
+service specs, email template specs, BFF and auth-context specs, page specs,
+a CLI spec and the integration spec (the race now uses one link twice: 201 +
+409). Mutation: dropping the invited guard fails 5 unit and 3 integration
+tests; dropping the email match fails 1. The verification email no longer
+says "ignore this email"; it says not to verify and to reset the password.
+
+Browser check (waitlist mode, local stack on spare ports): "I have an
+invite" plus an invited email shows "Check your inbox" and creates no user;
+opening the mailed `?invite=` link shows the form with the email filled in;
+submitting lands on the developer dashboard; the user row has
+`emailVerified = true` and the waitlist row is `onboarded`. Full Playwright
+suite: 160 passed, 2 skipped, plus the VS Code live smoke.
+
+Also fixed: the developer dashboard's getting-started card
+(`developer-get-started.tsx`) tells people to run `ateva login`, which the
+CLI did not have. `ateva login` is now an alias of `ateva auth`
+(`apps/cli/src/index.test.ts`).
+
+Integration-run trap 2: outside the official runner, `prisma migrate reset
+--force` is refused by Prisma's AI-agent consent guard, so a loop that
+silences its output silently skips the reset. Specs then share state, and
+`wait-start-idempotency` fails in `beforeAll` on a
+`wait_attestation_sessions` row left by an earlier spec (it passes 4/4 on a
+fresh database). Use a fresh container per run, or the official runner.
+
+CI gaps found in the final review: the "Boot API for E2E" step in `ci.yml`
+set no `AUTH_SIGNUPS_OPEN_DEFAULT`, so every Playwright fixture signup would
+have been refused; it now sets `'true'`. `.e2e/run-e2e-production.sh` passed
+`--url` to `prisma db execute`, which Prisma 7 rejects; it now passes
+`DATABASE_URL`/`DIRECT_URL` (the config prefers `DIRECT_URL`), and the
+insert was run twice on a scratch DB (idempotent, one row).
+
+## Resolved 2026-12-03 — developer waitlist on the homepage
+
+Developers can now leave an email plus marketing consent without creating an
+account. `POST /marketing/waitlist` takes an optional `audience`
+(`advertiser` | `developer`, default `advertiser`, anything else is a 400);
+developer rows go into the same `advertiser_waitlist` table with
+`source = 'developers_page'`, so the People CRM, CSV export, tags, notes and
+`scripts/erase-waitlist-signup.mjs` cover them unchanged (no migration). An
+email is one row whichever audience joined first. The homepage close section
+(`#waitlist`, formerly `#get-started`) holds the developer form for signed-out
+visitors, with account signup one link below; the header and hero CTAs say
+"Join waitlist" and link there. `/admin/waitlist` is now titled "Waitlist"
+since it lists both audiences. The form's `website` honeypot was never sent
+(an uncontrolled input outside the JSON body), so the server check only caught
+direct API callers; it is now sent when filled. A failed submit also shows an
+inline `role="alert"` (the toast stays), and focus moves to the success
+`role="status"` message. Design:
+`docs/superpowers/specs/2026-12-03-developer-waitlist-design.md`. Verified by
+`apps/api` `src/marketing` + `src/admin` specs (151), the full web unit suite
+(542), `src/integration/waitlist.spec.ts` (6) against a throwaway Postgres
+reached through `TEST_DATABASE_URL`, and a local browser check on the Midnight
+and Warm palettes. The new developer case in `apps/web/e2e/smoke.spec.ts` was
+not run (needs the full stack). Not yet deployed: the live web and API both
+need a release before developers see the form.
+
+Also 2026-12-03: 13 API spec files used Vitest globals without importing them.
+`apps/api/tsconfig.json` excludes `**/*.spec.ts`, so the editor checked them
+without `vitest/globals` and showed "Cannot find name 'describe'". They now
+import what they use, like the other 177. Still open: 269 strict-type errors
+in 57 spec files (loose mocks, nullable results, number-for-bigint). Nothing
+type-checks spec files, so these show only in the editor.
+
+Integration-test trap: `src/test-setup.ts` overwrites `DATABASE_URL` with
+`TEST_DATABASE_URL`, or with the `:5433` default. Set `TEST_DATABASE_URL` to
+point a spec at another database; `DATABASE_URL` alone is ignored.
+
 ## Resolved 2026-10-25 — dashboard redesign and the admin People CRM
 
 The developer, advertiser and admin dashboards now follow the homepage
@@ -224,9 +1025,9 @@ The repository-safe Waves 1–5 foundation from ADR-0008 is now implemented in
 shadow mode. The work is additive and does not change existing wait,
 impression, billing, reward, payout, attestation, or ledger authorization.
 
-- **101 migrations.** This is the current on-disk migration count after the
-  additive People notes/tags migration (the adaptive-attention migration had
-  brought it to 100); older dated snapshots below retain the counts that were
+- **102 migrations.** This is the current on-disk migration count after the
+  additive `20261208000000_totp_last_step` migration (People notes/tags had
+  brought it to 101); older dated snapshots below retain the counts that were
   true when they were written.
 
 - Versioned protocol and Prisma contracts cover policy versions, immutable
@@ -2699,7 +3500,8 @@ and was refused with no explanation the UI had ever given them. The same helper
 feeds ~30 other call sites, so any future-dated field had the same problem.
 
 Now formats both directions ("in 7d" / "7d ago") with the bucket ordering the
-past direction already used, and returns an em dash for an unparseable date —
+past direction already used, and returns "Unknown date" for an unparseable date
+(an em dash until 2026-12-09) —
 absence of information should not render as a confident claim about the present.
 
 **Four of the new assertions were wrong on first write, and the implementation
@@ -3597,3 +4399,14 @@ Then `prisma migrate diff --exit-code --from-config-datasource --to-schema
 that builds succeed and invariants hold, never that a rendered page contains its
 intended content. A page whose content silently falls back to an error string
 passes every gate in this list.
+
+<!-- BEGIN:turborepo-agent-rules -->
+
+# This is NOT the Turborepo you know
+
+Turborepo configuration, task behavior, and CLI commands can vary between installed versions and may differ from your training data. Resolve the `turbo` package from this file's directory or relevant workspace; in monorepos, it may not be visible from the repository root. For example, run `node -p "require.resolve('turbo/package.json')"` from a workspace that depends on `turbo`.
+
+Read `docs/README.md` inside that installed package first, then read the relevant pages from its `docs/` directory before changing Turborepo configuration or commands. Heed deprecation notices. These bundled docs match the installed package version and are available without network access.
+
+This block is written and re-added by `turbo` before repository-scoped commands when an AI agent is detected. In the Turborepo source repository, its template is defined in `crates/turborepo-cli/src/cli/agent_guidance.rs`. Removing the managed block while updates are enabled means a later qualifying invocation will add it again. Set `"agentGuidance": false` in the root `turbo.json` or `turbo.jsonc` to opt out; this does not remove an existing block. Keep the block committed with your work to avoid an uncommitted change on the next agent invocation.
+<!-- END:turborepo-agent-rules -->

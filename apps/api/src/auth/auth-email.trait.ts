@@ -15,6 +15,7 @@ import {
   SignupConsentRecord,
   SignupConsentVersions,
 } from './auth.constants';
+import type { SignupGateService } from './signup-gate.service';
 
 export class AuthEmailTrait {
   declare prisma: PrismaService;
@@ -23,6 +24,7 @@ export class AuthEmailTrait {
   declare fraud: FraudService;
   declare email: EmailQueueService;
   declare audit: AuditService;
+  declare signupGate: SignupGateService;
   declare jwtSecret: string;
 
   // ── Private Helpers ──
@@ -199,6 +201,8 @@ export class AuthEmailTrait {
         tx,
       );
     });
+    // The inbox is now proven, so an invite to it counts as used.
+    await this.signupGate.markOnboarded(user.email);
     // Recompute trust score to account for email verification (+10 points)
     await this.fraud.computeTrustScore(user.id);
     return {

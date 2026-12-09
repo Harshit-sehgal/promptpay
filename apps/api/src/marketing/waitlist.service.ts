@@ -8,10 +8,13 @@ import { PrismaService } from '../config/prisma.service';
 import { CreateWaitlistDto } from './dto/waitlist.dto';
 
 /**
- * Advertiser waitlist ingestion.
+ * Waitlist ingestion for advertisers and developers.
  *
  * The waitlist captures advertiser interest while billing is closed
- * (LAUNCH_PLAN Phase 2 step 11). Design rules:
+ * (LAUNCH_PLAN Phase 2 step 11), and developer interest from the homepage.
+ * Both share the `advertiser_waitlist` table, told apart by `source`
+ * (`advertisers_page` / `developers_page`); an email is one row whichever
+ * audience it joined first. Design rules:
  *
  * - **Idempotent on email.** Re-submission returns the existing row unchanged
  *   (200, `alreadySignedUp: true`) — the status an operator later sets
@@ -46,10 +49,10 @@ export class WaitlistService {
     }
 
     if (dto.consent !== true) {
-      throw new BadRequestException(
-        'Consent is required before we can add you to the advertiser waitlist',
-      );
+      throw new BadRequestException('Consent is required before we can add you to the waitlist');
     }
+
+    const source = dto.audience === 'developer' ? 'developers_page' : 'advertisers_page';
 
     const existing = await this.prisma.advertiserWaitlist.findUnique({
       where: { email },
@@ -68,7 +71,7 @@ export class WaitlistService {
           company: dto.company?.trim() || null,
           country: dto.country?.trim().toUpperCase() || null,
           consent: true,
-          source: 'advertisers_page',
+          source,
           ipHash: meta.ip ? privacyPseudonym(meta.ip, 'waitlist-ip') : null,
         },
         select: { id: true },
@@ -100,7 +103,7 @@ export class WaitlistService {
         company: dto.company?.trim() || null,
         country: dto.country?.trim().toUpperCase() || null,
         consent: true,
-        source: 'advertisers_page',
+        source,
         hasEmail: true,
         userAgentFamily: coarseUserAgent(meta.userAgent),
       },

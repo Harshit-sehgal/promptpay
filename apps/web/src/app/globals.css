@@ -76,6 +76,13 @@ body {
    grammar without forcing working pages through a new component hierarchy.
    ------------------------------------------------------------------------- */
 :root {
+  /* Apple’s system type: SF Pro on Apple devices (its licence keeps it off the
+     web elsewhere), then the loaded open faces, then the platform UI font. */
+  --sys-text:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', var(--font-ui), system-ui, sans-serif;
+  --sys-display:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', var(--font-display), system-ui, sans-serif;
+  --sys-mono: ui-monospace, 'SF Mono', SFMono-Regular, var(--font-utility), monospace;
   /* Brand aliases stay neutral so the primary interface reads as a two-tone
      system. Semantic status colors remain available where state requires it. */
   --ateva-blush: #f2f2f3;
@@ -117,17 +124,16 @@ body {
 :root,
 html[data-palette='warm'] {
   color-scheme: light;
-  --page: #f4f3ef;
-  --c1: #f6c9a8;
-  --c2: #c4dcc6;
-  --c3: #d6cdea;
-  --c4: #ecdcb4;
-  --orb-op: 0.75;
-  --ink: #111111;
-  --copy: #55554f;
-  --quiet: #6e6e68;
-  --muted: #61615b;
-  --glass: rgb(255 255 255 / 0.52);
+  --page: #f5f5f7;
+  --c1: #fbe27c;
+  --c2: #cfe2ff;
+  --c3: #ff8a7a;
+  --c4: #d4ecdd;
+  --ink: #1d1d1f;
+  --copy: #424245;
+  --quiet: #6e6e73;
+  --muted: #424245;
+  --glass: rgb(255 255 255 / 0.55);
   --glass-strong: rgb(255 255 255 / 0.72);
   --glass-edge: rgb(255 255 255 / 0.85);
   --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 24px 60px -30px rgb(40 30 20 / 0.35);
@@ -135,78 +141,76 @@ html[data-palette='warm'] {
   --mini-bg: rgb(255 255 255 / 0.6);
   --slot-empty: rgb(255 255 255 / 0.18);
   --solid: #ffffff;
-  --struck: #a9a8a0;
-  --dash: rgb(17 17 17 / 0.22);
+  --struck: #a1a1a6;
+  --dash: rgb(29 29 31 / 0.22);
   --ok: #2f9e5b;
-}
-
-html[data-palette='sunset'] {
-  color-scheme: light;
-  --page: #fbf3ee;
-  --muted: #55554f;
-  --c1: #ff9f87;
-  --c2: #ffc98f;
-  --c3: #f7a8cc;
-  --c4: #ffd9a0;
-  --orb-op: 0.7;
-}
-
-html[data-palette='mint'] {
-  color-scheme: light;
-  --page: #f2f6f3;
-  --muted: #63635d;
-  --c1: #9fe3c6;
-  --c2: #b3d9f2;
-  --c3: #f1ec9e;
-  --c4: #c9eedd;
-}
-
-html[data-palette='lavender'] {
-  color-scheme: light;
-  --page: #f6f3f9;
-  --muted: #55554f;
-  --c1: #c8b4f4;
-  --c2: #f5b5d4;
-  --c3: #b9c6f6;
-  --c4: #e6d4fa;
-}
-
-html[data-palette='citrus'] {
-  color-scheme: light;
-  --page: #f7f6ee;
-  --muted: #63635d;
-  --c1: #d6f08c;
-  --c2: #ffe07a;
-  --c3: #ffbf8c;
-  --c4: #c5ecb0;
-  --orb-op: 0.7;
+  /* "Daylight": Apple-style neutral greys carry every surface; one blue
+     marks actions and the live timer, the only saturated colour on screen. */
+  --happy-accent: #0066cc;
+  --on-happy-accent: #ffffff;
+  --focal: #0066cc;
+  --on-focal: #ffffff;
 }
 
 html[data-palette='midnight'] {
   color-scheme: dark;
-  --page: #0f0f12;
-  --ink: #f4f3ef;
-  --copy: #b4b4bb;
-  --quiet: #8a8a92;
-  --muted: #b4b4bb;
+  --page: #141722;
+  --ink: #fdf8ec;
+  --copy: #dcdee6;
+  --quiet: #b8bbc7;
+  --muted: #dcdee6;
   /* A dark tint, not the 7% white of the mockup: white glass over the saturated
      fields left copy at 2.9-3.3:1 (ruling R10). */
-  --glass: rgb(28 28 34 / 0.6);
-  --glass-strong: rgb(30 30 36 / 0.85);
+  --glass: rgb(30 34 48 / 0.62);
+  --glass-strong: rgb(32 36 50 / 0.86);
   --glass-edge: rgb(255 255 255 / 0.16);
   --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.12) inset, 0 30px 60px -30px rgb(0 0 0 / 0.7);
-  --c1: #6b4cf6;
-  --c2: #ff7a45;
-  --c3: #18b88f;
-  --c4: #c43d8f;
-  --orb-op: 0.45;
+  --c1: #f5b72f;
+  --c2: #3d8bfd;
+  --c3: #ff7a59;
+  --c4: #2bbf8a;
   --on-ink: #111111;
   --mini-bg: rgb(255 255 255 / 0.06);
   --slot-empty: rgb(255 255 255 / 0.06);
-  --solid: #1c1c21;
-  --struck: #6d6d74;
+  --solid: #1d2130;
+  --struck: #9a9ca8;
   --dash: rgb(255 255 255 / 0.22);
   --ok: #4fd18b;
+  --happy-accent: #ffb547;
+  --on-happy-accent: #1a1608;
+  --focal: #ffb547;
+  --on-focal: #1a1608;
+}
+
+/* Graphite: Apple’s dark appearance. True black page, #1c1c1e for raised
+   surfaces, label greys from the system palette and one blue for actions;
+   the blue text tint (#2997ff) is lighter than the button fill (#0071e3). */
+html[data-palette='graphite'] {
+  color-scheme: dark;
+  --page: #000000;
+  --ink: #f5f5f7;
+  --copy: #d1d1d6;
+  --quiet: #a1a1a6;
+  --muted: #d1d1d6;
+  --glass: rgb(28 28 30 / 0.62);
+  --glass-strong: rgb(28 28 30 / 0.86);
+  --glass-edge: rgb(255 255 255 / 0.14);
+  --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.1) inset, 0 30px 60px -30px rgb(0 0 0 / 0.8);
+  --c1: #ffd60a;
+  --c2: #0a84ff;
+  --c3: #ff453a;
+  --c4: #30d158;
+  --on-ink: #000000;
+  --mini-bg: rgb(255 255 255 / 0.06);
+  --slot-empty: rgb(255 255 255 / 0.06);
+  --solid: #1c1c1e;
+  --struck: #8e8e93;
+  --dash: rgb(255 255 255 / 0.22);
+  --ok: #30d158;
+  --happy-accent: #0071e3;
+  --on-happy-accent: #ffffff;
+  --focal: #2997ff;
+  --on-focal: #000000;
 }
 
 /* Without backdrop-filter the translucent glass would let the colour field
@@ -251,7 +255,7 @@ html.dark {
 body {
   background: var(--public-canvas);
   color: var(--public-ink);
-  font-family: var(--font-ui) !important;
+  font-family: var(--sys-text) !important;
 }
 
 * {
@@ -320,16 +324,14 @@ body {
   right: 1.25rem;
 }
 
+/* In the normal flow under the form, so it never crowds the last link. */
 .auth-shell__legal {
-  position: absolute;
-  right: 1.5rem;
-  bottom: 1rem;
-  left: 1.5rem;
   display: flex;
   justify-content: center;
   gap: 1rem;
+  margin-top: 2.5rem;
   color: var(--public-muted);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .auth-shell__legal a {
@@ -350,7 +352,8 @@ body {
   border-radius: 1rem;
 }
 
-body:has(.auth-shell) .site-footer {
+body:has(.auth-shell) .site-footer,
+body:has(.dash-shell) .site-footer {
   display: none;
 }
 
@@ -412,7 +415,7 @@ body:has(.auth-shell) .site-footer {
   opacity: 1;
 }
 .wl-eyebrow {
-  font-family: var(--font-utility), ui-monospace, monospace;
+  font-family: var(--sys-mono), ui-monospace, monospace;
   font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: 0.12em;
@@ -472,7 +475,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
 .public-eyebrow {
   color: var(--ateva-muted-final);
-  font-family: var(--font-ui);
+  font-family: var(--sys-text);
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -531,7 +534,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 }
 
 body {
-  font-family: var(--font-ui);
+  font-family: var(--sys-text);
 }
 
 ::selection {
@@ -554,11 +557,16 @@ body {
 }
 
 .public-page main h1.font-serif {
-  font-family: var(--font-display) !important;
+  font-family: var(--sys-display) !important;
   font-size: clamp(2.75rem, 6vw, 4.8rem) !important;
-  font-weight: 800 !important;
-  letter-spacing: -0.045em !important;
-  line-height: 0.98 !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.028em !important;
+  line-height: 1.05 !important;
+}
+
+/* The advertisers title shares its row with the form, so it is set smaller. */
+.public-page main h1.public-advertisers__title {
+  font-size: clamp(2.25rem, 3.4vw, 3rem) !important;
 }
 
 .public-page main [class~='text-surface-950'],
@@ -577,10 +585,14 @@ body {
   color: var(--ateva-refine-muted) !important;
 }
 
-.public-page main [class~='bg-white'][class~='border'],
-.public-page main [class~='bg-surface-50'][class~='border'],
-.public-page main [class~='bg-surface-50/60'][class~='border'],
-.public-page main [class~='bg-surface-50/70'][class~='border'] {
+.public-page
+  main
+  :is(
+    [class~='bg-white'][class~='border'],
+    [class~='bg-surface-50'][class~='border'],
+    [class~='bg-surface-50/60'][class~='border'],
+    [class~='bg-surface-50/70'][class~='border']
+  ):not(textarea) {
   border-color: var(--ateva-refine-line) !important;
   border-radius: 0 !important;
   background: transparent !important;
@@ -666,7 +678,7 @@ body {
 }
 
 body {
-  font-family: var(--font-ui);
+  font-family: var(--sys-text);
 }
 
 :where(a, button, input, select, textarea):focus-visible {
@@ -977,19 +989,19 @@ html.dark {
    controls and reading, and the existing mono face only for evidence. */
 .public-page main,
 .auth-shell {
-  font-family: var(--font-ui);
+  font-family: var(--sys-text);
 }
 
 .public-page main :where(h1, h2, blockquote),
 .auth-shell__content :where(h1) {
-  font-family: var(--font-display) !important;
+  font-family: var(--sys-display) !important;
   font-synthesis: none;
-  font-weight: 800 !important;
-  letter-spacing: -0.04em;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em;
 }
 
 .public-page main :where(h3, h4) {
-  font-family: var(--font-ui) !important;
+  font-family: var(--sys-text) !important;
   font-synthesis: none;
 }
 
@@ -1247,9 +1259,15 @@ html.dark .auth-shell [class~='text-amber-950'] {
     width: 44%;
   }
 
+  /* Column names read bottom-to-top so whole words fit narrow columns. */
   .public-page--comparison main [role='region'] th:not(:first-child) {
-    font-size: 0.65rem;
+    overflow-wrap: normal;
+    font-size: 0.7rem;
     line-height: 1.2;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    vertical-align: bottom;
   }
 
   .public-page--comparison main [role='region'] td {
@@ -1452,7 +1470,7 @@ body:has(.site-header):not(:has(.home-page)) main .public-advertiser-form__surfa
 .palette-picker__title {
   margin: 0 4px 10px;
   font:
-    500 12px var(--font-utility),
+    500 12px var(--sys-mono),
     ui-monospace,
     monospace;
   color: var(--quiet);
@@ -1475,7 +1493,7 @@ body:has(.site-header):not(:has(.home-page)) main .public-advertiser-form__surfa
   background: none;
   cursor: pointer;
   font:
-    500 12px var(--font-ui),
+    500 12px var(--sys-text),
     system-ui,
     sans-serif;
   color: var(--copy);
@@ -1539,7 +1557,7 @@ body:has(.site-header):not(:has(.home-page)) main .public-advertiser-form__surfa
   z-index: 50;
   padding: 0 clamp(20px, 4vw, 48px);
   color: var(--ink);
-  font-family: var(--font-ui), system-ui, sans-serif;
+  font-family: var(--sys-text), system-ui, sans-serif;
   font-size: 14px;
 }
 
@@ -1586,7 +1604,7 @@ body:has(.site-header):not(:has(.home-page)) main .public-advertiser-form__surfa
   border-radius: 6px;
   color: var(--ink);
   font:
-    800 20px var(--font-display),
+    800 20px var(--sys-display),
     sans-serif;
   letter-spacing: -0.03em;
 }
@@ -1679,535 +1697,11 @@ html[data-motion='enabled'][data-reveal-ready] .reveal:not(.is-in) {
   transform: translateY(28px);
 }
 
-/* Colour fields: large blurred palette circles behind the glass. They must not
-   clip (no overflow: hidden); body's overflow-x: clip stops sideways scroll. */
-.color-fields {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.color-field {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(60px);
-  opacity: var(--orb-op);
-  will-change: transform;
-}
-
-@media (max-width: 639px) {
-  .color-field {
-    filter: blur(48px);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .color-field {
-    transition: background-color 0.6s ease;
-  }
-}
-
-/* -------------------------------------------------------------------------
-   Homepage: "the counter". Translated from the approved mockup
-   (docs/superpowers/specs/2026-10-24-homepage-redesign-mockup.html) and
-   scoped to .home-page. Load-time motion is gated on html[data-motion], so
-   without JS or under reduced motion everything renders in its final state.
-   ------------------------------------------------------------------------- */
-.home-page {
-  --home-gut: clamp(20px, 4vw, 48px);
-  --home-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+/* Midnight: the sponsors copy sits over the gold colour field, where --copy
+   (#c9cbd6) measures 3.5-4.0:1. --ink clears 5.3:1 (axe, e2e/a11y.spec.ts). */
+html:is([data-palette='midnight'], [data-palette='graphite']) .home-page #sponsors .home-lede,
+html:is([data-palette='midnight'], [data-palette='graphite']) .home-page #sponsors .home-card__row {
   color: var(--ink);
-  font-family: var(--font-ui), system-ui, sans-serif;
-}
-
-.home-page main {
-  overflow-x: clip;
-}
-
-.home-page :focus-visible {
-  outline-color: var(--ink) !important;
-}
-
-.home-page .home-inner {
-  position: relative;
-  z-index: 1;
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 0 var(--home-gut);
-}
-
-/* A global text-wrap: balance would re-break the headlines away from the
-   mockup's line breaks. */
-.home-page :is(h1, h2) {
-  text-wrap: wrap;
-}
-
-.home-page h2 {
-  font:
-    800 clamp(36px, 5vw, 68px) / 0.98 var(--font-display),
-    sans-serif;
-  letter-spacing: -0.045em;
-  word-spacing: 0.04em;
-  color: var(--ink);
-}
-
-.home-page .home-lede {
-  max-width: 500px;
-  color: var(--copy);
-  font-size: 18px;
-  line-height: 1.55;
-}
-
-.home-page .home-btn {
-  display: inline-block;
-  padding: 14px 24px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--on-ink);
-  font:
-    600 15px var(--font-ui),
-    sans-serif;
-  transition: transform 0.2s var(--home-ease);
-}
-
-.home-page .home-btn:hover {
-  transform: translateY(-1px);
-}
-
-.home-page .home-clock {
-  display: inline-block;
-  min-width: 3.1ch;
-  padding: 0 0.12em;
-  border-radius: 0.12em;
-  background: var(--ink);
-  color: var(--page);
-  font-family: var(--font-utility), monospace;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.06em;
-  text-align: center;
-}
-
-.home-page .glass {
-  border: 1px solid var(--glass-edge);
-  background: var(--glass);
-  box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(22px) saturate(1.4);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-}
-
-/* Product objects: the agent window and the sponsored card. */
-.home-page .agent {
-  border-radius: 16px;
-  padding: 16px 18px;
-  color: var(--copy);
-  font:
-    14px/1.65 var(--font-utility),
-    monospace;
-}
-
-.home-page .agent b,
-.home-page .moment__window b {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.home-page .agent-status::after {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 8px;
-  border-radius: 50%;
-  background: var(--ink);
-  vertical-align: 1px;
-}
-
-html[data-motion='enabled'] .home-page .agent-status::after {
-  animation: home-pulse 1.2s ease-in-out infinite;
-}
-
-.home-page .agent-status.is-done::after {
-  background: var(--ok);
-  animation: none;
-}
-
-.home-page .home-card {
-  border-radius: 16px;
-  padding: 14px 16px 12px;
-  font-size: 14px;
-  line-height: 1.4;
-}
-
-.home-page .home-card strong {
-  display: block;
-  margin-bottom: 2px;
-  font-weight: 600;
-}
-
-.home-page .home-card__row {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 10px;
-  /* 11px over a tinted colour field: --quiet dips under 4.5:1 there. */
-  color: var(--copy);
-  font:
-    500 11px var(--font-utility),
-    monospace;
-}
-
-@keyframes home-pulse {
-  50% {
-    transform: scale(0.5);
-    opacity: 0.4;
-  }
-}
-
-@keyframes home-rise {
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* Hero */
-.home-page .home-hero {
-  position: relative;
-  margin-top: -64px;
-  padding-top: 64px;
-}
-
-.home-page .hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 56px;
-  align-items: center;
-  padding-top: clamp(50px, 8vw, 110px);
-  padding-bottom: 120px;
-}
-
-.home-page .hero-title {
-  font:
-    800 clamp(48px, 7vw, 100px) / 0.94 var(--font-display),
-    sans-serif;
-  letter-spacing: -0.048em;
-  word-spacing: 0.05em;
-}
-
-.home-page .hero-word {
-  display: inline-block;
-}
-
-html[data-motion='enabled'] .home-page .hero-word {
-  opacity: 0;
-  transform: translateY(0.35em);
-  animation: home-rise 0.6s var(--home-ease) forwards;
-  animation-delay: calc(var(--w, 0) * 40ms);
-}
-
-.home-page .hero-lede {
-  margin-top: 28px;
-}
-
-.home-page .hero-actions {
-  margin-top: 30px;
-}
-
-html[data-motion='enabled'] .home-page .hero-lede,
-html[data-motion='enabled'] .home-page .hero-actions,
-html[data-motion='enabled'] .home-page .hero-stage {
-  opacity: 0;
-  transform: translateY(16px);
-  animation: home-rise 0.6s var(--home-ease) forwards;
-}
-
-html[data-motion='enabled'] .home-page .hero-lede {
-  animation-delay: 0.4s;
-}
-
-html[data-motion='enabled'] .home-page .hero-actions {
-  animation-delay: 0.5s;
-}
-
-html[data-motion='enabled'] .home-page .hero-stage {
-  animation-delay: 0.3s;
-}
-
-.home-page .hero-sub {
-  margin-left: 18px;
-  /* Small text over a colour field: --quiet falls under 4.5:1 there. */
-  color: var(--copy);
-  font-size: 14px;
-}
-
-.home-page .hero-stage {
-  position: relative;
-  height: 330px;
-}
-
-.home-page .hero-stage .agent {
-  position: absolute;
-  top: 24px;
-  right: 0;
-  left: 0;
-}
-
-.home-page .hero-card {
-  position: absolute;
-  top: 150px;
-  right: 28px;
-  left: 28px;
-  opacity: 0;
-}
-
-/* The card's entrance moves only with motion enabled; under reduced motion it
-   switches instantly. */
-html[data-motion='enabled'] .home-page .hero-card {
-  transform: translateY(10px);
-  transition:
-    opacity 0.28s var(--home-ease),
-    transform 0.28s var(--home-ease);
-}
-
-.home-page .hero-card.is-visible {
-  opacity: 1;
-}
-
-html[data-motion='enabled'] .home-page .hero-card.is-visible {
-  transform: none;
-}
-
-/* Sections */
-.home-page .home-section {
-  position: relative;
-  padding: 110px 0;
-}
-
-/* One wait, start to finish */
-.home-page .moments-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: end;
-  gap: 32px;
-}
-
-.home-page .moments {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
-  margin-top: 56px;
-}
-
-.home-page .moment {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-  border-radius: 22px;
-}
-
-.home-page .moment__time {
-  font:
-    800 44px/1 var(--font-display),
-    sans-serif;
-  letter-spacing: -0.04em;
-}
-
-.home-page .moment__time .home-clock {
-  font-size: 34px;
-}
-
-.home-page .moment p {
-  color: var(--copy);
-  font-size: 15px;
-  line-height: 1.5;
-}
-
-.home-page .moment__window {
-  min-height: 128px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--mini-bg);
-  color: var(--copy);
-  font:
-    12.5px/1.6 var(--font-utility),
-    monospace;
-}
-
-.home-page .moment__card {
-  margin-top: 10px;
-  padding: 10px 12px;
-  background: var(--solid);
-  box-shadow: 0 8px 20px -14px rgb(0 0 0 / 0.4);
-  color: var(--ink);
-  font:
-    13px/1.4 var(--font-ui),
-    sans-serif;
-}
-
-.home-page .moment__ok {
-  color: var(--ok);
-}
-
-/* Here's everything we see */
-.home-page .ledger {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin-top: 48px;
-}
-
-.home-page .ledger__panel {
-  padding: 26px 28px 30px;
-  border-radius: 22px;
-}
-
-.home-page .ledger h3 {
-  margin-bottom: 18px;
-  color: var(--copy);
-  font:
-    500 13px var(--font-utility),
-    monospace;
-}
-
-.home-page .ledger ul {
-  list-style: none;
-  font:
-    600 clamp(24px, 2.8vw, 36px) / 1.3 var(--font-display),
-    sans-serif;
-  letter-spacing: -0.03em;
-}
-
-/* The mockup's paler --struck fails 3:1 for large text on glass, so the
-   struck items use --quiet; the ink line still marks them as struck. */
-.home-page .ledger__panel--never li {
-  color: var(--quiet);
-}
-
-.home-page .strike {
-  position: relative;
-}
-
-/* Drawn by default; only hidden until the panel's reveal lands when motion
-   is enabled. */
-.home-page .strike::after {
-  content: '';
-  position: absolute;
-  top: 54%;
-  right: -2px;
-  left: -2px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--ink);
-  transform-origin: left;
-}
-
-html[data-motion='enabled'] .home-page .strike::after {
-  transition: transform 0.45s var(--home-ease);
-  transition-delay: calc(var(--j, 0) * 110ms);
-}
-
-html[data-motion='enabled'] .home-page .ledger__panel--never:not(.is-in) .strike::after {
-  transform: scaleX(0);
-}
-
-.home-page .ledger__note {
-  margin-top: 24px;
-  color: var(--copy);
-  font-size: 14px;
-}
-
-.home-page .ledger__note a {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* Sponsors */
-.home-page .sponsors-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 56px;
-  align-items: center;
-}
-
-.home-page .sponsors-grid .home-lede {
-  margin-top: 22px;
-}
-
-.home-page .sponsors-action {
-  margin-top: 30px;
-}
-
-.home-page .slots {
-  display: grid;
-  gap: 12px;
-}
-
-.home-page .slots__empty {
-  border: 1.5px dashed var(--dash);
-  background: var(--slot-empty);
-}
-
-/* Close */
-.home-page .home-close {
-  position: relative;
-  padding: 110px 0 56px;
-}
-
-.home-page .close-panel {
-  padding: clamp(28px, 5vw, 64px);
-  border-radius: 28px;
-}
-
-.home-page .close-panel h2 {
-  max-width: 900px;
-}
-
-.home-page .close-action {
-  margin-top: 30px;
-}
-
-.home-page .home-fine {
-  margin-top: 56px;
-  padding-top: 22px;
-  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-  color: var(--copy);
-  font-size: 14px;
-}
-
-@media (max-width: 860px) {
-  .home-page .hero-grid,
-  .home-page .sponsors-grid,
-  .home-page .ledger {
-    grid-template-columns: 1fr;
-  }
-
-  .home-page .hero-grid {
-    gap: 20px;
-    padding-bottom: 70px;
-  }
-
-  .home-page .hero-sub {
-    display: block;
-    margin: 12px 0 0;
-  }
-
-  .home-page .hero-stage {
-    height: 270px;
-  }
-
-  .home-page .hero-card {
-    top: 130px;
-    right: 14px;
-    left: 14px;
-  }
-
-  .home-page .moments {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* -------------------------------------------------------------------------
@@ -2218,7 +1712,7 @@ html[data-motion='enabled'] .home-page .ledger__panel--never:not(.is-in) .strike
   border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
   background: transparent;
   color: var(--copy);
-  font-family: var(--font-ui), system-ui, sans-serif;
+  font-family: var(--sys-text), system-ui, sans-serif;
 }
 
 .site-footer__lead {
@@ -2238,15 +1732,17 @@ html[data-motion='enabled'] .home-page .ledger__panel--never:not(.is-in) .strike
   width: 2rem;
   height: 2rem;
   place-items: center;
-  border-radius: 999px;
+  border-radius: 9px;
   background: var(--ink);
   color: var(--on-ink);
 }
 
-.site-footer__wordmark {
+/* The text wordmark next to BrandMark (footer, auth shell); same lowercase
+   word as the header and dashboard rail. */
+.brand-wordmark {
   color: var(--ink);
   font:
-    800 1.125rem / 1 var(--font-display),
+    800 1.125rem / 1 var(--sys-display),
     sans-serif;
   letter-spacing: -0.045em;
 }
@@ -2329,17 +1825,18 @@ html[data-motion='enabled'] .home-page .ledger__panel--never:not(.is-in) .strike
   }
 }
 
+/* A text link like the others in the footer, not a pill. */
 .site-footer__cookie {
   width: fit-content;
-  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
-  border-radius: 999px;
-  padding: 0.5rem 0.875rem;
+  border: 0;
+  padding: 0;
+  background: none;
   color: var(--copy);
   font: inherit;
+  cursor: pointer;
 }
 
 .site-footer__cookie:hover {
-  border-color: color-mix(in srgb, var(--ink) 45%, transparent);
   color: var(--ink);
 }
 
@@ -2353,26 +1850,65 @@ html[data-motion='enabled'] .home-page .ledger__panel--never:not(.is-in) .strike
 
 /* Dashboards keep the app canvas and `.dark` until PR 2. */
 
-/* Fixed colour fields behind every public page but the homepage (and behind
-   the auth pages), rendered by motion/page-backdrop.tsx. */
+/* The dotted canvas behind the top of every public page but the homepage
+   (motion/page-backdrop.tsx): the same panel the homepage hero sits in. */
 .page-backdrop {
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  top: 76px;
+  left: 12px;
+  right: 12px;
   z-index: -1;
-  overflow: hidden;
+  height: min(620px, 78vh);
+  border: 1px solid var(--edge);
+  border-radius: 28px;
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+  background-size: 14px 14px;
   pointer-events: none;
+}
+
+/* Public pages: the canvas frames the whole main, however long, so it never
+   ends halfway through a policy. Full bleed comes from the container width,
+   which leaves the scrollbar out; centred mains (mx-auto) and full-width mains
+   both resolve to the 12px inset the homepage hero uses. */
+.public-page {
+  container-type: inline-size;
+}
+
+.public-page > main {
+  position: relative;
+  isolation: isolate;
+}
+
+.public-page > main::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 12px;
+  bottom: 0;
+  left: calc(50% - 50cqw + 12px);
+  right: calc(50% - 50cqw + 12px);
+  border: 1px solid var(--edge);
+  border-radius: 28px;
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+  background-size: 14px 14px;
+  pointer-events: none;
+}
+
+.public-page .page-backdrop {
+  display: none;
+}
+
+.auth-shell .page-backdrop {
+  display: none;
 }
 
 /* The error line in the consent banner is red-600, which reads on white but not on
    the dark banner surface Midnight gives it. */
-html.dark [role='dialog'][aria-label='Cookie consent'] [class~='text-red-600'] {
+html.dark [role='dialog'][aria-label='Cookie consent'] [class~='text-red-600'],
+html.dark [role='alert'][aria-label='Consent update required'] [class~='text-red-600'] {
   color: #ff9b94;
-}
-
-/* Reading pages put body text straight over the fields, so they are drawn at
-   half the field opacity of the palette (the homepage keeps the full strength). */
-.page-backdrop .color-field {
-  opacity: calc(var(--orb-op) * 0.5);
 }
 
 body:has(.site-header):not(:has(.home-page)) main {
@@ -2388,11 +1924,12 @@ body:has(.site-header):not(:has(.home-page))
     [class~='bg-surface-50'],
     [class~='bg-surface-50/70'],
     [class~='bg-surface-50/60']
-  ):not(.public-support__item, .public-support__links) {
-  border-color: var(--glass-edge) !important;
-  background-color: var(--glass) !important;
-  backdrop-filter: blur(22px) saturate(1.4);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  ):not(.public-support__item, .public-support__links, main > section) {
+  border-color: var(--frost-edge) !important;
+  background-color: var(--frost) !important;
+  box-shadow: var(--tile-shadow);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
 }
 
 /* Older layers squared bordered cards off and dropped their side borders.
@@ -2406,8 +1943,11 @@ body:has(.site-header):not(:has(.home-page))
     [class~='bg-surface-50'],
     [class~='bg-surface-50/70'],
     [class~='bg-surface-50/60']
-  ):not(.public-support__item, .public-support__links):is([class~='border'], [class~='border-2']) {
-  border: 1px solid var(--glass-edge) !important;
+  ):not(.public-support__item, .public-support__links, textarea):is(
+    [class~='border'],
+    [class~='border-2']
+  ) {
+  border: 1px solid var(--edge) !important;
 }
 
 body:has(.site-header):not(:has(.home-page))
@@ -2417,7 +1957,7 @@ body:has(.site-header):not(:has(.home-page))
     [class~='bg-surface-50'],
     [class~='bg-surface-50/70'],
     [class~='bg-surface-50/60']
-  ):not(.public-support__item, .public-support__links):is(
+  ):not(.public-support__item, .public-support__links, textarea):is(
     [class~='rounded-lg'],
     [class~='rounded-xl']
   ),
@@ -2484,7 +2024,7 @@ body:has(.site-header):not(:has(.home-page))
 /* Midnight is already dark, so an ink panel would be a cream strip. Panels and
    bands use the solid surface instead; buttons and links keep the light ink
    fill, and the controls inside a panel stay light with dark text. */
-html[data-palette='midnight']
+html:is([data-palette='midnight'], [data-palette='graphite'])
   body:has(.site-header):not(:has(.home-page))
   main
   :is([class~='bg-surface-900'], [class~='bg-surface-950'], [class~='bg-brand-500']):not(
@@ -2495,7 +2035,7 @@ html[data-palette='midnight']
   color: var(--ink) !important;
 }
 
-html[data-palette='midnight']
+html:is([data-palette='midnight'], [data-palette='graphite'])
   body:has(.site-header):not(:has(.home-page))
   main
   :is([class~='bg-surface-900'], [class~='bg-surface-950'], [class~='bg-brand-500']):not(a, button)
@@ -2534,10 +2074,10 @@ body:has(.site-header):not(:has(.home-page)) main [class~='border-surface-200/80
 
 body:has(.site-header):not(:has(.home-page)) main .font-serif,
 .auth-shell .font-serif {
-  font-family: var(--font-display) !important;
-  font-weight: 800 !important;
-  letter-spacing: -0.045em !important;
-  word-spacing: 0.04em;
+  /* Apple’s large titles: SF Pro Display, semibold, lightly tightened. */
+  font-family: var(--sys-display) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.022em !important;
 }
 
 /* Auth: the frame is one glass panel over the backdrop; the brand aside is a
@@ -2552,25 +2092,16 @@ body:has(.site-header):not(:has(.home-page)) main .font-serif,
 
 .auth-shell__frame {
   position: relative;
-  isolation: isolate;
-  border: 1px solid var(--glass-edge);
-  border-radius: 22px !important;
-  box-shadow: var(--glass-shadow);
-}
-
-.auth-shell__frame::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--glass);
-  backdrop-filter: blur(22px) saturate(1.4);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid var(--edge);
+  border-radius: 28px !important;
+  background: var(--solid);
 }
 
 .auth-shell__aside {
-  background: var(--solid);
+  border-right: 1px solid var(--edge);
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+  background-size: 14px 14px;
   color: var(--ink);
 }
 
@@ -2613,7 +2144,7 @@ body:has(.site-header):not(:has(.home-page)) main .font-serif,
   --rule: color-mix(in srgb, var(--ink) 24%, transparent);
 }
 
-html[data-palette='midnight'] {
+html:is([data-palette='midnight'], [data-palette='graphite']) {
   --warn: #f0b84a;
   --bad: #ff7a7a;
   --danger-fill: #ff9b94;
@@ -2642,12 +2173,14 @@ html[data-palette='midnight'] {
   gap: 20px;
 }
 
-/* Rail: the palette colour as a solid spine, everything on it in ink */
+/* Rail: an Apple-style sidebar. A quiet grey material beside the content,
+   a hairline edge, and the palette's one tint marking where you are. */
 .dash-rail {
   display: flex;
   flex-direction: column;
   padding: 14px 16px;
-  background: var(--c1);
+  border-bottom: 1px solid var(--hair);
+  background: color-mix(in srgb, var(--ink) 4%, var(--page));
   color: var(--ink);
 }
 
@@ -2661,28 +2194,28 @@ html[data-palette='midnight'] {
   border-radius: 4px;
   color: var(--ink);
   font:
-    800 22px var(--font-display),
+    700 21px var(--sys-display),
     sans-serif;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }
 
 .dash-rail__workspace {
   color: var(--ink);
   font:
-    500 14px var(--font-ui),
+    500 14px var(--sys-text),
     sans-serif;
 }
 
 .dash-rail__menu {
   display: inline-flex;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   align-items: center;
   justify-content: center;
   align-self: center;
   margin-left: auto;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
   background: transparent;
   color: var(--ink);
   font-size: 18px;
@@ -2709,30 +2242,44 @@ html[data-palette='midnight'] {
 
 .dash-rail__group {
   margin: 20px 12px 6px;
-  color: var(--ink);
+  color: var(--muted);
   font:
-    600 12.5px var(--font-ui),
+    600 12px var(--sys-text),
     sans-serif;
 }
 
 .dash-rail__item {
-  display: block;
-  padding: 8px 12px;
-  border-radius: 6px;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 10px;
   color: var(--ink);
   font:
-    500 14.5px var(--font-ui),
+    500 15px var(--sys-text),
     sans-serif;
   transition: background-color 0.15s;
 }
 
+/* Mouse-sized rows on desktop. Tight enough that the admin nav (16 links in
+   six groups) fits a 900px-tall window without scrolling. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .dash-rail__item {
+    min-height: 30px;
+  }
+
+  .dash-rail__group {
+    margin-top: 12px;
+  }
+}
+
 .dash-rail__item:hover {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
 
 .dash-rail__item[aria-current='page'] {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--happy-accent);
+  color: var(--on-happy-accent);
 }
 
 .dash-rail__foot {
@@ -2752,8 +2299,10 @@ html[data-palette='midnight'] {
   font-size: 13.5px;
 }
 
-.dash-rail__back {
+.dash-rail__back,
+.dash-rail__foot-links :is(a, button) {
   color: var(--ink);
+  font-weight: 400;
 }
 
 .dash-rail__back:hover {
@@ -2775,6 +2324,8 @@ html[data-palette='midnight'] {
     top: 0;
     width: 240px;
     height: 100vh;
+    border-right: 1px solid var(--hair);
+    border-bottom: 0;
     flex-shrink: 0;
     padding: 28px 16px 20px;
   }
@@ -2787,12 +2338,32 @@ html[data-palette='midnight'] {
     display: none;
   }
 
+  /* The admin nav fits a 900px-tall window (see .dash-rail__item above).
+     On shorter windows it scrolls, and a fade marks the cut edge so the last
+     links do not just vanish under the footer. */
   .dash-rail__nav {
     display: flex;
     flex: 1;
     min-height: 0;
-    margin-top: 28px;
+    margin-top: 20px;
     overflow-y: auto;
+    /* A scroll timeline is inactive when nothing overflows, so the fade
+       only appears while the list can scroll, and lifts at the end. */
+    animation: dash-rail-fade linear both;
+    animation-timeline: scroll(self);
+  }
+
+  @keyframes dash-rail-fade {
+    from,
+    95% {
+      -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+      mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+    }
+
+    to {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
   }
 
   .dash-rail__foot {
@@ -2801,13 +2372,13 @@ html[data-palette='midnight'] {
   }
 }
 
-/* Page header: a big title over a heavy rule, like the top of a ledger page */
+/* Page header: a large title over a hairline, as in Apple’s large-title bars */
 .dash-head {
   display: flex;
   flex-direction: column;
   gap: 18px;
   padding-bottom: 22px;
-  border-bottom: 2px solid var(--ink);
+  border-bottom: 1px solid var(--hair);
 }
 
 @media (min-width: 1024px) {
@@ -2821,9 +2392,9 @@ html[data-palette='midnight'] {
 .dash-title {
   color: var(--ink);
   font:
-    800 clamp(36px, 4.4vw, 56px) / 0.98 var(--font-display),
+    600 clamp(32px, 3.6vw, 44px) / 1.08 var(--sys-display),
     sans-serif;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.022em;
 }
 
 .dash-lede {
@@ -2845,7 +2416,7 @@ html[data-palette='midnight'] {
   min-width: 0;
   padding: 22px;
   border: 1px solid var(--hair);
-  border-radius: 10px;
+  border-radius: 18px;
   background: var(--solid);
   color: var(--copy);
 }
@@ -2873,7 +2444,7 @@ html[data-palette='midnight'] {
 .dash-panel__title {
   color: var(--ink);
   font:
-    650 16px / 1.3 var(--font-ui),
+    650 16px / 1.3 var(--sys-text),
     sans-serif;
   letter-spacing: -0.01em;
 }
@@ -2894,6 +2465,10 @@ html[data-palette='midnight'] {
 
   .dash-grid--4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-grid--2:has(.dash-stat__value--chip) {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
   }
 }
 
@@ -2918,7 +2493,7 @@ html[data-palette='midnight'] {
   overflow: hidden;
   gap: 1px;
   border: 1px solid var(--hair);
-  border-radius: 10px;
+  border-radius: 18px;
   background: var(--hair);
 }
 
@@ -2960,10 +2535,17 @@ html[data-palette='midnight'] {
   gap: 8px;
 }
 
+.dash-eyebrow {
+  color: var(--copy);
+  font:
+    500 13px/1.4 var(--sys-text),
+    sans-serif;
+}
+
 .dash-stat__label {
   color: var(--copy);
   font:
-    500 13.5px var(--font-ui),
+    500 13.5px var(--sys-text),
     sans-serif;
 }
 
@@ -2980,21 +2562,19 @@ html[data-palette='midnight'] {
 .dash-stat__value {
   color: var(--ink);
   font:
-    500 clamp(24px, 2.2vw, 30px) / 1.05 var(--font-utility),
-    monospace;
+    600 clamp(24px, 2.2vw, 30px) / 1.05 var(--sys-display),
+    sans-serif;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 
-/* The homepage clock chip, on the one figure each overview leads with */
+/* The one figure each overview leads with: the homepage clock's own
+   treatment, a larger numeral in the focal colour, no box. */
 .dash-stat__value--chip {
-  align-self: flex-start;
-  padding: 0.05em 0.16em;
-  border-radius: 0.1em;
-  background: var(--ink);
-  color: var(--page);
+  color: var(--focal);
   font-size: clamp(36px, 3.4vw, 52px);
+  letter-spacing: -0.03em;
 }
 
 .dash-stat__detail {
@@ -3003,9 +2583,18 @@ html[data-palette='midnight'] {
   line-height: 1.45;
 }
 
+/* Figures (money, counts, scores): the system face with tabular numerals,
+   as on the homepage. Monospace is kept for real code and identifiers. */
 .dash-mono {
-  font-family: var(--font-utility), monospace;
+  font-family: var(--sys-text), sans-serif;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+}
+
+.dash-code {
+  font-family: var(--sys-mono), monospace;
+  font-size: 0.94em;
+  font-variant-ligatures: none;
 }
 
 /* Status: a dot beside ink text. The dash Pill and the shared StatusBadge. */
@@ -3016,18 +2605,9 @@ html[data-palette='midnight'] {
   gap: 7px;
   color: var(--ink);
   font:
-    500 13px / 1.4 var(--font-ui),
+    500 13px / 1.4 var(--sys-text),
     sans-serif;
   white-space: nowrap;
-}
-
-.status-badge {
-  text-transform: capitalize;
-}
-
-.status-badge--metadata {
-  font-family: var(--font-utility), monospace;
-  text-transform: none;
 }
 
 .dash-pill__dot,
@@ -3054,18 +2634,38 @@ html[data-palette='midnight'] {
   --tone: var(--bad);
 }
 
-/* Notices: errors, holds and beta disclosures, tinted by their tone */
+/* Notices: errors, holds and beta disclosures. A plain panel with the
+   tone carried by one status dot, as the status pills do, never a tinted box. */
 .dash-notice {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px 24px;
-  padding: 14px 18px;
-  border: 1px solid color-mix(in srgb, var(--tone, var(--ink)) 32%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--tone, var(--ink)) 8%, var(--solid));
+  padding: 16px 20px 16px 40px;
+  border: 1px solid var(--hair);
+  border-radius: 18px;
+  background: var(--solid);
   color: var(--copy);
+}
+
+.dash-notice::before {
+  position: absolute;
+  top: 24px;
+  left: 20px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone, var(--quiet));
+  content: '';
+}
+
+/* Inside a panel a notice is an inset well, not a second card. */
+.dash-panel .dash-notice {
+  border-color: transparent;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 4%, var(--solid));
 }
 
 .dash-notice__body {
@@ -3081,7 +2681,7 @@ html[data-palette='midnight'] {
 
 .dash-notice__text {
   margin-top: 3px;
-  color: var(--ink);
+  color: var(--copy);
   font-size: 14px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -3101,9 +2701,10 @@ html[data-palette='midnight'] {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border-radius: 8px;
+  /* Capsules, as Apple’s bordered and filled buttons are. */
+  border-radius: 980px;
   font:
-    600 14px var(--font-ui),
+    500 14px var(--sys-text),
     sans-serif;
   white-space: nowrap;
   transition:
@@ -3114,42 +2715,40 @@ html[data-palette='midnight'] {
 
 .dash-action--primary,
 .dash-btn--primary {
-  padding: 9px 16px;
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: var(--on-ink);
+  padding: 9px 18px;
+  border: 1px solid var(--happy-accent);
+  background: var(--happy-accent);
+  color: var(--on-happy-accent);
 }
 
 .dash-action--primary:hover,
 .dash-btn--primary:not(:disabled):hover {
-  background: color-mix(in srgb, var(--ink) 86%, var(--page));
+  background: color-mix(in srgb, var(--happy-accent) 88%, var(--ink));
 }
 
 .dash-action--secondary,
 .dash-btn--secondary {
-  padding: 9px 16px;
-  border: 1px solid var(--rule);
-  background: var(--solid);
+  padding: 9px 18px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--ink) 7%, var(--solid));
   color: var(--ink);
 }
 
 .dash-action--secondary:hover,
 .dash-btn--secondary:not(:disabled):hover {
-  border-color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 11%, var(--solid));
 }
 
 .dash-action--text {
   padding: 2px 0;
-  border-radius: 2px;
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--rule);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
+  border-radius: 4px;
+  color: var(--focal);
+  text-decoration: none;
 }
 
 .dash-action--text:hover {
-  text-decoration-color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .dash-btn--ghost {
@@ -3162,10 +2761,16 @@ html[data-palette='midnight'] {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 
+/* Destructive: red label on the neutral capsule, as Apple's destructive
+   buttons are. The red is the signal; a filled block shouts. */
 .dash-btn--danger {
-  border: 1px solid var(--danger-fill);
-  background: var(--danger-fill);
-  color: var(--on-danger);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--ink) 7%, var(--solid));
+  color: var(--danger-fill);
+}
+
+.dash-btn--danger:not(:disabled):hover {
+  background: color-mix(in srgb, var(--danger-fill) 12%, var(--solid));
 }
 
 .dash-btn--sm {
@@ -3187,7 +2792,8 @@ html[data-palette='midnight'] {
 
 .dash-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  /* Dimmed, but the label still reads (about 5:1 in Midnight). */
+  opacity: 0.68;
 }
 
 :is(.dash-action, .dash-btn):focus-visible {
@@ -3209,25 +2815,42 @@ html[data-palette='midnight'] {
   color: var(--copy);
 }
 
-/* Filter toggles inside a toolbar read as tabs, the active one underlined */
-.dash-bar .dash-btn[aria-pressed] {
-  min-height: 30px;
-  padding-inline: 4px;
+/* Filter toggles inside a toolbar read as a segmented control's segments */
+.dash-btn[aria-pressed] {
+  min-height: 32px;
+  padding-inline: 12px;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--copy);
   font-weight: 500;
 }
 
-.dash-bar .dash-btn[aria-pressed]:hover {
+.dash-btn[aria-pressed]:hover {
   color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 
-.dash-bar .dash-btn[aria-pressed='true'] {
+.dash-btn[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--ink) 10%, var(--solid));
   color: var(--ink);
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--ink);
+}
+
+/* Choices (amounts), unlike filter tabs, need a visible edge when unselected. */
+.dash-choices .dash-btn[aria-pressed] {
+  border: 1px solid var(--hair);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-choices .dash-btn[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+
+/* Touch screens get Apple’s 44pt minimum for every dashboard control. */
+@media (pointer: coarse) {
+  :is(.dash-btn, .dash-action:not(.dash-action--text), .dash-btn[aria-pressed]) {
+    min-height: 44px;
+  }
 }
 
 /* Defaults inside the main column: tables and form controls */
@@ -3242,7 +2865,7 @@ html[data-palette='midnight'] {
   border-bottom: 1px solid var(--rule);
   color: var(--copy);
   font:
-    500 13px var(--font-ui),
+    500 13px var(--sys-text),
     sans-serif;
   text-align: left;
   white-space: nowrap;
@@ -3255,12 +2878,29 @@ html[data-palette='midnight'] {
   vertical-align: middle;
 }
 
+/* Numeric columns: the utility must beat the default left alignment above. */
+.dash-main th.text-right {
+  text-align: right;
+}
+
+.dash-main th.text-center {
+  text-align: center;
+}
+
 .dash-main tbody tr:last-child td {
   border-bottom: 0;
 }
 
 .dash-main tbody tr:hover td {
   background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.dash-main tfoot :is(th, td) {
+  padding: 13px 16px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 0;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .dash-main
@@ -3270,9 +2910,30 @@ html[data-palette='midnight'] {
     textarea
   ) {
   border: 1px solid var(--rule);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--solid);
   color: var(--ink);
+}
+
+/* Comfortable fields by default, in the base layer so a field's own
+   padding utilities (an icon inset, a compact filter) still win. */
+@layer base {
+  .dash-main
+    :is(
+      input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+      select,
+      textarea
+    ) {
+    padding: 10px 14px;
+    /* One line box for every field, so a select sits level with an input. */
+    line-height: 1.5rem;
+  }
+
+  /* A select ignores line-height, so it gets the input's height outright.
+     A filter's own h-* utility still wins over this base-layer rule. */
+  .dash-main select {
+    height: 2.875rem;
+  }
 }
 
 .dash-main :is(input, select, textarea)::placeholder {
@@ -3280,13 +2941,14 @@ html[data-palette='midnight'] {
 }
 
 .dash-main :is(input, select, textarea):focus-visible {
-  border-color: var(--ink);
-  outline: 2px solid color-mix(in srgb, var(--ink) 30%, transparent);
+  border-color: var(--focal);
+  /* Apple’s focus ring: the tint, soft, hugging the field. */
+  outline: 3px solid color-mix(in srgb, var(--focal) 40%, transparent);
   outline-offset: 1px;
 }
 
 .dash-main :is(input[type='checkbox'], input[type='radio']) {
-  accent-color: var(--ink);
+  accent-color: var(--happy-accent);
 }
 
 .dash-main label {
@@ -3294,7 +2956,7 @@ html[data-palette='midnight'] {
 }
 
 .dash-main code {
-  font-family: var(--font-utility), monospace;
+  font-family: var(--sys-mono), monospace;
 }
 
 /* People console: signups chart, detail dialog groups and inline links */
@@ -3419,7 +3081,7 @@ html[data-palette='midnight'] {
   border-bottom: 1px solid var(--hair);
   color: var(--ink);
   font:
-    650 14px / 1.3 var(--font-ui),
+    650 14px / 1.3 var(--sys-text),
     sans-serif;
 }
 
@@ -3532,11 +3194,23 @@ html[data-palette='midnight'] {
   gap: 8px;
 }
 
+/* A field error carries the same red status dot as notices and pills. */
 .people-field-error {
-  padding-left: 10px;
-  border-left: 3px solid var(--bad);
+  position: relative;
+  padding-left: 15px;
   color: var(--ink);
   font-size: 13px;
+}
+
+.people-field-error::before {
+  position: absolute;
+  top: 0.55em;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bad);
+  content: '';
 }
 
 .people-notes {
@@ -3583,4 +3257,686 @@ html[data-palette='midnight'] {
   justify-content: space-between;
   gap: 12px;
   margin-top: 8px;
+}
+
+/* -------------------------------------------------------------------------
+   Happy theme (homepage, public and auth pages): bright, sunny and plain.
+   Clean paper, soft colour glows in sunshine, sky, coral and mint, and one
+   bright accent for actions. Dashboards use Apple’s system greys instead
+   (systemGroupedBackground, label and secondaryLabel, light and dark), so
+   figures and tables read on a neutral page; the palette still supplies the
+   one tint for selection and primary actions.
+   ------------------------------------------------------------------------- */
+.dash-shell {
+  --page: #f5f5f7;
+  --c1: #ffcc00;
+  --c2: #34c759;
+  --c3: #007aff;
+  --c4: #ff9500;
+  --ink: #1d1d1f;
+  --copy: #424245;
+  --quiet: #6e6e73;
+  --muted: #515154;
+  --glass: rgb(255 255 255 / 0.72);
+  --solid: #ffffff;
+  --struck: #86868b;
+  --dash: rgb(0 0 0 / 0.2);
+}
+
+html.dark .dash-shell {
+  --page: #000000;
+  --c1: #ffd60a;
+  --c2: #30d158;
+  --c3: #0a84ff;
+  --c4: #ff9f0a;
+  --ink: #f5f5f7;
+  --copy: #d1d1d6;
+  --quiet: #98989d;
+  --muted: #a1a1a6;
+  --glass: rgb(28 28 30 / 0.72);
+  --glass-strong: rgb(28 28 30 / 0.9);
+  --solid: #1c1c1e;
+  --struck: #6e6e73;
+  --dash: rgb(255 255 255 / 0.2);
+}
+
+/* Midnight is a palette with its own surfaces (navy page, ink-blue panels,
+   warm ivory text), and the homepage wears them. The dashboards follow it
+   too, so signing in doesn't drop you onto a different, black product.
+   Warm and Graphite already match the system greys above. */
+html[data-palette='midnight'] .dash-shell {
+  --page: inherit;
+  --ink: inherit;
+  --copy: inherit;
+  --quiet: inherit;
+  --muted: inherit;
+  --glass: inherit;
+  --glass-strong: inherit;
+  --solid: inherit;
+  --struck: inherit;
+  --dash: inherit;
+}
+
+/* Shared surface tokens for the ChronoTask-style system: a dotted canvas,
+   hairline edges and soft tile shadows. Defined on html so they follow the
+   palette tokens set on the same element; :root-level specificity so it
+   wins over the legacy --canvas in the first :root block. */
+html:root {
+  /* A card inside a card or panel: lifted a step toward --ink with a
+     hairline, so it separates from its container in every palette. */
+  --inset: color-mix(in srgb, var(--ink) 7%, var(--solid));
+  --inset-edge: color-mix(in srgb, var(--ink) 14%, transparent);
+  /* Frosted translucent objects, after the reference: milky white that lets
+     the dotted canvas show through, with a bright top edge. */
+  --frost: color-mix(in srgb, var(--solid) 66%, transparent);
+  --frost-edge: color-mix(in srgb, var(--solid) 80%, var(--ink) 6%);
+  --canvas: color-mix(in srgb, var(--ink) 4%, var(--page));
+  --dot: color-mix(in srgb, var(--ink) 11%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 9%, transparent);
+  --tile-shadow:
+    0 1px 0 color-mix(in srgb, var(--solid) 90%, transparent) inset,
+    0 30px 60px -30px rgb(0 0 0 / 0.22), 0 8px 18px -10px rgb(0 0 0 / 0.1);
+}
+
+/* The small rounded label above a section heading. */
+.section-pill {
+  display: inline-block;
+  padding: 7px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--solid);
+  box-shadow: var(--tile-shadow);
+  color: var(--copy);
+  font-size: 14px;
+}
+
+/* Actions and the live timer chip in the accent colour. */
+.home-page .home-btn {
+  background: var(--happy-accent);
+  color: var(--on-happy-accent);
+  box-shadow: 0 12px 26px -14px color-mix(in srgb, var(--happy-accent) 80%, transparent);
+}
+
+.home-page .home-clock {
+  background: var(--focal);
+  color: var(--on-focal);
+}
+
+.site-header__cta {
+  background: var(--happy-accent);
+  color: var(--on-happy-accent);
+}
+
+/* The waitlist form's submit button, once it is enabled. */
+.close-waitlist button[type='submit']:not(:disabled) {
+  background: var(--happy-accent);
+  color: var(--on-happy-accent);
+}
+
+/* ChronoTask system on the public pages: one light weight for every heading,
+   no full-bleed tinted bands, and the closing call-to-action band drawn as an
+   inset rounded panel like the homepage dotted canvas. */
+body:has(.site-header):not(:has(.home-page)) main :is(h1, h2),
+.auth-shell :is(h1, h2) {
+  font-family: var(--sys-display) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.022em !important;
+  word-spacing: normal;
+}
+
+body:has(.site-header):not(:has(.home-page))
+  main
+  > section:is(
+    [class~='bg-white'],
+    [class~='bg-surface-50'],
+    [class~='bg-surface-50/60'],
+    [class~='bg-surface-50/70']
+  ) {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+body:has(.site-header):not(:has(.home-page))
+  main
+  > section:is([class~='bg-surface-900'], [class~='bg-brand-500']) {
+  margin: 24px 36px 36px;
+  border-radius: 22px;
+}
+
+/* Notices and status callouts are inset objects, as on the homepage: a full
+   hairline edge and the system radius, never the older ruled strip. */
+body
+  .public-page
+  main
+  :is(
+    [class~='bg-amber-50'],
+    [class~='bg-rose-50'],
+    [class~='bg-emerald-50'],
+    [class~='bg-surface-100']
+  ):is([class~='border'], [class~='rounded-xl'], [class~='rounded-2xl'], [class~='rounded-3xl']) {
+  border: 1px solid var(--inset-edge) !important;
+  border-radius: 16px !important;
+  background-color: var(--inset) !important;
+}
+
+/* Every button-shaped link and button on the public pages is a pill, like
+   the header and homepage actions. Dark-filled primaries take the accent. */
+body:has(.site-header):not(:has(.home-page))
+  .public-page
+  main
+  :is(a, button):is([class~='rounded-lg'], [class~='rounded-xl'], [class~='rounded-2xl']) {
+  border-radius: 980px !important;
+}
+
+html[data-palette]
+  body:has(.site-header):not(:has(.home-page))
+  .public-page
+  main
+  :is(a, button):is([class~='bg-surface-900'], [class~='bg-brand-500']) {
+  background: var(--happy-accent) !important;
+  color: var(--on-happy-accent) !important;
+}
+
+/* Comparison matrices: the check and dash marks are block SVGs, so centre
+   them under their column heading. */
+.public-page main td[class~='text-center'] svg {
+  margin-inline: auto;
+}
+
+/* The auth aside sits on the darker dotted canvas, where --quiet drops just
+   under 4.5:1 in Sunny; nudge it toward --ink there. */
+.auth-shell__aside .auth-shell__quiet,
+.auth-shell__aside .auth-shell__quiet * {
+  color: color-mix(in srgb, var(--quiet) 75%, var(--ink)) !important;
+}
+
+/* Cards nested inside cards on the public pages take the inset surface. */
+body:has(.site-header):not(:has(.home-page))
+  main
+  :is(
+    [class~='bg-white'],
+    [class~='bg-surface-50'],
+    [class~='bg-surface-50/70'],
+    [class~='bg-surface-50/60']
+  )
+  :is(
+    [class~='bg-white'],
+    [class~='bg-surface-50'],
+    [class~='bg-surface-50/70'],
+    [class~='bg-surface-50/60']
+  ):not(input, textarea, select) {
+  border-color: var(--inset-edge) !important;
+  background-color: var(--inset) !important;
+  box-shadow: none;
+}
+
+/* Midnight draws dark panels in the solid surface, so they need the same
+   hairline edge as every other object to read against the canvas. */
+html:is([data-palette='midnight'], [data-palette='graphite'])
+  body:has(.site-header):not(:has(.home-page))
+  main
+  :is([class~='bg-surface-900'], [class~='bg-surface-950'], [class~='bg-brand-500']):not(
+    a,
+    button
+  ) {
+  border: 1px solid var(--edge) !important;
+}
+
+/* Auth actions follow the public pages: pill buttons, and the enabled
+   primary takes the accent. Inputs keep their rounded-rectangle shape. */
+.auth-shell form button,
+.auth-shell main button[class~='w-full'] {
+  border-radius: 980px !important;
+}
+
+.auth-shell form button[type='submit']:not(:disabled) {
+  background: var(--happy-accent) !important;
+  color: var(--on-happy-accent) !important;
+}
+
+/* Apple’s 44pt minimum hit target on touch screens, for the controls a thumb
+   aims at. Inline links inside prose keep their text height. */
+@media (pointer: coarse) {
+  :is(.site-header__nav-link, .site-header__cta, .site-header__brand) {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  /* Text buttons inside a sentence and icons set inside a field are left
+     alone: stretching them would open gaps in the line or the field. */
+  :is(.public-page main, .auth-shell) button:not(p button, [class~='absolute']),
+  :is(.public-page main, .auth-shell) select,
+  :is(.public-page main, .auth-shell)
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden']),
+  .cookie-consent-actions button {
+    min-height: 44px;
+  }
+}
+
+/* -------------------------------------------------------------------------
+   Quiet surfaces, after Apple’s HIG of the OS X Lion to iOS 7 years: solid
+   panels, hairline edges, short shadows that only say “this floats”, and
+   colour kept for the one tint. No glass, gradients or glow. The tokens the
+   earlier translucent layers read are made solid here, so every rule that
+   uses them follows; the few hard-coded effects are switched off below.
+   ------------------------------------------------------------------------- */
+html:root,
+html:root :is(.home-page, .dash-shell) {
+  --glass: var(--solid);
+  --glass-strong: var(--solid);
+  --glass-edge: color-mix(in srgb, var(--ink) 12%, transparent);
+  --glass-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 8px 20px -12px rgb(0 0 0 / 0.2);
+  --frost: var(--solid);
+  --frost-edge: color-mix(in srgb, var(--ink) 10%, transparent);
+  --dot: transparent;
+  --tile-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+html:root *,
+html:root *::before,
+html:root *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Flat canvases: the dot texture goes, the plain tint stays. */
+html .home-page :is(.hero-canvas, .close-panel) {
+  background-image: none;
+}
+
+/* The colour panel behind the product screen ends square instead of fading. */
+html .home-page .showcase {
+  background: var(--c2);
+}
+
+/* Icon tiles are plain solid objects. */
+html .home-page :is(.hero-tile, .hero-mark, .showcase__float) {
+  background: var(--solid);
+  box-shadow: var(--glass-shadow);
+}
+
+html .home-page .hero-tile--check svg {
+  box-shadow: none;
+}
+
+/* The sheets peeking behind the folder and the note stay; the long soft
+   shadows under them do not. */
+html .home-page .hero-folder {
+  box-shadow:
+    16px 16px 0 -1px var(--solid),
+    16px 16px 0 0 var(--frost-edge),
+    var(--tile-shadow);
+}
+
+html .home-page .hero-note {
+  box-shadow:
+    -18px 26px 0 -1px var(--solid),
+    -18px 26px 0 0 var(--frost-edge),
+    var(--tile-shadow);
+}
+
+/* /desktop: the widget policy page. Copy on the left, the working demo on
+   the right; the rules below as a plain two-column list. */
+.desktop-page {
+  display: grid;
+  max-width: 1080px;
+  gap: 72px;
+  margin: 0 auto;
+  padding: 72px 24px 96px;
+}
+
+.desktop-page__intro {
+  display: grid;
+  align-items: start;
+  gap: 48px;
+}
+
+@media (min-width: 900px) {
+  .desktop-page__intro {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+  }
+}
+
+.desktop-page__status {
+  margin: 0 0 12px;
+  color: var(--copy);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.desktop-page :is(h1, h2) {
+  text-wrap: balance;
+}
+
+.desktop-page :is(dd, .desktop-page__lede) {
+  text-wrap: pretty;
+}
+
+.desktop-page h1 {
+  margin: 0 0 20px;
+  font-size: clamp(2.5rem, 5vw, 3.75rem) !important;
+  line-height: 1.05 !important;
+}
+
+.desktop-page__lede {
+  max-width: 34rem;
+  margin: 0 0 14px;
+  color: var(--copy);
+  font-size: 18px;
+  line-height: 1.55;
+}
+
+.desktop-page__lede a {
+  color: inherit;
+  /* A link inside a sentence needs more than colour to stand out. */
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.desktop-page__rules h2 {
+  margin: 0 0 28px;
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+}
+
+.desktop-page__rules dl {
+  display: grid;
+  gap: 28px 48px;
+  margin: 0;
+}
+
+@media (min-width: 768px) {
+  .desktop-page__rules dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.desktop-page__rules dt {
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.desktop-page__rules dd {
+  margin: 0;
+  color: var(--copy);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.desktop-page__fine {
+  max-width: 46rem;
+  margin: 48px 0 0;
+  color: var(--copy);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* Status page, in the form of Apple's System Status: one summary line with a
+   single state dot, then a ruled list where only the state word is coloured. */
+.status-board {
+  border-block: 1px solid var(--public-line);
+}
+.status-board__summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+  font-size: 17px;
+  color: var(--public-ink);
+}
+.status-board__dot {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+.status-board__list {
+  margin: 0;
+  padding: 0 0 8px 24px;
+  list-style: none;
+}
+.status-board__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--public-line);
+  font-size: 15px;
+  color: var(--public-ink);
+}
+.status-board__retry {
+  font-weight: 500;
+  color: var(--public-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Apple system green and red, with their dark-mode values. The text green is
+   a step darker than Apple's #248a3d, which is 4.0:1 on the #f5f5f7 board. */
+.status-board__state--available {
+  color: #1f7a35;
+}
+.status-board__state--outage {
+  color: #d70015;
+}
+.status-board__state--off {
+  color: var(--public-muted);
+}
+html.dark .status-board__state--available {
+  color: #30d158;
+}
+html.dark .status-board__state--outage {
+  color: #ff453a;
+}
+.status-board__dot--available {
+  background: #248a3d;
+}
+.status-board__dot--outage {
+  background: #d70015;
+}
+.status-board__dot--degraded {
+  background: #c93400;
+}
+.status-board__dot--off {
+  background: var(--public-line);
+}
+html.dark .status-board__dot--available {
+  background: #30d158;
+}
+html.dark .status-board__dot--outage {
+  background: #ff453a;
+}
+html.dark .status-board__dot--degraded {
+  background: #ff9f0a;
+}
+
+/* FAQ: a ruled list on native <details>, not a stack of cards. */
+.faq-list {
+  border-top: 1px solid var(--public-line);
+}
+.faq-item {
+  border-bottom: 1px solid var(--public-line);
+}
+.faq-item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--public-ink);
+}
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+.faq-item__chevron {
+  flex-shrink: 0;
+  color: var(--public-muted);
+  transition: transform 200ms ease;
+}
+.faq-item[open] .faq-item__chevron {
+  transform: rotate(180deg);
+}
+.faq-item p {
+  margin: 0;
+  padding: 0 32px 20px 0;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--public-copy);
+}
+@media (prefers-reduced-motion: reduce) {
+  .faq-item__chevron {
+    transition: none;
+  }
+}
+
+/* Legal documents and utility pages (pricing, FAQ, contact, status…) read as
+   one column of text, not a document inside a box: the hero canvas stays on the
+   homepage and the two landing pages, where it holds a hero. */
+.public-page--document > main::before,
+.public-page--utility > main::before {
+  display: none;
+}
+
+/* Legal section headings: the display tracking crushed "1. Acceptance" into
+   "1.Acceptance", so text-size headings get normal tracking. */
+.public-page main :is(h2[class~='text-lg'], h2[class~='text-xl']) {
+  letter-spacing: -0.01em;
+}
+
+/* On phones a legal table stacks each row, label first, instead of hiding
+   its last column off the edge of the screen. */
+@media (max-width: 639px) {
+  .legal-table thead {
+    display: none;
+  }
+  .legal-table tr {
+    display: block;
+    padding-block: 12px;
+  }
+  .legal-table td {
+    display: block;
+    padding: 2px 0 !important;
+  }
+  .legal-table td:first-child {
+    font-weight: 600;
+    color: var(--public-ink);
+  }
+}
+
+/* One link style inside legal text: underlined, same weight as the prose. */
+.legal-body a {
+  color: var(--public-ink) !important;
+  font-weight: inherit !important;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* Supported tools: ruled rows, then a plain comparison table. */
+.tool-list {
+  border-top: 1px solid var(--public-line);
+}
+.tool-list li {
+  display: grid;
+  gap: 4px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--public-line);
+  font-size: 15px;
+}
+@media (min-width: 640px) {
+  .tool-list li {
+    grid-template-columns: 180px 1fr;
+  }
+}
+.tool-table th,
+.tool-table td {
+  padding: 12px 16px 12px 0;
+  border-bottom: 1px solid var(--public-line);
+  vertical-align: top;
+}
+.tool-table thead th {
+  font-weight: 600;
+  color: var(--public-ink);
+}
+.tool-table tbody th {
+  font-weight: 400;
+  color: var(--public-ink);
+}
+.tool-table td {
+  color: var(--public-copy);
+}
+
+/* Pricing: two columns split by a hairline, no cards. */
+.pricing-split {
+  display: grid;
+  border-block: 1px solid var(--public-line);
+}
+.pricing-split section {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 28px 0;
+}
+.pricing-split section + section {
+  border-top: 1px solid var(--public-line);
+}
+@media (min-width: 768px) {
+  .pricing-split {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pricing-split section + section {
+    border-top: 0;
+    border-left: 1px solid var(--public-line);
+    padding-left: 32px;
+  }
+}
+.pricing-split h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--public-muted);
+}
+.pricing-split__price {
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--public-ink);
+}
+.pricing-split p:not(.pricing-split__price) {
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--public-copy);
+}
+.pricing-split a {
+  margin-top: 8px;
+  font-weight: 500;
+  color: var(--public-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Phones: a filter row scrolls sideways on one line instead of wrapping into
+   a ragged second row. */
+@media (max-width: 639px) {
+  .dash-bar:has(> .dash-btn[aria-pressed]),
+  .dash-bar :has(> .dash-btn[aria-pressed]) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-right: 24px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  }
+
+  /* A wide table that scrolls fades at its right edge, so it reads as
+     scrollable rather than cut off. */
+  .dash-main .overflow-x-auto:has(table) {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
 }

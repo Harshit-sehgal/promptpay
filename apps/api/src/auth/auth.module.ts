@@ -49,6 +49,9 @@ export function createJwtModuleOptions(config: ConfigService): JwtModuleOptions 
   };
 }
 
+import { RuntimeConfigModule } from '../runtime-config/runtime-config.module';
+import { SignupGateService } from './signup-gate.service';
+
 @Module({
   imports: [
     PassportModule.register({ defaultStrategy: 'jwt' }),
@@ -58,9 +61,10 @@ export function createJwtModuleOptions(config: ConfigService): JwtModuleOptions 
     }),
     FraudModule,
     EmailModule,
+    RuntimeConfigModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, GoogleTokenVerifier, SessionCleanupCron],
+  providers: [AuthService, JwtStrategy, GoogleTokenVerifier, SessionCleanupCron, SignupGateService],
   exports: [AuthService, JwtModule, GoogleTokenVerifier],
 })
 export class AuthModule {}

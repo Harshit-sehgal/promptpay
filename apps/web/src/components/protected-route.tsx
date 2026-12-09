@@ -1,19 +1,24 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { LoadingSpinner } from '@/components/loading-spinner';
 import { useAuth } from '@/lib/auth-context';
+import { canOpenPath, type RoleNavItem } from '@/lib/nav-access';
 
 export function ProtectedRoute({
   children,
   allowedRoles,
+  navItems,
 }: {
   children: React.ReactNode;
   allowedRoles?: string[];
+  /** Per-page role limits (`roles` on an entry); see `canOpenPath`. */
+  navItems?: RoleNavItem[];
 }) {
   const { user, isLoading, isAuthenticated } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -34,7 +39,11 @@ export function ProtectedRoute({
     );
   }
 
-  if (allowedRoles && user && !allowedRoles.includes(user.role)) {
+  if (
+    user &&
+    ((allowedRoles && !allowedRoles.includes(user.role)) ||
+      (navItems && !canOpenPath(pathname, navItems, user.role)))
+  ) {
     return (
       <main
         id="main-content"

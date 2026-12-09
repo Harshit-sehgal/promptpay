@@ -459,10 +459,18 @@ Response: audit log entries.
 
 ## Public pages API
 
-- POST /waitlist/developer
-- POST /waitlist/advertiser
-- POST /contact
-- GET /public/campaign-categories
+### POST /marketing/waitlist
+
+Auth: none. Throttled to 5 a minute. Request:
+`{ "email", "consent": true, "audience"?: "advertiser" | "developer", "company"?, "country"? }`.
+`audience` defaults to `advertiser`; both audiences are stored in
+`advertiser_waitlist` with `source` `advertisers_page` or `developers_page`.
+`consent` must be true (400 otherwise) and a filled `website` honeypot is
+refused. Response: `{ "received": true }`, or `{ "received": true,
+"alreadySignedUp": true }` when the email is already on the list (the row is
+left unchanged, whichever audience it joined as).
+
+Planned, not built: `POST /contact`, `GET /public/campaign-categories`.
 
 ## Error codes
 

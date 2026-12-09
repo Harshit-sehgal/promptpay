@@ -142,7 +142,7 @@ export default function SandboxCreditPanel() {
         <div>
           <p className="dash-stat__label">Balance</p>
           <p className="dash-mono mt-2 text-3xl font-semibold text-[var(--ink)]">
-            {credits ? formatXts(credits.balanceMinor) : '—'}
+            {credits ? formatXts(credits.balanceMinor) : 'Unavailable'}
           </p>
           <button
             type="button"

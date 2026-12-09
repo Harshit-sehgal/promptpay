@@ -30,13 +30,11 @@ export default function ForgotPasswordPage() {
   return (
     <AuthShell>
       <div className="w-full max-w-md">
-        <div className="auth-form-frame rounded-3xl border border-surface-200/70 bg-white p-6 sm:p-8 lg:rounded-none lg:border-0 lg:p-0">
-          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5 tracking-tight">
+        <div className="auth-form-frame">
+          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5">
             Reset your password
           </h1>
-          <p className="text-surface-500 text-sm mb-8">
-            Enter your account email and we&apos;ll send you a reset link.
-          </p>
+          <p className="text-surface-500 text-sm mb-8">We’ll email you a reset link.</p>
 
           {error && (
             <div
@@ -49,12 +47,10 @@ export default function ForgotPasswordPage() {
           )}
 
           {sent ? (
-            <div className="bg-surface-100 border border-surface-200 rounded-xl p-4">
-              <p className="text-surface-800 text-sm">
-                If an account exists for <span className="font-medium">{email}</span>, a password
-                reset link has been sent. The link is valid for 1 hour.
-              </p>
-            </div>
+            <p role="status" className="text-surface-800 text-sm leading-6">
+              If an account exists for <span className="font-medium">{email}</span>, a password
+              reset link has been sent. The link is valid for 1 hour.
+            </p>
           ) : (
             <form
               className="space-y-5"
@@ -90,7 +86,7 @@ export default function ForgotPasswordPage() {
                 disabled={loading}
                 className="w-full text-sm"
               >
-                {loading ? 'Sending...' : 'Send reset link'}
+                {loading ? 'Sending…' : 'Send reset link'}
               </Button>
             </form>
           )}
@@ -99,7 +95,7 @@ export default function ForgotPasswordPage() {
             Remembered it?{' '}
             <Link
               href="/auth/login"
-              className="text-brand-500 hover:text-brand-600 font-medium transition-colors"
+              className="text-brand-500 underline underline-offset-2 hover:text-brand-600 font-medium transition-colors"
             >
               Back to sign in
             </Link>

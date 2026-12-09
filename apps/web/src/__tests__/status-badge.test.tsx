@@ -7,7 +7,7 @@ describe('StatusBadge', () => {
   it('normalizes and displays the status label', () => {
     render(<StatusBadge status="HIGH_TRUST" />);
 
-    expect(screen.getByText('high trust')).toBeTruthy();
+    expect(screen.getByText('High trust')).toBeTruthy();
   });
 
   it('uses a restrained semantic tone for success-like statuses', () => {

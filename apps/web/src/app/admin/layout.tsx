@@ -23,22 +23,37 @@ export const metadata: Metadata = {
 import { DashboardShell } from '@/components/dash';
 import { ProtectedRoute } from '@/components/protected-route';
 import { StepUpProvider } from '@/components/step-up-provider';
+import type { RoleNavItem } from '@/lib/nav-access';
 
-const ADMIN_NAV = [
-  { label: 'Overview', href: '/admin', section: 'Overview' },
-  { label: 'Metrics', href: '/admin/metrics', section: 'Operations' },
-  { label: 'Operations', href: '/admin/operations', section: 'Operations' },
-  { label: 'Audit log', href: '/admin/audit', section: 'Operations' },
-  { label: 'All people', href: '/admin/people', section: 'People' },
-  { label: 'Users', href: '/admin/users', section: 'People' },
-  { label: 'Waitlist', href: '/admin/waitlist', section: 'People' },
-  { label: 'Campaign approvals', href: '/admin/campaigns', section: 'Campaigns' },
-  { label: 'Fraud review', href: '/admin/fraud', section: 'Risk' },
+// Support may open only the pages whose API calls admit it (device recovery,
+// its own 2FA); every other entry, and the pages beneath it, is admin-only.
+const ADMIN_ONLY = ['admin', 'super_admin'];
+
+const ADMIN_NAV: RoleNavItem[] = [
+  { label: 'Overview', href: '/admin', roles: ADMIN_ONLY },
+  { label: 'Metrics', href: '/admin/metrics', section: 'Operations', roles: ADMIN_ONLY },
+  { label: 'Operations', href: '/admin/operations', section: 'Operations', roles: ADMIN_ONLY },
+  { label: 'Audit log', href: '/admin/audit', section: 'Operations', roles: ADMIN_ONLY },
+  { label: 'All people', href: '/admin/people', section: 'People', roles: ADMIN_ONLY },
+  { label: 'Users', href: '/admin/users', section: 'People', roles: ADMIN_ONLY },
+  { label: 'Waitlist', href: '/admin/waitlist', section: 'People', roles: ADMIN_ONLY },
+  {
+    label: 'Campaign approvals',
+    href: '/admin/campaigns',
+    section: 'Campaigns',
+    roles: ADMIN_ONLY,
+  },
+  { label: 'Fraud review', href: '/admin/fraud', section: 'Risk', roles: ADMIN_ONLY },
   { label: 'Device recovery', href: '/admin/devices', section: 'Risk' },
-  { label: 'Payout requests', href: '/admin/payouts', section: 'Money' },
-  { label: 'Fenced payout accounts', href: '/admin/payouts/fenced', section: 'Money' },
-  { label: 'Recovery debt', href: '/admin/recovery-debt', section: 'Money' },
-  { label: 'Ledger / Revenue', href: '/admin/ledger', section: 'Money' },
+  { label: 'Payout requests', href: '/admin/payouts', section: 'Money', roles: ADMIN_ONLY },
+  {
+    label: 'Fenced payout accounts',
+    href: '/admin/payouts/fenced',
+    section: 'Money',
+    roles: ADMIN_ONLY,
+  },
+  { label: 'Recovery debt', href: '/admin/recovery-debt', section: 'Money', roles: ADMIN_ONLY },
+  { label: 'Ledger', href: '/admin/ledger', section: 'Money', roles: ADMIN_ONLY },
   // A-099: admins need a reachable 2FA enrolment surface. The developer
   // settings page is role-gated, so without this an administrator can never
   // satisfy AdminMfaStepUpGuard and every admin write fails in production.
@@ -47,7 +62,7 @@ const ADMIN_NAV = [
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <ProtectedRoute allowedRoles={['admin', 'super_admin']}>
+    <ProtectedRoute allowedRoles={['admin', 'super_admin', 'support']} navItems={ADMIN_NAV}>
       <StepUpProvider>
         {/* Admin surfaces are authenticated and must never be indexed by search
           engines or appear in sitemaps. */}

@@ -12,6 +12,10 @@ export function getDashboardPath(role: string | null | undefined): string {
     case 'admin':
     case 'super_admin':
       return '/admin';
+    // Support may use only the admin pages its API access covers; device
+    // recovery is its main job.
+    case 'support':
+      return '/admin/devices';
     default:
       return '/developer';
   }

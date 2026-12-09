@@ -21,6 +21,7 @@ const mockPrisma: any = {
   user: {
     findMany: vi.fn(),
     findUnique: vi.fn(),
+    update: vi.fn(),
   },
   earningsLedger: {
     groupBy: vi.fn(),
@@ -88,6 +89,40 @@ describe('AdminService', () => {
       {} as any,
       mockEmail as any,
     );
+  });
+
+  describe('setUserStatus', () => {
+    const row = {
+      id: 'u1',
+      email: 'dev@example.com',
+      name: 'Dev',
+      role: 'developer',
+      status: 'active',
+      passwordHash: 'hash',
+      twoFactorSecret: 'secret',
+      twoFactorBackupCodeHashes: ['h1'],
+      googleId: 'g',
+    };
+
+    it('never returns credential material to the admin client', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(row);
+      // Like Prisma, return only the selected columns (all of them without one).
+      mockPrisma.user.update.mockImplementation(async ({ data, select }: any) => {
+        const next: Record<string, unknown> = { ...row, ...data };
+        return select
+          ? Object.fromEntries(Object.keys(select).map((key) => [key, next[key]]))
+          : next;
+      });
+      const banned = await service.setUserStatus('a1', 'admin', 'u1', 'banned');
+      const unchanged = await service.setUserStatus('a1', 'admin', 'u1', 'active');
+      for (const result of [banned, unchanged]) {
+        expect(result).not.toHaveProperty('passwordHash');
+        expect(result).not.toHaveProperty('twoFactorSecret');
+        expect(result).not.toHaveProperty('twoFactorBackupCodeHashes');
+        expect(result).not.toHaveProperty('googleId');
+      }
+      expect(banned).toMatchObject({ id: 'u1', status: 'banned' });
+    });
   });
 
   describe('getMoneyIntegrityReport', () => {
@@ -270,6 +305,20 @@ describe('AdminService', () => {
       expect(result.approvedAmountMinor).toBe(5000);
     });
 
+    it('audits the approver with their real role', async () => {
+      mockPrisma.payoutRequest.findUnique
+        .mockResolvedValueOnce({ requestedAmountMinor: 5000, currency: 'USD' })
+        .mockResolvedValueOnce({ id: 'pay_1', status: 'approved', approvedAmountMinor: 5000 });
+      mockPrisma.payoutRequest.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.approvePayout('pay_1', 'admin_1', 'ok', undefined, 'super_admin');
+
+      expect(mockAudit.logStrict).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'approve_payout', actorRole: 'super_admin' }),
+        expect.anything(),
+      );
+    });
+
     it('authorizes a partial approval below the requested amount', async () => {
       mockPrisma.payoutRequest.findUnique
         .mockResolvedValueOnce({ requestedAmountMinor: 5000, currency: 'USD' })
@@ -340,6 +389,7 @@ describe('AdminService', () => {
           trustLevel: 'high_trust',
           country: 'US',
           createdAt: createdAt1,
+          trustScore: { score: 72 },
         },
         {
           id: 'u2',
@@ -387,6 +437,9 @@ describe('AdminService', () => {
       // A user with no open flags reports 0, not undefined.
       expect(users[1].openFlags).toBe(0);
       expect(users[1].country).toBeNull();
+      // The real stored score, flattened; no score row reads as null.
+      expect(users[0].trustScore).toBe(72);
+      expect(users[1].trustScore).toBeNull();
     });
   });
 

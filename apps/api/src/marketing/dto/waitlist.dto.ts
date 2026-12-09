@@ -42,6 +42,16 @@ export class CreateWaitlistDto {
   @Matches(/^[A-Za-z]{2}$/, { message: 'Country must be a 2-letter ISO code' })
   country?: string;
 
+  /**
+   * Who is signing up. Both audiences share the `advertiser_waitlist` table;
+   * the service stores this as `source` (`advertisers_page` /
+   * `developers_page`). Omitted means advertiser, the original form.
+   */
+  @ApiPropertyOptional({ enum: ['advertiser', 'developer'], default: 'advertiser' })
+  @IsOptional()
+  @IsIn(['advertiser', 'developer'], { message: 'Audience must be advertiser or developer' })
+  audience?: 'advertiser' | 'developer';
+
   @ApiProperty({ description: 'GDPR marketing consent; must be true' })
   @IsBoolean()
   consent!: boolean;

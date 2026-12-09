@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       // a definitive "token is dead" signal. Don't clear cookies — the user
       // should retry.
       return NextResponse.json(
-        { message: 'Logout failed — server error. Retry.' },
+        { message: 'Sign-out failed because of a server error. Try again.' },
         { status: upstreamStatus(apiRes.status) },
       );
     }

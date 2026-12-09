@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import { ENVIRONMENT_KINDS } from './environment';
 
+const JWT_TTL_PATTERN = /^[1-9]\d*[smhd]$/;
+const JWT_TTL_MESSAGE = 'must be one duration like 15m, 12h or 30d';
+
 // Mirrors the full `PAYOUT_PROVIDERS` catalogue from packages/shared so an
 // operator copying the .env.example override map never trips config
 // validation. Stub-only providers (payoneer/razorpay/dodo_payments) are still
@@ -209,6 +212,18 @@ const optionalTrimmedSecret = (minimumLength: number, maximumLength: number) =>
     return trimmed === '' ? undefined : trimmed;
   }, z.string().min(minimumLength).max(maximumLength).optional());
 
+/**
+ * A blank numeric variable (`VAR=` in an env file, `${VAR:-}` in compose)
+ * means "not set", exactly as for the allowlists above. Without this,
+ * `z.coerce.number()` read `''` as 0, which failed `min()` (or skipped the
+ * default) and stopped the API from booting.
+ */
+const blankAsUnset = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    schema,
+  );
+
 const envSchema = z
   .object({
     // General
@@ -224,6 +239,10 @@ const envSchema = z
     // until an operator explicitly configures it in a test/sandbox deployment.
     SANDBOX_RESET_TOKEN: z.string().min(32).max(256).optional(),
     ENABLE_STAGING_FAUCET: z.enum(['true', 'false']).default('false'),
+    // Default for the `auth.signups.open` runtime switch when no operator has
+    // set it. Lets test, CI, sandbox and staging stacks create accounts while
+    // production stays waitlist-only. Refused in production below.
+    AUTH_SIGNUPS_OPEN_DEFAULT: z.enum(['true', 'false']).default('false'),
 
     // Database
     DATABASE_URL: z.string(),
@@ -235,14 +254,16 @@ const envSchema = z
     // clients. Fail fast (instead of retrying forever) when Redis is
     // unreachable so API boot never hangs; the 30s config cache TTL remains
     // the resilience fallback.
-    REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(50).max(30_000).default(2000),
+    REDIS_CONNECT_TIMEOUT_MS: blankAsUnset(
+      z.coerce.number().int().min(50).max(30_000).default(2000),
+    ),
 
     // API
-    API_PORT: z.coerce.number().int().min(1).max(65_535).default(4002),
+    API_PORT: blankAsUnset(z.coerce.number().int().min(1).max(65_535).default(4002)),
     API_BASE_URL: z.string().default('http://localhost:4002'),
 
     // Web
-    WEB_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+    WEB_PORT: blankAsUnset(z.coerce.number().int().min(1).max(65_535).default(3000)),
     WEB_BASE_URL: z.string().default('http://localhost:3000'),
 
     // Reverse-proxy trust hops. Behind an LB/ingress, `req.ip` resolves to the
@@ -251,20 +272,20 @@ const envSchema = z
     // (a) keys abuse controls off the proxy IP (trivially bypassable) or
     // (b) over-trusts client-supplied X-Forwarded-For (IP spoofing). Must be a
     // non-negative integer; 0 is valid for direct exposure, default 1.
-    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(3).default(1),
+    TRUST_PROXY_HOPS: blankAsUnset(z.coerce.number().int().min(0).max(3).default(1)),
     // Keep the web BFF proxy chain in the shared production configuration so
     // client-IP derivation cannot silently diverge between web and API.
-    BFF_TRUST_PROXY_HOPS: z.coerce.number().int().min(1).max(3).optional(),
+    BFF_TRUST_PROXY_HOPS: blankAsUnset(z.coerce.number().int().min(1).max(3).optional()),
 
     // Rate-limit buckets (requests per TTL). These are operator overrides for
     // the defaults in `apps/api/src/app.module.ts`; production should keep the
     // tight defaults and only raise them for controlled test/CI environments
     // (e.g. an isolated e2e API that must complete many auth calls quickly).
     // A raised limit must never be deployed to a public production API.
-    THROTTLE_AUTH_SHORT_LIMIT: z.coerce.number().int().min(1).optional(),
-    THROTTLE_AUTH_LONG_LIMIT: z.coerce.number().int().min(1).optional(),
-    THROTTLE_EXTENSION_LIMIT: z.coerce.number().int().min(1).optional(),
-    THROTTLE_DEFAULT_LIMIT: z.coerce.number().int().min(1).optional(),
+    THROTTLE_AUTH_SHORT_LIMIT: blankAsUnset(z.coerce.number().int().min(1).optional()),
+    THROTTLE_AUTH_LONG_LIMIT: blankAsUnset(z.coerce.number().int().min(1).optional()),
+    THROTTLE_EXTENSION_LIMIT: blankAsUnset(z.coerce.number().int().min(1).optional()),
+    THROTTLE_DEFAULT_LIMIT: blankAsUnset(z.coerce.number().int().min(1).optional()),
 
     // Paid-launch policy. These are intentionally explicit deployment inputs:
     // an empty list is useful for telemetry-only development, but production
@@ -319,8 +340,12 @@ const envSchema = z
         { message: 'JWT_SECRET must not be a known placeholder' },
       )
       .optional(),
-    JWT_ACCESS_TTL: z.string().default('15m'),
-    JWT_REFRESH_TTL: z.string().default('30d'),
+    // One <number><s|m|h|d> unit: the only form both the JWT signer (`ms`)
+    // and the API's session-expiry parser read the same way.
+    JWT_ACCESS_TTL: blankAsUnset(z.string().regex(JWT_TTL_PATTERN, JWT_TTL_MESSAGE).default('15m')),
+    JWT_REFRESH_TTL: blankAsUnset(
+      z.string().regex(JWT_TTL_PATTERN, JWT_TTL_MESSAGE).default('30d'),
+    ),
     // App-level encryption key for server-stored TOTP secrets. Required in
     // production so a database-only leak does not expose reusable MFA seeds.
     TOTP_SECRET_ENCRYPTION_KEY: z.string().optional(),
@@ -380,7 +405,9 @@ const envSchema = z
 
     // Google OAuth (extension + web sign-in)
     GOOGLE_CLIENT_ID: z.string().optional(),
-    GOOGLE_AUTH_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).default(5_000),
+    GOOGLE_AUTH_TIMEOUT_MS: blankAsUnset(
+      z.coerce.number().int().min(1_000).max(30_000).default(5_000),
+    ),
     // Mock Google is off by default. The verifier accepts either the current
     // MOCK_GOOGLE_ENABLED=1 flag or the legacy ALLOW_MOCK_GOOGLE=true alias,
     // and still requires NODE_ENV !== 'production'.
@@ -395,7 +422,9 @@ const envSchema = z
     // are only logged (dev); production must set this to a monitored mailbox.
     OPS_ALERT_EMAIL: z.email().optional(),
     RESEND_API_KEY: z.string().optional(),
-    EMAIL_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).default(10_000),
+    EMAIL_PROVIDER_TIMEOUT_MS: blankAsUnset(
+      z.coerce.number().int().min(1_000).max(30_000).default(10_000),
+    ),
 
     // Keyed pseudonymization for IP addresses and other low-entropy values.
     // A plain SHA-256 hash is reversible by enumerating the IPv4 space.
@@ -418,19 +447,21 @@ const envSchema = z
     // account to have MFA enrolled. This blocks an attacker who gains a session
     // from silently repointing payouts to a fresh destination. Off (0) by
     // default so existing developer flows are unaffected until enabled.
-    PAYOUT_DESTINATION_COOLDOWN_HOURS: z.coerce.number().int().min(0).max(720).default(0),
+    PAYOUT_DESTINATION_COOLDOWN_HOURS: blankAsUnset(
+      z.coerce.number().int().min(0).max(720).default(0),
+    ),
     // Earnings hold periods (days) per trust tier — DODO_PAYMENTS_PLAN §8.11.
     // Defaults match `PAYOUT_HOLD_DAYS` in @ateva/shared; an operator may
     // lengthen them (e.g. to cover Dodo's settlement cycle) without a code
     // change. The `RESTRICTED`/`BANNED` -1 ("indefinite") contract is NOT
     // overridable — these keys only admit positive integers.
-    PAYOUT_HOLD_DAYS_NEW_ACCOUNT: z.coerce.number().int().min(1).max(365).default(30),
-    PAYOUT_HOLD_DAYS_NORMAL: z.coerce.number().int().min(1).max(365).default(14),
-    PAYOUT_HOLD_DAYS_HIGH_TRUST: z.coerce.number().int().min(1).max(365).default(7),
+    PAYOUT_HOLD_DAYS_NEW_ACCOUNT: blankAsUnset(z.coerce.number().int().min(1).max(365).default(30)),
+    PAYOUT_HOLD_DAYS_NORMAL: blankAsUnset(z.coerce.number().int().min(1).max(365).default(14)),
+    PAYOUT_HOLD_DAYS_HIGH_TRUST: blankAsUnset(z.coerce.number().int().min(1).max(365).default(7)),
     // Hold applied to earnings from unverified detector sources (see
     // ledger-math getHoldDays); floored to the base tier, so a value below the
     // trust tier's hold is a no-op by design.
-    PAYOUT_HOLD_DAYS_EXTENDED: z.coerce.number().int().min(1).max(365).default(60),
+    PAYOUT_HOLD_DAYS_EXTENDED: blankAsUnset(z.coerce.number().int().min(1).max(365).default(60)),
     // AES-256-GCM encryption key for payout destinations stored at rest.
     // Expected as a base64-encoded 32-byte (256-bit) key. Required in production
     // so a database-only leak does not expose raw payout destinations.
@@ -440,7 +471,9 @@ const envSchema = z
     // reveal the other's output. Same format: base64-encoded 32-byte key.
     // Required in production.
     PAYOUT_HMAC_KEY: z.string().optional(),
-    ADMIN_MFA_STEP_UP_MAX_AGE_SECONDS: z.coerce.number().int().min(60).max(3_600).default(900),
+    ADMIN_MFA_STEP_UP_MAX_AGE_SECONDS: blankAsUnset(
+      z.coerce.number().int().min(60).max(3_600).default(900),
+    ),
     // A-030: server-side mirror of the web's NEXT_PUBLIC_ATEVA_PAYOUT_
     // PROVIDER_STATUS gate. JSON map provider -> 'available' | 'coming_soon'.
     // Operators set this on the API so registration rejects gated providers.
@@ -483,47 +516,42 @@ const envSchema = z
 
     // ── Cron intervals (ms) ──
     // All crons fall back to safe defaults; operators can override per deploy.
-    PAYOUT_POLL_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(600_000),
-    PAYOUT_POLL_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(100),
-    RETENTION_CRON_INTERVAL_MS: z.coerce
-      .number()
-      .int()
-      .min(3_600_000)
-      .max(604_800_000)
-      .default(86_400_000),
-    LEDGER_MATURATION_INTERVAL_MS: z.coerce
-      .number()
-      .int()
-      .min(60_000)
-      .max(86_400_000)
-      .default(600_000),
-    ATTENTION_SHADOW_FACT_INTERVAL_MS: z.coerce
-      .number()
-      .int()
-      .min(60_000)
-      .max(86_400_000)
-      .default(900_000),
-    LEDGER_MATURATION_BATCH_SIZE: z.coerce.number().int().min(1).max(1_000).default(500),
-    LEDGER_MATURATION_RUN_CAP: z.coerce.number().int().min(1).max(20_000).default(5_000),
+    PAYOUT_POLL_INTERVAL_MS: blankAsUnset(
+      z.coerce.number().int().min(60_000).max(86_400_000).default(600_000),
+    ),
+    PAYOUT_POLL_BATCH_SIZE: blankAsUnset(z.coerce.number().int().min(1).max(500).default(100)),
+    RETENTION_CRON_INTERVAL_MS: blankAsUnset(
+      z.coerce.number().int().min(3_600_000).max(604_800_000).default(86_400_000),
+    ),
+    LEDGER_MATURATION_INTERVAL_MS: blankAsUnset(
+      z.coerce.number().int().min(60_000).max(86_400_000).default(600_000),
+    ),
+    ATTENTION_SHADOW_FACT_INTERVAL_MS: blankAsUnset(
+      z.coerce.number().int().min(60_000).max(86_400_000).default(900_000),
+    ),
+    LEDGER_MATURATION_BATCH_SIZE: blankAsUnset(
+      z.coerce.number().int().min(1).max(1_000).default(500),
+    ),
+    LEDGER_MATURATION_RUN_CAP: blankAsUnset(
+      z.coerce.number().int().min(1).max(20_000).default(5_000),
+    ),
     WEBHOOK_RECLAIM_CRON: z.enum(['true', 'false']).optional(),
-    WEBHOOK_RECLAIM_CRON_INTERVAL_MS: z.coerce
-      .number()
-      .int()
-      .min(60_000)
-      .max(86_400_000)
-      .default(300_000),
-    WEBHOOK_RECLAIM_CRON_AGE_MS: z.coerce
-      .number()
-      .int()
-      .min(60_000)
-      .max(2_592_000_000)
-      .default(2_100_000),
-    WEBHOOK_RECLAIM_CRON_BATCH_SIZE: z.coerce.number().int().min(1).max(1_000).default(100),
+    WEBHOOK_RECLAIM_CRON_INTERVAL_MS: blankAsUnset(
+      z.coerce.number().int().min(60_000).max(86_400_000).default(300_000),
+    ),
+    WEBHOOK_RECLAIM_CRON_AGE_MS: blankAsUnset(
+      z.coerce.number().int().min(60_000).max(2_592_000_000).default(2_100_000),
+    ),
+    WEBHOOK_RECLAIM_CRON_BATCH_SIZE: blankAsUnset(
+      z.coerce.number().int().min(1).max(1_000).default(100),
+    ),
 
     // Per-call timeout (ms) for external PSP provider calls (initiate / status
     // checks). Protects cron loops and payout processing from hanging on an
     // unresponsive provider.
-    PROVIDER_CALL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(15_000),
+    PROVIDER_CALL_TIMEOUT_MS: blankAsUnset(
+      z.coerce.number().int().min(1_000).max(120_000).default(15_000),
+    ),
   })
   .refine(
     (env) => {
@@ -562,6 +590,15 @@ const envSchema = z
     {
       message: 'ENABLE_STAGING_FAUCET is allowed only in test, sandbox, or staging environments.',
       path: ['ENABLE_STAGING_FAUCET'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.AUTH_SIGNUPS_OPEN_DEFAULT !== 'true' || env.ATEVA_ENVIRONMENT_KIND !== 'production',
+    {
+      message:
+        'AUTH_SIGNUPS_OPEN_DEFAULT=true is refused in production; open signups there with the auth.signups.open runtime switch.',
+      path: ['AUTH_SIGNUPS_OPEN_DEFAULT'],
     },
   )
   .refine(

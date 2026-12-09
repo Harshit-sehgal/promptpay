@@ -293,6 +293,9 @@ jobs:
           WEB_BASE_URL: http://localhost:3000
           # Never send real mail from a test API.
           EMAIL_DRIVER: console
+          # The browser suite creates fresh accounts through /auth/signup.
+          # Signups default to waitlist-only, which would 403 every fixture.
+          AUTH_SIGNUPS_OPEN_DEFAULT: 'true'
           # TEST-ONLY throttle ceilings. The whole browser suite authenticates
           # from ONE IP, and the production auth throttle (10/min) is exhausted
           # part-way through, after which `loginAs` hangs until its 45s
@@ -961,7 +964,9 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16-alpine
+        # Production (Supabase) runs Postgres 17. The backup tools below run from
+        # the same image, so the runner's own pg_dump version cannot drift from it.
+        image: postgres:17-alpine
         env:
           POSTGRES_DB: ateva_test
           POSTGRES_USER: ateva
@@ -975,6 +980,7 @@ jobs:
           --health-retries 10
     env:
       SOURCE_DATABASE_URL: postgresql://ateva:ateva-test@localhost:5432/ateva_test
+      PG: docker run --rm --network host -v ${{ github.workspace }}:/w -w /w postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -997,15 +1003,17 @@ jobs:
           DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
       - name: Backup source DB
         run: |
-          ./scripts/backup-db.sh ./backups "$SOURCE_DATABASE_URL"
+          $PG bash ./scripts/backup-db.sh ./backups "$SOURCE_DATABASE_URL"
       - name: Create fresh restore-target DB
         run: |
-          psql "$SOURCE_DATABASE_URL" -c "DROP DATABASE IF EXISTS ateva_restored;"
-          psql "$SOURCE_DATABASE_URL" -c "CREATE DATABASE ateva_restored;"
+          $PG psql "$SOURCE_DATABASE_URL" -c "DROP DATABASE IF EXISTS ateva_restored;"
+          $PG psql "$SOURCE_DATABASE_URL" -c "CREATE DATABASE ateva_restored;"
       - name: Restore into fresh DB
         run: |
-          DUMP=$(ls -1 backups/ateva-db-*.dump.gz | head -1)
-          ./scripts/restore-db.sh "$DUMP" "postgresql://ateva:ateva-test@localhost:5432/ateva_restored"
+          # The backup ran as the container's root user and backup-db.sh keeps
+          # the folder private, so list it from the same image, not the runner.
+          DUMP=$($PG sh -c 'ls -1 backups/ateva-db-*.dump.gz | head -1')
+          $PG bash ./scripts/restore-db.sh "$DUMP" "postgresql://ateva:ateva-test@localhost:5432/ateva_restored"
       - name: Apply migrations to restored DB
         run: pnpm --filter @ateva/db migrate:deploy
         env:

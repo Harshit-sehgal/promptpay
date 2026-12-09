@@ -28,6 +28,7 @@ export function NumberField({
   suffix,
   hint,
   onCommit,
+  boxClassName = '',
 }: {
   label: string;
   value: number;
@@ -39,6 +40,8 @@ export function NumberField({
   suffix?: string;
   hint: string;
   onCommit: (next: number) => void;
+  /** Extra classes for the input box, e.g. a max width for short numbers. */
+  boxClassName?: string;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const id = useId();
@@ -68,7 +71,7 @@ export function NumberField({
       <div
         className={`flex items-center rounded-xl border bg-[var(--page)] transition-colors focus-within:border-[var(--ink)] focus-within:ring-2 focus-within:ring-[var(--hair)] ${
           outOfRange ? 'border-[var(--ink)]' : 'border-[var(--hair)]'
-        }`}
+        } ${boxClassName}`}
       >
         {prefix && (
           <span aria-hidden="true" className="dash-mono pl-3.5 text-sm text-[var(--muted)]">
@@ -109,7 +112,10 @@ export function NumberField({
           }`}
         />
         {suffix && (
-          <span aria-hidden="true" className="dash-mono pr-3.5 text-sm text-[var(--muted)]">
+          <span
+            aria-hidden="true"
+            className="dash-mono shrink-0 pr-3.5 text-sm whitespace-nowrap text-[var(--muted)]"
+          >
             {suffix}
           </span>
         )}

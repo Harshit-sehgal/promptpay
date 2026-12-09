@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LoadingSpinner } from '@/components';
-import { Notice, PageHeader, Panel, PanelHeader, Pill, Stat, type Tone } from '@/components/dash';
+import { LoadingSpinner, StatusBadge } from '@/components';
+import { Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { advertiserApi } from '@/lib/api/services';
 import { formatCurrency, formatCurrencyBreakdown, formatNumber, formatPercent } from '@/lib/format';
@@ -58,6 +58,9 @@ export function periodPreset(
   return { from: ymd(from), to: ymd(to) };
 }
 
+/** Mirrors REPORT_MAX_RANGE_DAYS in apps/api/src/advertiser/advertiser.constants.ts. */
+const MAX_RANGE_DAYS = 366;
+
 const PRESETS = [
   // All presets use calendar-day (date-only) bounds; the backend treats a
   // date-only `to` as inclusive through that calendar day. Labeling matches
@@ -94,12 +97,6 @@ function MiniBar({
   );
 }
 
-function statusTone(status: string): Tone {
-  if (status === 'active') return 'ok';
-  if (status === 'paused') return 'warn';
-  return 'neutral';
-}
-
 // ── Component ──
 
 export default function AdvertiserReportsPage() {
@@ -112,36 +109,56 @@ export default function AdvertiserReportsPage() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [campaignFilter, setCampaignFilter] = useState('');
+  const [campaignOptions, setCampaignOptions] = useState<Map<string, string>>(new Map());
 
   // ── Date range ──
 
+  // The API refuses spans over REPORT_MAX_RANGE_DAYS and returns nothing for
+  // a reversed range; say which before asking it.
+  const customRangeError = useMemo(() => {
+    if (period !== 'custom' || !customFrom || !customTo) return null;
+    if (customTo < customFrom) return 'The end date is before the start date.';
+    const days = (Date.parse(customTo) - Date.parse(customFrom)) / 86_400_000 + 1;
+    if (days > MAX_RANGE_DAYS) return `Pick a range of ${MAX_RANGE_DAYS} days or fewer.`;
+    return null;
+  }, [period, customFrom, customTo]);
+
   const dateRange = useMemo(() => {
     if (period === 'custom') {
-      if (!customFrom || !customTo) return null;
+      if (!customFrom || !customTo || customRangeError) return null;
       return { from: customFrom, to: customTo };
     }
     const days = period === '1d' ? 1 : period === '7d' ? 7 : period === '30d' ? 30 : 90;
     return periodPreset(days);
-  }, [period, customFrom, customTo]);
+  }, [period, customFrom, customTo, customRangeError]);
 
   // ── Data fetching ──
 
   const fetchReportsRequestIdRef = useRef(0);
 
-  const handleExportCsv = useCallback(() => {
+  // Fetch first, then save: a plain link would save an error response (an
+  // expired session, a refused range) as campaign-report.csv. Going through
+  // the API client also refreshes an expired session like every other call.
+  const handleExportCsv = useCallback(async () => {
     if (!dateRange) return;
-    const params = new URLSearchParams({
-      from: dateRange.from,
-      to: dateRange.to,
-      format: 'csv',
-    });
-    if (campaignFilter) params.set('campaignId', campaignFilter);
-    const a = document.createElement('a');
-    a.href = `/api/advertiser/reports/export?${params.toString()}`;
-    a.download = 'campaign-report.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const params: Record<string, string> = { from: dateRange.from, to: dateRange.to };
+    if (campaignFilter) params.campaignId = campaignFilter;
+    setError(null);
+    try {
+      const res = await advertiserApi.exportReportsCsv(params);
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'campaign-report.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (err: unknown) {
+      setError(
+        `Could not export the report: ${getErrorMessage(err, 'check your connection and try again.')}`,
+      );
+    }
   }, [dateRange, campaignFilter]);
 
   const fetchReports = useCallback(() => {
@@ -164,6 +181,13 @@ export default function AdvertiserReportsPage() {
       .then((res: { data: ReportsData }) => {
         if (fetchReportsRequestIdRef.current !== requestId) return;
         setData(res.data);
+        // A filtered report lists only the chosen campaign, so remember every
+        // campaign seen; otherwise the filter loses its other choices.
+        setCampaignOptions((prev) => {
+          const names = new Map(prev);
+          for (const row of res.data.rows) names.set(row.campaignId, row.campaignName);
+          return names;
+        });
       })
       .catch((err: unknown) => {
         if (fetchReportsRequestIdRef.current !== requestId) return;
@@ -209,12 +233,12 @@ export default function AdvertiserReportsPage() {
       <PageHeader title="Reports" />
 
       {/* Period selector */}
-      <div className="dash-bar flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-sm text-[var(--muted)]">Period:</span>
+      <div className="dash-bar flex flex-nowrap items-center gap-2 overflow-x-auto [&>*]:shrink-0">
         {PRESETS.map((p) => (
           <button
             key={p.key}
             onClick={() => setPeriod(p.key)}
+            aria-pressed={period === p.key}
             className={`dash-btn dash-btn--sm ${
               period === p.key ? 'dash-btn--primary' : 'dash-btn--secondary'
             }`}
@@ -224,6 +248,7 @@ export default function AdvertiserReportsPage() {
         ))}
         <button
           onClick={() => setPeriod('custom')}
+          aria-pressed={period === 'custom'}
           className={`dash-btn dash-btn--sm ${
             period === 'custom' ? 'dash-btn--primary' : 'dash-btn--secondary'
           }`}
@@ -246,18 +271,27 @@ export default function AdvertiserReportsPage() {
               value={customTo}
               onChange={(e) => setCustomTo(e.target.value)}
             />
+            {customRangeError && (
+              <span role="status" className="text-xs text-[var(--muted)]">
+                {customRangeError}
+              </span>
+            )}
           </div>
         )}
       </div>
 
       {/* Campaign filter */}
-      <div className="dash-bar flex items-center gap-2">
-        <span className="text-xs text-[var(--muted)]">Campaign:</span>
-        <select value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)}>
+      <div className="dash-bar flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Campaign"
+          value={campaignFilter}
+          onChange={(e) => setCampaignFilter(e.target.value)}
+          className="h-10 min-w-0 flex-1 py-0 sm:max-w-xs"
+        >
           <option value="">All campaigns</option>
-          {data?.rows.map((r) => (
-            <option key={r.campaignId} value={r.campaignId}>
-              {r.campaignName}
+          {[...campaignOptions].map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
             </option>
           ))}
         </select>
@@ -265,7 +299,7 @@ export default function AdvertiserReportsPage() {
           type="button"
           onClick={handleExportCsv}
           disabled={!dateRange}
-          className="dash-btn dash-btn--secondary dash-btn--sm ml-auto"
+          className="dash-btn dash-btn--secondary dash-btn--md ml-auto"
         >
           Export CSV
         </button>
@@ -290,7 +324,7 @@ export default function AdvertiserReportsPage() {
       {data && (
         <>
           {/* Summary stats */}
-          <div className="grid grid-cols-2 gap-5 md:grid-cols-4 lg:grid-cols-5">
+          <div className="dash-grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5">
             <Panel label="Impressions">
               <Stat label="Impressions" value={formatNumber(displayStats!.impressions)} />
             </Panel>
@@ -298,7 +332,7 @@ export default function AdvertiserReportsPage() {
               <Stat label="Clicks" value={formatNumber(displayStats!.clicks)} />
             </Panel>
             <Panel label="Avg CTR">
-              <Stat label="Avg CTR" value={formatPercent(displayStats!.ctr * 100)} />
+              <Stat label="Avg CTR" value={formatPercent(displayStats!.ctr * 100, 2)} />
             </Panel>
             <Panel label="Total spend">
               <Stat
@@ -309,7 +343,8 @@ export default function AdvertiserReportsPage() {
                 chip
               />
             </Panel>
-            <Panel label="Campaigns">
+            {/* Fifth figure starts its own row below 5 columns: span it so the strip has no empty tracks. */}
+            <Panel label="Campaigns" className="max-lg:col-span-full">
               <Stat label="Campaigns" value={formatNumber(displayStats!.campaigns)} />
             </Panel>
           </div>
@@ -372,113 +407,67 @@ export default function AdvertiserReportsPage() {
             />
 
             {data.rows.length === 0 ? (
-              <div className="px-[22px] py-12 text-center text-sm text-[var(--muted)]">
-                No data for this period. Campaigns need to be active to generate reports.
-              </div>
+              <p className="px-[22px] pb-6 pt-2 text-sm text-[var(--muted)]">
+                No campaign activity in this period.
+              </p>
             ) : (
-              <>
-                {/* Table header */}
-                <div className="dash-eyebrow hidden grid-cols-12 gap-2 border-b border-[var(--hair)] px-[22px] py-3 md:grid">
-                  <div className="col-span-3">Campaign</div>
-                  <div className="col-span-2 text-right">Impressions</div>
-                  <div className="col-span-2 text-right">Clicks</div>
-                  <div className="col-span-1 text-right">CTR</div>
-                  <div className="col-span-2 text-right">Spend</div>
-                  <div className="col-span-2 text-right">Status</div>
-                </div>
-
-                {/* Table rows */}
-                {data.rows.map((row) => {
-                  const totalImps = data.summary.totalImpressions || 1;
-                  const impShare = (row.impressions / totalImps) * 100;
-                  return (
-                    <div
-                      key={row.campaignId}
-                      className="grid grid-cols-1 gap-2 border-b border-[var(--hair)] px-[22px] py-4 md:grid-cols-12"
-                    >
-                      {/* Campaign name (full width on mobile) */}
-                      <div className="md:col-span-3">
-                        <p className="truncate text-sm font-medium text-[var(--ink)]">
-                          {row.campaignName}
-                        </p>
-                      </div>
-
-                      {/* Metrics */}
-                      <div className="grid grid-cols-2 gap-2 md:col-span-7 md:grid-cols-4">
-                        <div>
-                          <span className="dash-eyebrow block md:hidden">Impressions</span>
-                          <span className="dash-mono text-sm text-[var(--ink)]">
-                            {formatNumber(row.impressions)}
-                          </span>
-                          <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--hair)] md:hidden">
-                            <div
-                              className="h-full rounded-full bg-[var(--ink)]"
-                              style={{ width: `${impShare}%` }}
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <span className="dash-eyebrow block md:hidden">Clicks</span>
-                          <span className="dash-mono text-sm text-[var(--ink)]">
-                            {formatNumber(row.clicks)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="dash-eyebrow block md:hidden">CTR</span>
-                          <span className="dash-mono text-sm text-[var(--ink)]">
-                            {formatPercent(row.ctr * 100)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="dash-eyebrow block md:hidden">Spend</span>
-                          <span className="dash-mono text-sm text-[var(--ink)]">
-                            {formatCurrency(row.spendMinor, row.currency)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Status */}
-                      <div className="flex items-center justify-end md:col-span-2">
-                        <Pill tone={statusTone(row.status)}>{row.status}</Pill>
-                      </div>
-
-                      {/* Impression share bar (desktop) */}
-                      <div className="mb-1 -mt-2 hidden md:col-span-12 md:block">
-                        <div className="h-1 overflow-hidden rounded-full bg-[var(--hair)]">
-                          <div
-                            className="h-full rounded-full bg-[var(--ink)] transition-all motion-reduce:transition-none"
-                            style={{ width: `${impShare}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {/* Totals row */}
-                <div className="grid grid-cols-1 gap-2 px-[22px] py-4 md:grid-cols-12">
-                  <div className="md:col-span-3">
-                    <p className="text-sm font-semibold text-[var(--ink)]">Total</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 md:col-span-7 md:grid-cols-4">
-                    <span className="dash-mono text-sm font-semibold text-[var(--ink)]">
-                      {formatNumber(data.summary.totalImpressions)}
-                    </span>
-                    <span className="dash-mono text-sm text-[var(--ink)]">
-                      {formatNumber(data.summary.totalClicks)}
-                    </span>
-                    <span className="dash-mono text-sm text-[var(--ink)]">
-                      {formatPercent(data.summary.avgCtr * 100)}
-                    </span>
-                    <span className="dash-mono text-sm font-semibold text-[var(--ink)]">
-                      {formatCurrencyBreakdown(
-                        data.summary.totalSpendByCurrency ?? { USD: data.summary.totalSpendMinor },
-                      )}
-                    </span>
-                  </div>
-                  <div className="md:col-span-2" />
-                </div>
-              </>
+              <div
+                className="overflow-x-auto"
+                tabIndex={0}
+                role="region"
+                aria-label="Campaign breakdown table, scrolls horizontally"
+              >
+                <table className="min-w-[680px]">
+                  <thead>
+                    <tr>
+                      <th>Campaign</th>
+                      <th className="text-right">Impressions</th>
+                      <th className="text-right">Clicks</th>
+                      <th className="text-right">CTR</th>
+                      <th className="text-right">Spend</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.rows.map((row) => (
+                      <tr key={row.campaignId}>
+                        <td className="font-medium text-[var(--ink)]">{row.campaignName}</td>
+                        <td className="dash-mono text-right">{formatNumber(row.impressions)}</td>
+                        <td className="dash-mono text-right">{formatNumber(row.clicks)}</td>
+                        <td className="dash-mono text-right">{formatPercent(row.ctr * 100, 2)}</td>
+                        <td className="dash-mono text-right">
+                          {formatCurrency(row.spendMinor, row.currency)}
+                        </td>
+                        <td>
+                          <StatusBadge status={row.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">Total</th>
+                      <td className="dash-mono text-right">
+                        {formatNumber(data.summary.totalImpressions)}
+                      </td>
+                      <td className="dash-mono text-right">
+                        {formatNumber(data.summary.totalClicks)}
+                      </td>
+                      <td className="dash-mono text-right">
+                        {formatPercent(data.summary.avgCtr * 100, 2)}
+                      </td>
+                      <td className="dash-mono text-right">
+                        {formatCurrencyBreakdown(
+                          data.summary.totalSpendByCurrency ?? {
+                            USD: data.summary.totalSpendMinor,
+                          },
+                        )}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             )}
           </Panel>
         </>

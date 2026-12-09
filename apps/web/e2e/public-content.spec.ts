@@ -69,11 +69,11 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   },
   {
     path: '/pricing',
-    expect: ['Beta access, not commercial pricing', 'Current beta controls'],
+    expect: ['Free during the private beta', 'How money will move after launch'],
   },
   {
     path: '/faq',
-    expect: ['Frequently Asked Questions', 'What can I do in the Ateva beta?'],
+    expect: ['Frequently asked questions', 'What can I do in the Ateva beta?'],
   },
   {
     path: '/payout-policy',
@@ -85,15 +85,15 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   },
   {
     path: '/advertisers',
-    expect: ['Join the advertiser waitlist', 'founding-sponsor access', 'Billing is closed'],
+    expect: ['Join the advertiser waitlist', 'Billing is closed'],
   },
   {
     path: '/security',
-    expect: ['Two-Factor Authentication', 'TOTP two-factor authentication'],
+    expect: ['Two-factor authentication', 'authenticator-app (TOTP) two-factor sign-in'],
   },
   {
     path: '/comparison',
-    expect: ['Tool & platform comparison', 'Supported tools'],
+    expect: ['Supported tools', 'What each client does'],
   },
 ];
 

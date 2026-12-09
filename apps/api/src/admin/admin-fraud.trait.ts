@@ -1,5 +1,6 @@
 import { FraudFlagStatus, FraudSeverity, Prisma } from '@ateva/db';
 
+import { parseEnumListQuery } from '../common/utils/enum-query';
 import { PrismaService } from '../config/prisma.service';
 import { ACTIVE_FRAUD_FLAG_STATUSES } from '../fraud/fraud.constants';
 import { FraudService } from '../fraud/fraud.service';
@@ -22,16 +23,11 @@ export class AdminFraudTrait {
   }) {
     const where: Prisma.FraudFlagWhereInput = {};
     // Support comma-separated statuses: "open,reviewing" or "resolved_valid,resolved_invalid"
-    if (params.status) {
-      const statuses = params.status
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (statuses.length === 1) {
-        where.status = statuses[0] as FraudFlagStatus;
-      } else if (statuses.length > 1) {
-        where.status = { in: statuses as FraudFlagStatus[] };
-      }
+    const statuses = parseEnumListQuery(params.status, Object.values(FraudFlagStatus), 'status');
+    if (statuses.length === 1) {
+      where.status = statuses[0];
+    } else if (statuses.length > 1) {
+      where.status = { in: statuses };
     }
     if (params.severity) where.severity = params.severity as FraudSeverity;
     if (params.flagType)

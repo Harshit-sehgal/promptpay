@@ -19,7 +19,7 @@ const html = document.documentElement;
 
 async function renderPicker() {
   render(<PalettePicker />);
-  await screen.findByRole('button', { name: 'Background: Warm' });
+  await screen.findByRole('button', { name: 'Background: Sunny' });
 }
 
 function openMenu() {
@@ -47,55 +47,58 @@ describe('PalettePicker', () => {
   });
 
   it('renders a deterministic first label, then syncs it from the document', async () => {
-    html.dataset.palette = 'mint';
+    html.dataset.palette = 'midnight';
     // Server markup (no effects) is what hydration compares against.
     expect(renderToString(<PalettePicker />)).toContain('aria-label="Background"');
 
     render(<PalettePicker />);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Background: Mint' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Background: Midnight' })).toBeTruthy();
     });
   });
 
-  it('opens a radiogroup of six palettes with the current one checked', async () => {
+  it('opens a radiogroup of every palette with the current one checked', async () => {
     await renderPicker();
-    const trigger = screen.getByRole('button', { name: 'Background: Warm' });
+    const trigger = screen.getByRole('button', { name: 'Background: Sunny' });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(trigger);
 
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('radiogroup', { name: 'Background' })).toBeTruthy();
-    expect(screen.getAllByRole('radio')).toHaveLength(6);
-    expect(screen.getByRole('radio', { name: 'Warm' }).getAttribute('aria-checked')).toBe('true');
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Warm' }));
+    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    expect(screen.getByRole('radio', { name: 'Sunny' }).getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Sunny' }));
   });
 
   it('applies, stores and marks a clicked palette', async () => {
     await renderPicker();
     openMenu();
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Mint' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Midnight' }));
 
-    expect(html.dataset.palette).toBe('mint');
-    expect(window.localStorage.getItem(PALETTE_STORAGE_KEY)).toBe('mint');
-    expect(screen.getByRole('radio', { name: 'Mint' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('radio', { name: 'Warm' }).getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByRole('button', { name: 'Background: Mint' })).toBeTruthy();
+    expect(html.dataset.palette).toBe('midnight');
+    expect(window.localStorage.getItem(PALETTE_STORAGE_KEY)).toBe('midnight');
+    expect(screen.getByRole('radio', { name: 'Midnight' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(screen.getByRole('radio', { name: 'Sunny' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Background: Midnight' })).toBeTruthy();
   });
 
   it('moves and applies with the arrow keys, wrapping at the ends', async () => {
     await renderPicker();
     openMenu();
 
-    fireEvent.keyDown(screen.getByRole('radio', { name: 'Warm' }), { key: 'ArrowRight' });
-    expect(html.dataset.palette).toBe('sunset');
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Sunset' }));
-
-    fireEvent.keyDown(screen.getByRole('radio', { name: 'Sunset' }), { key: 'ArrowLeft' });
-    fireEvent.keyDown(screen.getByRole('radio', { name: 'Warm' }), { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Sunny' }), { key: 'ArrowRight' });
     expect(html.dataset.palette).toBe('midnight');
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Midnight' }));
+
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Midnight' }), { key: 'ArrowLeft' });
+    expect(html.dataset.palette).toBe('warm');
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Sunny' }), { key: 'ArrowLeft' });
+    expect(html.dataset.palette).toBe('graphite');
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Graphite' }));
   });
 
   it('uses roving tabindex so only the checked radio is a tab stop', async () => {
@@ -103,24 +106,24 @@ describe('PalettePicker', () => {
     openMenu();
 
     const tabIndexes = screen.getAllByRole('radio').map((r) => r.getAttribute('tabindex'));
-    expect(tabIndexes).toEqual(['0', '-1', '-1', '-1', '-1', '-1']);
+    expect(tabIndexes).toEqual(['0', '-1', '-1']);
   });
 
   it('closes on Escape and returns focus to the trigger', async () => {
     await renderPicker();
     openMenu();
 
-    fireEvent.keyDown(screen.getByRole('radio', { name: 'Warm' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Sunny' }), { key: 'Escape' });
 
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Background: Warm' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Background: Sunny' }));
   });
 
   it('closes on Escape while the trigger itself has focus', async () => {
     await renderPicker();
     openMenu();
 
-    const trigger = screen.getByRole('button', { name: 'Background: Warm' });
+    const trigger = screen.getByRole('button', { name: 'Background: Sunny' });
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'Escape' });
 
@@ -143,17 +146,17 @@ describe('PalettePicker', () => {
     await renderPicker();
 
     fireSystemScheme(true);
-    expect(html.dataset.palette).toBe('midnight');
+    expect(html.dataset.palette).toBe('graphite');
     expect(html.classList.contains('dark')).toBe(true);
-    await screen.findByRole('button', { name: 'Background: Midnight' });
+    await screen.findByRole('button', { name: 'Background: Graphite' });
 
     fireSystemScheme(false);
     expect(html.dataset.palette).toBe('warm');
 
     openMenu();
-    fireEvent.click(screen.getByRole('radio', { name: 'Lavender' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Sunny' }));
     fireSystemScheme(true);
-    expect(html.dataset.palette).toBe('lavender');
+    expect(html.dataset.palette).toBe('warm');
   });
 
   it('keeps ignoring the system scheme after a pick even when storage cannot save it', async () => {
@@ -162,11 +165,11 @@ describe('PalettePicker', () => {
     });
     await renderPicker();
     openMenu();
-    fireEvent.click(screen.getByRole('radio', { name: 'Citrus' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Sunny' }));
 
     fireSystemScheme(true);
 
-    expect(html.dataset.palette).toBe('citrus');
+    expect(html.dataset.palette).toBe('warm');
   });
 
   it('still recolours when storage throws on write', async () => {
@@ -176,9 +179,11 @@ describe('PalettePicker', () => {
     await renderPicker();
     openMenu();
 
-    expect(() => fireEvent.click(screen.getByRole('radio', { name: 'Citrus' }))).not.toThrow();
+    expect(() => fireEvent.click(screen.getByRole('radio', { name: 'Midnight' }))).not.toThrow();
 
-    expect(html.dataset.palette).toBe('citrus');
-    expect(screen.getByRole('radio', { name: 'Citrus' }).getAttribute('aria-checked')).toBe('true');
+    expect(html.dataset.palette).toBe('midnight');
+    expect(screen.getByRole('radio', { name: 'Midnight' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
   });
 });

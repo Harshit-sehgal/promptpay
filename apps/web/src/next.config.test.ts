@@ -47,6 +47,13 @@ describe('Google sign-in CSP (A-018)', () => {
     expect(dirs['script-src']).toContain('https://accounts.google.com/gsi/client');
   });
 
+  it('lets Google Identity Services load its button stylesheet and reach its endpoint', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const dirs = parseDirectives(buildCsp());
+    expect(dirs['style-src']).toContain('https://accounts.google.com/gsi/style');
+    expect(dirs['connect-src']).toContain('https://accounts.google.com/gsi/');
+  });
+
   it("adds 'unsafe-eval' in development for React Fast Refresh", () => {
     vi.stubEnv('NODE_ENV', 'development');
     const dirs = parseDirectives(buildCsp());

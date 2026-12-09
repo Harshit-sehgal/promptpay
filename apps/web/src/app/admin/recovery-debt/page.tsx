@@ -6,7 +6,12 @@ import { Notice, PageHeader, Panel, Pill, Stat, type Tone } from '@/components/d
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { formatCurrency, formatCurrencyBreakdown, formatRelativeTime } from '@/lib/format';
+import {
+  formatCurrency,
+  formatCurrencyBreakdown,
+  formatRelativeTime,
+  humanizeEnum,
+} from '@/lib/format';
 
 /**
  * Strictly parse the "min cents" filter: empty or non-numeric input means
@@ -93,7 +98,7 @@ function caseTone(status?: RecoveryDebtCaseStatus): Tone {
 }
 
 function formatStatus(status?: string | null) {
-  return status ? status.replace(/_/g, ' ') : 'no case';
+  return status ? humanizeEnum(status) : 'No case';
 }
 
 export default function AdminRecoveryDebtPage() {
@@ -183,48 +188,50 @@ export default function AdminRecoveryDebtPage() {
     <>
       <PageHeader
         title="Recovery debt"
-        lede="Track paid-fraud recovery debt that has not been netted from future earnings."
+        lede="Track fraud losses already paid out that have not yet been recovered from later earnings."
       />
 
       <Panel label="Recovery debt summary">
-        <div className="dash-grid dash-grid--4">
-          <Stat label="Rows shown" value={items.length} />
-          <Stat label="Total matching" value={data?.total ?? 0} />
+        <div className="dash-grid dash-grid--3">
+          <Stat label="Showing" value={items.length} />
+          <Stat label="Matching" value={data?.total ?? 0} />
           <Stat
-            label="Shown outstanding"
+            label="Outstanding"
             value={
               <span className="break-words">{formatCurrencyBreakdown(outstandingByCurrency)}</span>
             }
           />
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="dash-eyebrow">Min cents</span>
-              <input
-                value={minAmountMinor}
-                onChange={(e) => {
-                  setPage(1);
-                  setMinAmountMinor(e.target.value);
-                }}
-                inputMode="numeric"
-                className="mt-2 w-full px-3 py-2 text-sm"
-              />
-            </label>
-            <label className="block">
-              <span className="dash-eyebrow">Currency</span>
-              <input
-                value={currency}
-                onChange={(e) => {
-                  setPage(1);
-                  setCurrency(e.target.value.toUpperCase());
-                }}
-                maxLength={3}
-                placeholder="ALL"
-                className="mt-2 w-full px-3 py-2 text-sm uppercase"
-              />
-            </label>
-          </div>
         </div>
       </Panel>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="block">
+          <span className="dash-eyebrow mb-1.5 block">Minimum amount (in cents)</span>
+          <input
+            value={minAmountMinor}
+            onChange={(e) => {
+              setPage(1);
+              setMinAmountMinor(e.target.value);
+            }}
+            inputMode="numeric"
+            placeholder="Any"
+            className="h-9 w-40 px-3 py-0 text-sm"
+          />
+        </label>
+        <label className="block">
+          <span className="dash-eyebrow mb-1.5 block">Currency</span>
+          <input
+            value={currency}
+            onChange={(e) => {
+              setPage(1);
+              setCurrency(e.target.value.toUpperCase());
+            }}
+            maxLength={3}
+            placeholder="Any"
+            className="h-9 w-40 px-3 py-0 text-sm"
+          />
+        </label>
+      </div>
 
       {loading && <LoadingSpinner />}
       {error && (
@@ -235,7 +242,7 @@ export default function AdminRecoveryDebtPage() {
 
       {!loading && items.length === 0 ? (
         <Panel label="No recovery debt">
-          <p className="py-6 text-center text-sm text-[var(--muted)]">
+          <p className="text-sm text-[var(--muted)]">
             No outstanding recovery debt matches these filters.
           </p>
         </Panel>
@@ -254,7 +261,7 @@ export default function AdminRecoveryDebtPage() {
                           {row.user?.email || row.userId}
                         </p>
                         <Pill tone={caseTone(latestCase?.status)}>
-                          <span className="capitalize">{formatStatus(latestCase?.status)}</span>
+                          {formatStatus(latestCase?.status)}
                         </Pill>
                         <span className="dash-mono text-xs uppercase text-[var(--muted)]">
                           {row.currency}
@@ -263,7 +270,7 @@ export default function AdminRecoveryDebtPage() {
                       <p className="text-xs text-[var(--copy)]">
                         {row.recoveryDebitEntryCount} recovery debit entries
                         <span className="mx-2">·</span>
-                        User status {row.user?.status || 'unknown'}
+                        User status {row.user?.status ? humanizeEnum(row.user.status) : 'unknown'}
                         <span className="mx-2">·</span>
                         Trust {formatStatus(row.user?.trustLevel)}
                       </p>
@@ -388,10 +395,7 @@ export default function AdminRecoveryDebtPage() {
           labelledBy="admin-recovery-action-title"
           className="max-w-lg"
         >
-          <h3
-            id="admin-recovery-action-title"
-            className="mb-2 font-semibold capitalize text-[var(--ink)]"
-          >
+          <h3 id="admin-recovery-action-title" className="mb-2 font-semibold text-[var(--ink)]">
             {action.mode === 'open'
               ? `${formatStatus(action.status)} case`
               : `${formatStatus(action.status)} case`}
@@ -431,7 +435,7 @@ export default function AdminRecoveryDebtPage() {
               disabled={processing}
               className="dash-btn dash-btn--primary dash-btn--md"
             >
-              {processing ? 'Saving...' : 'Save'}
+              {processing ? 'Saving…' : 'Save'}
             </button>
           </div>
         </ModalDialog>

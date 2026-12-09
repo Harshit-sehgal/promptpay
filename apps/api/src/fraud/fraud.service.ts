@@ -14,6 +14,7 @@ import {
 } from '@ateva/db';
 import { FraudFlagType, FraudSeverity, RATE_LIMITS, TRUST_SCORE } from '@ateva/shared';
 
+import { parseEnumQuery } from '../common/utils/enum-query';
 import { PrismaService } from '../config/prisma.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { AlertsService } from '../observability/alerts.service';
@@ -207,31 +208,44 @@ export class FraudService {
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
+    // Per currency: minor units of different currencies (cents vs yen) are
+    // not comparable, so they are never summed together.
     const [lastHour, trailing7d] = await Promise.all([
-      this.prisma.earningsLedger.aggregate({
+      this.prisma.earningsLedger.groupBy({
+        by: ['currency'],
         where: { userId, entryType: 'credit', createdAt: { gte: oneHourAgo } },
         _sum: { amountMinor: true },
       }),
-      this.prisma.earningsLedger.aggregate({
+      this.prisma.earningsLedger.groupBy({
+        by: ['currency'],
         where: { userId, entryType: 'credit', createdAt: { gte: sevenDaysAgo } },
         _sum: { amountMinor: true },
       }),
     ]);
+    const trailingByCurrency = new Map(
+      trailing7d.map((row) => [row.currency, Number(row._sum.amountMinor ?? 0n)]),
+    );
 
-    const lastHourAmount = Number(lastHour._sum.amountMinor ?? 0n);
-    const trailing7dAmount = Number(trailing7d._sum.amountMinor ?? 0n);
-    const hourlyAverage = trailing7dAmount / (7 * 24);
-
-    // Only flag if the last hour exceeded 3× the average AND the absolute
-    // threshold (5000 minor units = $50) to avoid false positives on new
-    // accounts with tiny earnings.
-    if (lastHourAmount > 5000 && hourlyAverage > 0 && lastHourAmount > 3 * hourlyAverage) {
-      await this.createFlag({
-        flagType: FraudFlagType.RAPID_EARNING_SPIKE,
-        severity: FraudSeverity.MEDIUM,
-        userId,
-        evidence: { lastHourAmount, hourlyAverage, ratio: lastHourAmount / hourlyAverage },
-      });
+    for (const row of lastHour) {
+      const lastHourAmount = Number(row._sum.amountMinor ?? 0n);
+      const hourlyAverage = (trailingByCurrency.get(row.currency) ?? 0) / (7 * 24);
+      // Only flag if the last hour exceeded 3× the average AND the absolute
+      // threshold (5000 minor units) to avoid false positives on new accounts
+      // with tiny earnings.
+      if (lastHourAmount > 5000 && hourlyAverage > 0 && lastHourAmount > 3 * hourlyAverage) {
+        await this.createFlag({
+          flagType: FraudFlagType.RAPID_EARNING_SPIKE,
+          severity: FraudSeverity.MEDIUM,
+          userId,
+          evidence: {
+            currency: row.currency,
+            lastHourAmount,
+            hourlyAverage,
+            ratio: lastHourAmount / hourlyAverage,
+          },
+        });
+        return;
+      }
     }
   }
 
@@ -1026,11 +1040,14 @@ export class FraudService {
 
   // ── Admin Queries ──
 
-  async getOpenFlags(page = 1, limit = 20, severity?: string) {
+  async getOpenFlags(rawPage = 1, rawLimit = 20, rawSeverity?: string) {
+    const page = Math.max(1, Math.trunc(rawPage));
+    const limit = Math.min(100, Math.max(1, Math.trunc(rawLimit)));
     const where: Prisma.FraudFlagWhereInput = {
       status: { in: ACTIVE_FRAUD_FLAG_STATUSES },
     };
-    if (severity) where.severity = severity as DbFraudSeverity;
+    const severity = parseEnumQuery(rawSeverity, Object.values(DbFraudSeverity), 'severity');
+    if (severity) where.severity = severity;
 
     const [flags, total] = await Promise.all([
       this.prisma.fraudFlag.findMany({

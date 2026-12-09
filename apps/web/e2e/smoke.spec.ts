@@ -85,16 +85,14 @@ test.describe('Landing page', () => {
 });
 
 test.describe('Comparison page (A-033)', () => {
-  test('renders all 6 Live tool labels', async ({ page }) => {
+  test('names every supported tool', async ({ page }) => {
     await page.goto('/comparison');
-    await expect(page).toHaveTitle(/Comparison/i);
+    await expect(page).toHaveTitle(/Supported tools/i);
 
     const liveTools = ['VS Code', 'Cursor', 'Windsurf', 'Cline', 'Claude Code', 'Terminal'];
     for (const tool of liveTools) {
       await expect(page.getByText(tool, { exact: false }).first()).toBeVisible();
     }
-
-    await expect(page.getByText('Live').first()).toBeVisible();
   });
 });
 
@@ -190,9 +188,7 @@ test.describe('Developer dashboard (authenticated)', () => {
   test('renders the developer dashboard with earnings cards', async ({ page }) => {
     await page.goto('/developer');
     await expect(page.locator('h1').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Estimated today').first()).toBeVisible();
-    await expect(page.getByText('Available payout').first()).toBeVisible();
-    await expect(page.getByText('Confirmed').first()).toBeVisible();
+    await expect(page.getByText('Available balance').first()).toBeVisible();
     await expect(page.getByText('Lifetime').first()).toBeVisible();
   });
 
@@ -218,14 +214,13 @@ test.describe('Developer dashboard (authenticated)', () => {
       timeout: 15_000,
     });
     await expect(page.getByText(/install one below, sign in/i)).toBeVisible();
-    await expect(page.getByText(/Not yet published to npm/i)).toBeVisible();
+    await expect(page.getByText(/built from source during the private beta/i)).toBeVisible();
   });
 
   test('renders the trust and payout status section', async ({ page }) => {
     await page.goto('/developer');
-    await expect(page.getByText('Trust & Payout Status').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Reward schedule').first()).toBeVisible();
-    await expect(page.getByText(/Rewards are disabled during the private beta/i)).toBeVisible();
+    await expect(page.getByText('Trust and payouts').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('If rewards launch').first()).toBeVisible();
   });
 
   test('developer settings page renders', async ({ page }) => {
@@ -278,7 +273,7 @@ test.describe('Advertiser campaign creation (authenticated)', () => {
   test('renders targeting section with country input', async ({ page }) => {
     await page.goto('/advertiser/campaigns/new');
     await expect(page.getByText('Targeting').first()).toBeVisible();
-    await expect(page.getByLabel('Country targeting (comma-separated ISO codes)')).toBeVisible();
+    await expect(page.getByLabel('Countries')).toBeVisible();
   });
 
   test('submit button is present', async ({ page }) => {
@@ -289,5 +284,22 @@ test.describe('Advertiser campaign creation (authenticated)', () => {
   test('advertiser dashboard renders with campaign list or empty state', async ({ page }) => {
     await page.goto('/advertiser');
     await expect(page.locator('h1').first()).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+// ── Developer waitlist on the homepage ──
+test.describe('Developer waitlist', () => {
+  test('submits a developer signup from the homepage', async ({ page }) => {
+    const email = `e2e-dev-waitlist-${Date.now()}@ateva.test`;
+    await page.goto('/#waitlist');
+    const form = page.getByRole('form', { name: 'Developer waitlist signup' });
+    await form.getByLabel('Email', { exact: true }).fill(email);
+    await form.getByLabel(/I agree to receive email updates/i).check();
+    await form.getByRole('button', { name: /Join the developer waitlist/i }).click();
+    // The homepage has other live regions (the desktop widget demo), so find
+    // the confirmation by what it says rather than by being first.
+    await expect(
+      page.getByRole('status').filter({ hasText: /when beta access opens/i }),
+    ).toBeVisible({ timeout: 15_000 });
   });
 });

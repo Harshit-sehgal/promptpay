@@ -52,6 +52,7 @@ export function SignupsChart({ days }: { days: PeopleSummary['signupsByDay'] }) 
         role="img"
         aria-labelledby={summaryId}
         className="people-chart__svg"
+        style={{ maxWidth: `${(width * 12) / BAR}px` }}
       >
         {days.map((day, index) => {
           const x = index * SLOT + (SLOT - BAR * 2 - 1) / 2;
@@ -88,11 +89,10 @@ export function SignupsChart({ days }: { days: PeopleSummary['signupsByDay'] }) 
       </svg>
       <div className="people-chart__axis" aria-hidden="true">
         <span>{days.length > 0 ? dayLabel(days[0]!.date) : ''}</span>
-        <span>Highest day {highest.toLocaleString()}</span>
         <span>{days.length > 0 ? dayLabel(days[days.length - 1]!.date) : ''}</span>
       </div>
       <figcaption id={summaryId} className="people-chart__summary">
-        {summariseSignups(days)}
+        {summariseSignups(days)} Highest day {highest.toLocaleString()}.
       </figcaption>
       <ul className="people-chart__legend" aria-hidden="true">
         <li>

@@ -6,7 +6,7 @@ import { Notice, PageHeader, Panel, Pill } from '@/components/dash';
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi, campaignApi } from '@/lib/api/services';
-import { formatCurrency, formatRelativeTime } from '@/lib/format';
+import { formatCurrency, formatRelativeTime, humanizeEnum } from '@/lib/format';
 
 interface Creative {
   id: string;
@@ -14,6 +14,7 @@ interface Creative {
   displayDomain: string;
   destinationUrl: string;
   status: string;
+  updatedAt?: string;
 }
 
 interface PendingCampaign {
@@ -104,10 +105,10 @@ export default function AdminCampaignsPage() {
     }
   };
 
-  const handleApproveCreative = async (creativeId: string) => {
-    setProcessing(creativeId);
+  const handleApproveCreative = async (creative: Creative) => {
+    setProcessing(creative.id);
     try {
-      await campaignApi.approveCreative(creativeId);
+      await campaignApi.approveCreative(creative.id, creative.updatedAt);
       fetchCampaigns();
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Creative approve failed'));
@@ -120,7 +121,11 @@ export default function AdminCampaignsPage() {
     if (!creativeRejectFor || !creativeRejectReason.trim()) return;
     setProcessing(creativeRejectFor.id);
     try {
-      await campaignApi.rejectCreative(creativeRejectFor.id, creativeRejectReason.trim());
+      await campaignApi.rejectCreative(
+        creativeRejectFor.id,
+        creativeRejectReason.trim(),
+        creativeRejectFor.updatedAt,
+      );
       setCreativeRejectFor(null);
       setCreativeRejectReason('');
       fetchCampaigns();
@@ -135,7 +140,7 @@ export default function AdminCampaignsPage() {
     <>
       <PageHeader
         title="Campaign approvals"
-        lede="Review campaigns and their creatives before activation"
+        lede="Review campaigns and their creatives before activation."
       />
 
       {loading && <LoadingSpinner />}
@@ -159,9 +164,7 @@ export default function AdminCampaignsPage() {
 
       {campaigns.length === 0 && !loading ? (
         <Panel label="No campaigns awaiting review">
-          <p className="py-8 text-center text-sm text-[var(--muted)]">
-            No campaigns awaiting review.
-          </p>
+          <p className="text-sm text-[var(--muted)]">No campaigns awaiting review.</p>
         </Panel>
       ) : (
         <div className="grid gap-5">
@@ -171,9 +174,7 @@ export default function AdminCampaignsPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <StatusBadge status={c.status} />
                   <h3 className="font-medium text-[var(--ink)]">{c.title || c.name}</h3>
-                  <span className="text-xs text-[var(--muted)] capitalize">
-                    {c.category?.replace('_', ' ')}
-                  </span>
+                  <span className="text-xs text-[var(--muted)]">{humanizeEnum(c.category)}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                   <button
@@ -188,7 +189,7 @@ export default function AdminCampaignsPage() {
                     disabled={processing === c.id}
                     className="dash-btn dash-btn--primary dash-btn--sm"
                   >
-                    {processing === c.id ? 'Processing...' : 'Approve Campaign'}
+                    {processing === c.id ? 'Processing…' : 'Approve campaign'}
                   </button>
                 </div>
               </div>
@@ -197,7 +198,7 @@ export default function AdminCampaignsPage() {
                 <div>
                   <p className="text-xs text-[var(--muted)]">Advertiser</p>
                   <p className="text-xs text-[var(--ink)]">
-                    {c.advertiser?.companyName || c.advertiserEmail || '—'}
+                    {c.advertiser?.companyName || c.advertiserEmail || 'Unknown advertiser'}
                   </p>
                 </div>
                 <div>
@@ -281,11 +282,11 @@ export default function AdminCampaignsPage() {
                                 Reject
                               </button>
                               <button
-                                onClick={() => handleApproveCreative(cr.id)}
+                                onClick={() => handleApproveCreative(cr)}
                                 disabled={processing === cr.id}
                                 className="dash-btn dash-btn--primary dash-btn--sm"
                               >
-                                {processing === cr.id ? '...' : 'Approve'}
+                                {processing === cr.id ? '…' : 'Approve'}
                               </button>
                             </div>
                           )}

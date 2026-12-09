@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as cronLease from '../common/utils/cron-lease';
 import { PrismaService } from '../config/prisma.service';
@@ -17,10 +17,7 @@ function makeCron() {
     $transaction: vi.fn((callback: (client: typeof tx) => unknown) => callback(tx)),
   };
   const metrics = new MetricsService();
-  const cron = new AgentSessionReconciliationCron(
-    prisma as unknown as PrismaService,
-    metrics,
-  );
+  const cron = new AgentSessionReconciliationCron(prisma as unknown as PrismaService, metrics);
   return { cron, prisma, tx, metrics };
 }
 
@@ -137,7 +134,9 @@ describe('AgentSessionReconciliationCron (WL-033)', () => {
     expect(result.skippedActiveWork).toBe(1);
     expect(result.abandoned).toBe(0);
     expect(tx.agentSession.updateMany).not.toHaveBeenCalled();
-    expect(metrics.getCounter('agent_session_reconciliation_skipped{reason=active_work_unit}')).toBe(1);
+    expect(
+      metrics.getCounter('agent_session_reconciliation_skipped{reason=active_work_unit}'),
+    ).toBe(1);
   });
 
   it('does not touch terminal sessions even if they appear in the candidate race', async () => {

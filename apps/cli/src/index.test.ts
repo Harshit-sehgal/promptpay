@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./commands/sandbox', () => ({
   runSandbox: vi.fn(),
 }));
+vi.mock('./commands/auth', () => ({
+  runAuth: vi.fn(),
+}));
 
+import { runAuth } from './commands/auth';
 import { runSandbox } from './commands/sandbox';
 import { program } from './index';
 
@@ -42,5 +46,13 @@ describe('ateva sandbox commander wiring', () => {
     expect(runSandbox).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'status', destinationAlias: undefined }),
     );
+  });
+});
+
+describe('ateva login', () => {
+  it('runs the auth command the dashboard tells people to run', async () => {
+    vi.mocked(runAuth).mockReset();
+    await program.parseAsync(['login', '--email', 'dev@example.com'], { from: 'user' });
+    expect(runAuth).toHaveBeenCalledWith(expect.objectContaining({ email: 'dev@example.com' }));
   });
 });

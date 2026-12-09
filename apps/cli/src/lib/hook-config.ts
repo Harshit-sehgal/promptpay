@@ -3,20 +3,22 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { getCodexCapabilityStatus } from './codex-adapter';
+import { CODEX_HOOK_EVENTS, CODEX_TRUST_NOTE, codexHookTimeoutSeconds } from './codex-adapter';
 
 export const HOOK_CONFIG_VERSION = 1;
 export const ATEVA_HOOK_MARKER = 'ateva-managed-hook-v1';
 
 export type IntegrationProvider = 'claude-code' | 'codex';
 
-/** WL-043 ships Claude Code JSON merging; Codex remains deferred to WL-045. */
-export const VERIFIED_INTEGRATION_PROVIDERS: IntegrationProvider[] = ['claude-code'];
+/** Both providers use the same `{ hooks: { Event: [groups] } }` JSON shape. */
+export const VERIFIED_INTEGRATION_PROVIDERS: IntegrationProvider[] = ['claude-code', 'codex'];
 type ConfigShape = Record<string, unknown>;
 
 type HookCommand = {
   type: 'command';
   command: string;
+  /** Seconds; Codex only. Claude Code keeps its own default. */
+  timeout?: number;
 };
 
 type HookGroup = {
@@ -41,6 +43,8 @@ export type IntegrationStatusResult = {
   missingEvents: string[];
   backupCount: number;
   reason?: string;
+  /** A step the user still has to take outside Ateva, such as trusting the hooks. */
+  note?: string;
   backupPath?: string;
 };
 
@@ -61,7 +65,23 @@ export type HookConfigManagerOptions = {
   stateDir?: string;
   executable?: string;
   now?: () => Date;
+  /** Environment used to resolve `CODEX_HOME`; defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv;
 };
+
+/**
+ * Codex reads user hooks from `$CODEX_HOME/hooks.json`, falling back to
+ * `~/.codex/hooks.json` (developers.openai.com/codex/hooks, checked
+ * 2026-12-07). Hooks never lived in `~/.codex/config.json`; `config.toml` may
+ * hold an inline `[hooks]` table instead, which this manager does not edit.
+ */
+export function resolveCodexHooksPath(homeDir: string, env: NodeJS.ProcessEnv): string {
+  const codexHome = env.CODEX_HOME?.trim();
+  return path.join(
+    codexHome ? path.resolve(codexHome) : path.join(homeDir, '.codex'),
+    'hooks.json',
+  );
+}
 
 const PROVIDER_CONFIG: Record<
   IntegrationProvider,
@@ -87,18 +107,8 @@ const PROVIDER_CONFIG: Record<
     protocolProvider: 'claude_code',
   },
   codex: {
-    relativePath: path.join('.codex', 'config.json'),
-    events: [
-      'SessionStart',
-      'UserPromptSubmit',
-      'PreToolUse',
-      'PermissionRequest',
-      'PostToolUse',
-      'SubagentStart',
-      'SubagentStop',
-      'Stop',
-      'SessionEnd',
-    ],
+    relativePath: path.join('.codex', 'hooks.json'),
+    events: [...CODEX_HOOK_EVENTS],
     protocolProvider: 'codex_cli',
   },
 };
@@ -126,7 +136,8 @@ export class HookConfigManager {
         options.configPaths?.['claude-code'] ??
         path.join(this.homeDir, PROVIDER_CONFIG['claude-code'].relativePath),
       codex:
-        options.configPaths?.codex ?? path.join(this.homeDir, PROVIDER_CONFIG.codex.relativePath),
+        options.configPaths?.codex ??
+        resolveCodexHooksPath(this.homeDir, options.env ?? process.env),
     };
   }
 
@@ -140,7 +151,6 @@ export class HookConfigManager {
    * application of it differs.
    */
   private resolveInstall(provider: IntegrationProvider):
-    | { kind: 'unsupported' }
     | { kind: 'invalid'; reason: string }
     | {
         kind: 'apply';
@@ -149,7 +159,6 @@ export class HookConfigManager {
         next: ConfigShape;
         changed: boolean;
       } {
-    if (provider === 'codex') return { kind: 'unsupported' };
     const current = this.readConfig(provider);
     if (current.kind === 'invalid') return { kind: 'invalid', reason: current.reason };
     if (current.kind === 'missing') {
@@ -185,7 +194,6 @@ export class HookConfigManager {
 
   install(provider: IntegrationProvider): IntegrationChangeResult {
     const decision = this.resolveInstall(provider);
-    if (decision.kind === 'unsupported') return this.unsupportedResult(provider);
     if (decision.kind === 'invalid') return this.invalidResult(provider, decision.reason);
 
     const backupPath = decision.changed
@@ -207,9 +215,6 @@ export class HookConfigManager {
    */
   plan(provider: IntegrationProvider): IntegrationPlanResult {
     const decision = this.resolveInstall(provider);
-    if (decision.kind === 'unsupported') {
-      return { ...this.unsupportedResult(provider), diff: [] };
-    }
     if (decision.kind === 'invalid') {
       return { ...this.invalidResult(provider, decision.reason), diff: [] };
     }
@@ -227,7 +232,6 @@ export class HookConfigManager {
   }
 
   setDisabled(provider: IntegrationProvider, disabled: boolean): IntegrationStatusResult {
-    if (provider === 'codex') return this.unsupportedResult(provider);
     const current = this.readConfig(provider);
     if (current.kind === 'invalid') return this.invalidResult(provider, current.reason);
     const config = current.kind === 'valid' ? current.config : {};
@@ -236,7 +240,6 @@ export class HookConfigManager {
   }
 
   uninstall(provider: IntegrationProvider): IntegrationChangeResult {
-    if (provider === 'codex') return this.unsupportedResult(provider);
     const current = this.readConfig(provider);
     if (current.kind === 'invalid') return this.invalidResult(provider, current.reason);
     if (current.kind === 'missing') return this.result(provider, {}, false);
@@ -257,7 +260,6 @@ export class HookConfigManager {
   }
 
   status(provider: IntegrationProvider): IntegrationStatusResult {
-    if (provider === 'codex') return this.unsupportedResult(provider);
     const current = this.readConfig(provider);
     if (current.kind === 'invalid') return this.invalidResult(provider, current.reason);
     if (current.kind === 'missing') return this.result(provider, {}, false);
@@ -312,26 +314,9 @@ export class HookConfigManager {
               'provider configuration was manually modified; run repair to restore Ateva entries',
           }
         : {}),
+      ...(provider === 'codex' && owned.size > 0 ? { note: CODEX_TRUST_NOTE } : {}),
       changed,
       ...(backupPath ? { backupPath } : {}),
-    };
-  }
-
-  private unsupportedResult(provider: IntegrationProvider): IntegrationChangeResult {
-    const definition = providerDefinition(provider);
-    const capability = getCodexCapabilityStatus(this.configPaths[provider]);
-    return {
-      provider,
-      status: 'degraded',
-      capability: 'degraded',
-      configPath: this.configPaths[provider],
-      installed: false,
-      ownedEntries: 0,
-      expectedEvents: [...definition.events],
-      missingEvents: [...definition.events],
-      backupCount: countBackups(this.configPaths[provider]),
-      changed: false,
-      reason: capability.reason,
     };
   }
 
@@ -546,6 +531,7 @@ function hookCommand(
   return {
     type: 'command',
     command: `${shellQuote(executable)} hooks ingest --provider ${protocolProvider} --event ${shellQuote(event)} # ${ATEVA_HOOK_MARKER}`,
+    ...(provider === 'codex' ? { timeout: codexHookTimeoutSeconds(event) } : {}),
   };
 }
 

@@ -1,10 +1,9 @@
 import { expect, Page, test } from '@playwright/test';
 
-import { generateTotp } from '@ateva/shared';
-
 import {
   assertTestUserCannotLogin,
   deleteTestUser,
+  freshTotp,
   makeTestUser,
   TestUser,
 } from './fixtures/users';
@@ -85,7 +84,7 @@ async function completeStepUp(page: Page, secret: string, expectedAction: RegExp
   });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(expectedAction);
-  await dialog.getByLabel('Two-factor authentication code').fill(generateTotp(secret));
+  await dialog.getByLabel('Two-factor authentication code').fill(await freshTotp(secret));
   await dialog.getByRole('button', { name: 'Confirm' }).click();
   await expect(dialog).toBeHidden();
 }
@@ -104,6 +103,11 @@ test.describe('production sensitive developer journey', () => {
     page,
     context,
   }) => {
+    // Four TOTP codes (enable, payout add, payout remove, delete) must come from
+    // four distinct 30s steps now that the API refuses a replayed step, so up to
+    // ~60s of this test is waiting for the clock. The 60s default timed out,
+    // and the afterEach cleanup then raced the abandoned body for the next step.
+    test.setTimeout(180_000);
     await page.goto('/auth/signup');
     await page.getByLabel('Email').fill(user.email);
     await page.getByLabel('Password').fill(user.password);
@@ -141,7 +145,7 @@ test.describe('production sensitive developer journey', () => {
     totpSecret = (await manualKey.textContent())?.trim();
     expect(totpSecret, '2FA setup must expose the manual enrollment secret').toBeTruthy();
 
-    await twoFactor.getByLabel('Authentication code').fill(generateTotp(totpSecret!));
+    await twoFactor.getByLabel('Authentication code').fill(await freshTotp(totpSecret!));
     const enableResponse = page.waitForResponse((response) =>
       isWebResponse(response, '/api/auth/2fa/enable', 'POST'),
     );
@@ -162,7 +166,7 @@ test.describe('production sensitive developer journey', () => {
 
     await page.getByLabel('Email').fill(user.email);
     await page.getByLabel('Password').fill(user.password);
-    await page.getByLabel('2FA or backup code').fill(loginBackupCode!);
+    await page.getByLabel('Two-factor code (if enabled)').fill(loginBackupCode!);
     const loginResponse = page.waitForResponse((response) =>
       isWebResponse(response, '/api/auth/login', 'POST'),
     );
@@ -179,7 +183,7 @@ test.describe('production sensitive developer journey', () => {
 
     await page.goto('/developer/payouts');
     await acceptConsentRePromptIfShown(page);
-    const addMethodButton = page.getByRole('button', { name: '+ Add method' });
+    const addMethodButton = page.getByRole('button', { name: 'Add method', exact: true });
     await expect(addMethodButton).toBeEnabled({ timeout: 20_000 });
     await addMethodButton.click();
     const addForm = page

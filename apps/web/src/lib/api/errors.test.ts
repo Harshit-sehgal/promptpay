@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { getErrorMessage } from './errors';
 
 const TRANSIENT =
-  'We could not reach the server. This is usually temporary — please try again in a moment.';
+  'We could not reach the server. This is usually temporary, so try again in a moment.';
 
 describe('getErrorMessage', () => {
   it('returns a real API rejection unchanged', () => {

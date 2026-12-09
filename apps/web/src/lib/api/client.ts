@@ -14,6 +14,8 @@ import { getStepUpPrompt, isStepUpRequired, stepUpActionFor } from './step-up';
 export function coerceBigInts(obj: unknown): unknown {
   if (obj === null || typeof obj !== 'object') return obj;
   if (obj instanceof Date) return obj;
+  // Files (responseType 'blob') have no own entries and would become {}.
+  if (typeof Blob !== 'undefined' && obj instanceof Blob) return obj;
   if (Array.isArray(obj)) return obj.map(coerceBigInts);
 
   const result: Record<string, unknown> = {};
@@ -128,6 +130,17 @@ api.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
+    // A request made with `responseType: 'blob'` (CSV export) gets its JSON
+    // error body as a Blob too. Decode it so the step-up check below and every
+    // caller see `{ message }` as for any other request.
+    const errorData = error.response?.data;
+    if (typeof Blob !== 'undefined' && errorData instanceof Blob && /json/i.test(errorData.type)) {
+      try {
+        error.response.data = JSON.parse(await errorData.text());
+      } catch {
+        // Not valid JSON: leave the Blob for the caller.
+      }
+    }
 
     // ── Step-up interceptor (A-102) ──
     // Seven routes are guarded by `ActionStepUpGuard` and refuse any request

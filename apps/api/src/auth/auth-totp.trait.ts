@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 
 import { Prisma } from '@ateva/db';
-import { buildOtpAuthUrl, generateTotpSecret, verifyTotp } from '@ateva/shared';
+import { buildOtpAuthUrl, generateTotpSecret, matchTotpStep } from '@ateva/shared';
 
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../config/prisma.service';
@@ -70,7 +70,8 @@ export class AuthTotpTrait {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
-        data: { twoFactorSecret: this.encryptTotpSecret(secret) },
+        // A new secret starts a new code sequence; drop the old replay marker.
+        data: { twoFactorSecret: this.encryptTotpSecret(secret), twoFactorLastTotpStep: null },
       });
       await this.audit.logStrict(
         {
@@ -96,7 +97,7 @@ export class AuthTotpTrait {
       throw new BadRequestException('Call setupTwoFactor before enabling 2FA');
     }
     const secret = this.decryptTotpSecret(user.twoFactorSecret);
-    if (!secret || !verifyTotp(secret, token)) {
+    if (!secret || !(await this.consumeTotp(userId, secret, token))) {
       throw new BadRequestException('Invalid or expired 2FA code');
     }
     const backupCodes = this.generateBackupCodes();
@@ -147,6 +148,7 @@ export class AuthTotpTrait {
           twoFactorEnabled: false,
           twoFactorSecret: null,
           twoFactorBackupCodeHashes: [],
+          twoFactorLastTotpStep: null,
         },
       });
       await tx.session.updateMany({
@@ -216,7 +218,7 @@ export class AuthTotpTrait {
         twoFactorRequired: true,
       });
     }
-    if (token && verifyTotp(secret, token)) return;
+    if (token && (await this.consumeTotp(user.id, secret, token))) return;
     if (backupCode && (await this.consumeBackupCode(user, backupCode))) return;
     {
       void this.audit.log({
@@ -229,6 +231,27 @@ export class AuthTotpTrait {
       });
       throw new UnauthorizedException('Invalid two-factor authentication code');
     }
+  }
+
+  /**
+   * Accept a TOTP code once. The matched time step is stored with a
+   * compare-and-set, so the same code (or an older one) cannot be replayed
+   * within its validity window, even by two concurrent requests.
+   */
+  protected async consumeTotp(userId: string, secret: string, token: string): Promise<boolean> {
+    const step = matchTotpStep(secret, token);
+    if (step === null) return false;
+    const { count } = await this.prisma.user.updateMany({
+      where: {
+        id: userId,
+        OR: [{ twoFactorLastTotpStep: null }, { twoFactorLastTotpStep: { lt: step } }],
+      },
+      data: { twoFactorLastTotpStep: step },
+    });
+    if (count === 0) {
+      throw new UnauthorizedException('This code was already used. Wait for the next code.');
+    }
+    return true;
   }
 
   /** Regenerate codes after the `2fa:regenerate` action step-up guard. */
@@ -387,7 +410,9 @@ export class AuthTotpTrait {
       throw new UnauthorizedException('Two-factor authentication is misconfigured');
     }
 
-    const verified = verifyTotp(secret, token) || (await this.consumeBackupCode(user, token));
+    const verified =
+      (await this.consumeTotp(userId, secret, token)) ||
+      (await this.consumeBackupCode(user, token));
     if (!verified) {
       throw new UnauthorizedException('Invalid two-factor authentication code');
     }

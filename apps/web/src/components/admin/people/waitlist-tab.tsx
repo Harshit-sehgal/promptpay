@@ -184,7 +184,7 @@ export function WaitlistTab({
           label="Country"
           value={query.country}
           onCommit={(country) => onQuery({ country })}
-          placeholder="IN"
+          placeholder="Any"
           maxLength={2}
           transform={upper}
           accept={isCountryCode}
@@ -253,8 +253,8 @@ export function WaitlistTab({
                       {row.email}
                       <TagChips tags={row.tags ?? []} />
                     </td>
-                    <td className="min-w-[14ch]">{row.company || '-'}</td>
-                    <td>{row.country || '-'}</td>
+                    <td className="min-w-[14ch]">{row.company || '–'}</td>
+                    <td>{row.country || '–'}</td>
                     <td>
                       <select
                         aria-label={`Status for ${row.email}`}

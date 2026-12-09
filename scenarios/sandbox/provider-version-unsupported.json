@@ -16,9 +16,13 @@
     "args": ["scenarios/sandbox/cli-boundary.runner.mjs", "codex-unsupported"],
     "timeoutMs": 5000
   },
-  "actions": ["inspect_codex_capability", "verify_native_support_disabled"],
+  "actions": [
+    "inspect_codex_capability",
+    "verify_user_trust_required",
+    "verify_unknown_events_rejected"
+  ],
   "expected": {
-    "eventTypes": ["integration.unverified"],
+    "eventTypes": ["integration.trust_required"],
     "placementTypes": [],
     "financialMode": "sandbox",
     "hasCashValue": false

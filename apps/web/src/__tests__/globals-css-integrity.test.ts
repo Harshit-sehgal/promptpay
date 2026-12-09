@@ -77,10 +77,12 @@ describe('globals.css integrity', () => {
     expect(depth).toBe(0);
   });
 
-  it('keeps public navigation in the shared translucent header', () => {
+  it('keeps public navigation in the shared header, on a solid bar', () => {
     const header = readFileSync(join(__dirname, '..', 'components', 'site-header.tsx'), 'utf8');
     expect(header).toMatch(/aria-label="Primary navigation"/);
-    expect(header).toMatch(/backdrop-blur-xl/);
+    expect(header).not.toMatch(/backdrop-blur/);
+    // Quiet surfaces: no blur anywhere, whatever an earlier layer asked for.
+    expect(css).toMatch(/html:root \*,[\s\S]*?backdrop-filter: none !important/);
   });
 
   it('no landing-era selectors remain', () => {
@@ -127,7 +129,7 @@ describe('globals.css integrity', () => {
 
     it.each(PALETTES)('$id ink, copy, quiet and glass match palette.ts', (p) => {
       // Light palettes inherit these from the Warm block.
-      const block = p.id === 'midnight' ? paletteBlock('midnight') : paletteBlock('warm');
+      const block = p.dark ? paletteBlock(p.id) : paletteBlock('warm');
       const norm = (v: string) => v.replace(/\b0\./g, '.');
       const read = (name: string) =>
         norm(new RegExp(`${name}:\\s*([^;]+);`).exec(block)?.[1]?.trim() ?? '');
@@ -151,9 +153,10 @@ describe('globals.css integrity', () => {
     });
 
     it('sets color-scheme per palette', () => {
-      expect(paletteBlock('midnight')).toMatch(/color-scheme:\s*dark/);
-      for (const p of PALETTES.filter((x) => x.id !== 'midnight')) {
-        expect(paletteBlock(p.id)).toMatch(/color-scheme:\s*light/);
+      for (const p of PALETTES) {
+        expect(paletteBlock(p.id)).toMatch(
+          p.dark ? /color-scheme:\s*dark/ : /color-scheme:\s*light/,
+        );
       }
     });
   });

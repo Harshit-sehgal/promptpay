@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { WebhookReclaimCronService } from './webhook-reclaim-cron.service';
 
@@ -60,7 +60,7 @@ const dodoOrphanRow = (id: string, ageMs: number) => ({
       type: 'payment.succeeded',
       data: {
         payment_id: 'pay_1',
-        amount: 1000,
+        total_amount: 1000,
         currency: 'usd',
         metadata: { advertiserId: 'adv-1' },
       },

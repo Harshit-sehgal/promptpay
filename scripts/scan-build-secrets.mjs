@@ -28,7 +28,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SECRET_PATTERNS = [
   // Private key / certificate PEM blocks
   /-----BEGIN (RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY-----/,
-  /-----BEGIN CERTIFICATE-----/,
+  // A certificate counts only with a body after the header: Next bundles
+  // fast-jwt, which keeps the bare label as a parsing constant.
+  /-----BEGIN CERTIFICATE-----(?:\\n|\s)*[A-Za-z0-9+/]{40,}/,
   // Explicit secret assignments in built JS (minified or not)
   /JWT_SECRET[=:]\s*["'][^"']{32,}["']/,
   /JWT_PRIVATE_KEY[=:]\s*["'][^"']{100,}["']/,

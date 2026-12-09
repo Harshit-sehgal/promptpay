@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SiteHeader } from '@/components/site-header';
 
@@ -22,37 +21,57 @@ import { SiteHeader } from '@/components/site-header';
 export function LegalDocument({
   title,
   lastUpdated,
+  notice,
   children,
 }: {
   title: string;
-  lastUpdated: string;
+  /** As written in the source document: an ISO date or a month and year. */
+  lastUpdated?: string;
+  /** A plain lead paragraph, such as the private-beta caveat. */
+  notice?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="public-page min-h-screen bg-white">
+    <div className="public-page public-page--document min-h-screen bg-white">
       <SiteHeader />
-      <main id="main-content" tabIndex={-1} className="px-6 py-16 sm:py-20">
-        <div className="mx-auto max-w-3xl">
-          <Link
-            href="/"
-            className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-700"
-          >
-            ← Back to home
-          </Link>
-          <h1 className="mb-3 font-serif text-4xl font-normal tracking-tight text-surface-900">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-3xl px-5 py-20 sm:px-6 lg:py-24"
+      >
+        <div>
+          <h1 className="mb-5 text-[34px] font-semibold leading-[1.1] tracking-[-0.02em] text-surface-950 md:text-[40px]">
             {title}
           </h1>
-          <p className="mb-10 text-sm text-surface-500">Last updated: {lastUpdated}</p>
-          <div className="space-y-6 text-sm leading-relaxed text-surface-600">{children}</div>
+          {lastUpdated && (
+            <p className="text-sm text-surface-500">Last updated {formatLegalDate(lastUpdated)}</p>
+          )}
+          {notice && (
+            <p className="mt-6 max-w-2xl text-base leading-7 text-surface-900">{notice}</p>
+          )}
+          <div className="legal-body mt-12 space-y-6 text-[15px] leading-7 text-surface-600">
+            {children}
+          </div>
         </div>
       </main>
     </div>
   );
 }
 
+function formatLegalDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const [y, m, d] = value.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 /** Section heading, matching the `/terms` and `/privacy` scale. */
 export function LegalHeading({ children }: { children: ReactNode }) {
-  return <h2 className="mb-3 mt-10 text-xl font-semibold text-surface-900">{children}</h2>;
+  return <h2 className="mb-3 mt-10 text-lg font-semibold text-surface-900">{children}</h2>;
 }
 
 /**
@@ -82,7 +101,7 @@ export function LegalTable({
 }) {
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={label}>
-      <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
+      <table className="legal-table w-full border-collapse text-left text-sm sm:min-w-[34rem]">
         <thead>
           <tr className="border-b border-surface-200">
             {head.map((cell) => (

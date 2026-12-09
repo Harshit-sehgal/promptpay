@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { AuthShell } from './auth-shell';
 import { LoadingSpinner } from './loading-spinner';
+import { Button } from './ui/button';
 
 /**
  * Route-level auth states use the same shell as the actual forms. Keeping the
@@ -30,23 +31,13 @@ export function AuthErrorState({
   return (
     <AuthShell>
       <div className="mx-auto w-full max-w-sm text-center">
-        <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-brand-600">
-          Account access
-        </p>
-        <h1 className="mt-4 font-serif text-4xl font-normal leading-none tracking-[-0.035em] text-surface-950">
+        <h1 className="font-serif text-4xl font-normal leading-none tracking-[-0.035em] text-surface-950">
           Something went wrong
         </h1>
         <p className="mt-4 text-sm leading-6 text-surface-600">{description}</p>
-        <button
-          type="button"
-          onClick={reset}
-          className="mt-7 inline-flex h-11 items-center justify-center rounded-full bg-surface-950 px-5 text-sm font-medium text-white transition-colors hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
-        >
-          Try again{' '}
-          <span aria-hidden="true" className="ml-2">
-            →
-          </span>
-        </button>
+        <Button type="button" variant="brand" size="lg" onClick={reset} className="mt-7">
+          Try again
+        </Button>
       </div>
     </AuthShell>
   );

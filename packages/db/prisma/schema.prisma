@@ -282,6 +282,8 @@ model User {
   twoFactorSecret           String?  @map("two_factor_secret")
   // One-time recovery codes are stored as keyed HMACs, never plaintext.
   twoFactorBackupCodeHashes String[] @default([]) @map("two_factor_backup_code_hashes")
+  // Last TOTP time step accepted; a code from this step or earlier is refused (replay).
+  twoFactorLastTotpStep     Int?     @map("two_factor_last_totp_step")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

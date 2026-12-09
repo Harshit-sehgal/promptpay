@@ -26,6 +26,12 @@ export interface EmailVerificationPayload {
   action: string;
 }
 
+/** Mailed to an invited inbox; binds account creation to that address. */
+export interface SignupInvitePayload {
+  email: string;
+  action: string;
+}
+
 export interface PasswordResetPayload {
   sub: string;
   action: string;

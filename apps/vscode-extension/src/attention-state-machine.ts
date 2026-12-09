@@ -97,8 +97,29 @@ export class AttentionStateMachine {
     return this.ownerId;
   }
 
+  /**
+   * Whether this surface holds attention right now. The lease is checked, not
+   * just remembered: once it lapses another surface may have claimed it, and
+   * two surfaces must never both report ownership.
+   */
   isOwner(): boolean {
-    return this.ownsAttention;
+    if (!this.ownsAttention) return false;
+    const current = AttentionStateMachine.owners.get(this.installationId);
+    return current?.ownerId === this.ownerId && current.leasedUntil >= this.now();
+  }
+
+  /**
+   * Renew the lease while ownership is unchanged. A live owner calls this more
+   * often than `leaseMs`; observations alone renew it only when they arrive.
+   * Losing the lease to another surface moves this one out of foreground.
+   */
+  heartbeat(): void {
+    if (this.disposed || !this.ownsAttention) return;
+    if (!this.claimLease()) {
+      this.ownsAttention = false;
+      this.enqueueWaiting();
+      this.transition('foreground_not_visible', 'promotion');
+    }
   }
 
   /**

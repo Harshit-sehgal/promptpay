@@ -43,4 +43,17 @@ describe('cookie consent preferences', () => {
     storage.values.set(COOKIE_CONSENT_STORAGE_KEY, JSON.stringify({ choice: 'maybe' }));
     expect(readStoredCookieConsent(storage)).toBeNull();
   });
+
+  it('treats blocked storage as no stored choice and still returns the new one', () => {
+    const blocked = {
+      getItem: () => {
+        throw new DOMException('Storage is disabled', 'SecurityError');
+      },
+      setItem: () => {
+        throw new DOMException('Storage is disabled', 'SecurityError');
+      },
+    };
+    expect(readStoredCookieConsent(blocked)).toBeNull();
+    expect(writeStoredCookieConsent('declined', '2026-07-13', blocked).choice).toBe('declined');
+  });
 });

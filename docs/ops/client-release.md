@@ -150,14 +150,15 @@ ateva integrations uninstall claude-code
 ```
 
 `integrations status` reports a stable capability tier for automation and human
-operators: `native` means the verified Claude hook set is active, `wrapper`
+operators: `native` means the full Ateva hook set for that provider (Claude Code or Codex) is installed, `wrapper`
 means no native hook is installed and `ateva run -- ...` remains the safe
 fallback, `degraded` means hooks are present but incomplete/unverified or the
 configuration is malformed, and `disabled` means collection is explicitly
 turned off. Use `integrations disable claude-code` / `integrations enable
 claude-code` to toggle the explicit disabled state without removing hooks.
-Codex is included in status as `degraded`/unverified and is never silently
-installed. A degraded, disabled, or managed status exits non-zero so CI and
+Codex installs into `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`)
+with `integrations install codex`; Codex then runs the hooks only after the
+user trusts them via `/hooks` in Codex, which install and status remind them of. A degraded, disabled, or managed status exits non-zero so CI and
 setup scripts cannot mistake an unhealthy integration for success.
 
 Installation is additive and idempotent. Existing provider hooks are preserved;

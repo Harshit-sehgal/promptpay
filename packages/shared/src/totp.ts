@@ -89,6 +89,32 @@ export function generateTotp(secret: string, options: TotpOptions = {}, at = Dat
   return hotp(secret, counter, digits, algorithm);
 }
 
+/**
+ * The time step (counter) a code matched within +/- `window`, or null.
+ * Callers store the last accepted step so a code cannot be replayed.
+ */
+export function matchTotpStep(
+  secret: string,
+  token: string,
+  options: TotpOptions = {},
+  at = Date.now(),
+  window = 1,
+): number | null {
+  const digits = options.digits ?? 6;
+  const step = options.stepSeconds ?? 30;
+  const algorithm = options.algorithm ?? 'SHA1';
+  const cleaned = token.replace(/\s/g, '');
+  if (!/^\d+$/.test(cleaned) || cleaned.length !== digits) return null;
+  const counter = Math.floor(at / 1000 / step);
+  for (let i = -window; i <= window; i++) {
+    const expected = hotp(secret, counter + i, digits, algorithm);
+    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(cleaned))) {
+      return counter + i;
+    }
+  }
+  return null;
+}
+
 export function verifyTotp(
   secret: string,
   token: string,
@@ -96,17 +122,5 @@ export function verifyTotp(
   at = Date.now(),
   window = 1,
 ): boolean {
-  const digits = options.digits ?? 6;
-  const step = options.stepSeconds ?? 30;
-  const algorithm = options.algorithm ?? 'SHA1';
-  const cleaned = token.replace(/\s/g, '');
-  if (!/^\d+$/.test(cleaned) || cleaned.length !== digits) return false;
-  const counter = Math.floor(at / 1000 / step);
-  for (let i = -window; i <= window; i++) {
-    const expected = hotp(secret, counter + i, digits, algorithm);
-    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(cleaned))) {
-      return true;
-    }
-  }
-  return false;
+  return matchTotpStep(secret, token, options, at, window) !== null;
 }

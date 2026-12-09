@@ -77,11 +77,14 @@ export function bigintRatioPercent(
 
 /** Format a date to a human-friendly string */
 export function formatDate(date: string | Date): string {
+  // Intl throws on an invalid date, which would blank the whole page.
+  const value = new Date(date);
+  if (!Number.isFinite(value.getTime())) return 'Unknown date';
   return new Intl.DateTimeFormat('en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
-  }).format(new Date(date));
+  }).format(value);
 }
 
 /**
@@ -101,7 +104,7 @@ export function formatDate(date: string | Date): string {
  */
 export function formatRelativeTime(date: string | Date): string {
   const then = new Date(date).getTime();
-  if (!Number.isFinite(then)) return '—';
+  if (!Number.isFinite(then)) return 'Unknown date';
 
   const diffMs = Date.now() - then;
   const future = diffMs < 0;
@@ -126,4 +129,10 @@ export function formatRelativeTime(date: string | Date): string {
   if (minutes > 0) return say(minutes, 'm');
   if (seconds > 30) return say(seconds, 's');
   return 'just now';
+}
+
+/** A raw enum value as words: `pending_review` -> `Pending review`. */
+export function humanizeEnum(value: string | null | undefined): string {
+  const words = (value ?? '').trim().replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

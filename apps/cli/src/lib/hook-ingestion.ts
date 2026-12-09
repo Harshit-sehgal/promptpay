@@ -86,6 +86,7 @@ const EVENT_TYPE_BY_NAME: Record<string, AgentEventType> = {
   stopfailure: 'turn.failed',
   turnfailed: 'turn.failed',
   turncancelled: 'turn.cancelled',
+  interrupt: 'turn.cancelled',
   pretooluse: 'tool.started',
   toolstarted: 'tool.started',
   posttooluse: 'tool.succeeded',
@@ -127,10 +128,6 @@ export type HookNormalizationOptions = {
 export function normalizeHookEvent(
   options: HookNormalizationOptions,
 ): AgentLifecycleEventV1 | null {
-  // Codex native hooks remain disabled until an authoritative lifecycle
-  // schema and trust contract are verified. This boundary protects callers
-  // that use the generic normalizer directly instead of runHookIngest().
-  if (options.provider === 'codex_cli') return null;
   const eventType = resolveEventType(options.providerEvent);
   if (!eventType || !isProvider(options.provider)) return null;
   if (!isRecord(options.input)) return null;
@@ -167,6 +164,14 @@ export function normalizeHookEvent(
     'created_at',
   ]);
   const occurredAt = readTimestamp(options.input, options.now ?? new Date());
+  // Claude Code's Stop and UserPromptSubmit carry only a session id. Without
+  // an arrival time every turn of a session would hash alike and be dropped
+  // as a replay. Whole seconds still collapse a hook that fires twice for one
+  // event, while real turns (each needs a model round trip) stay distinct.
+  const hasProviderIdentity = Boolean(providerEventId || turnId || taskId || occurredAtValue);
+  const arrivalBucket = hasProviderIdentity
+    ? ''
+    : `arrival:${Math.floor(occurredAt.getTime() / 1000)}`;
   const replayMaterial = [
     options.provider,
     eventType,
@@ -174,7 +179,7 @@ export function normalizeHookEvent(
     sessionId ?? '',
     turnId ?? '',
     taskId ?? '',
-    occurredAtValue ?? '',
+    occurredAtValue ?? arrivalBucket,
     JSON.stringify(sanitized.metadata),
   ].join('|');
   const replayHash = hashReplayMaterial(secret ?? options.installationId, replayMaterial);

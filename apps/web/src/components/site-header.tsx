@@ -20,6 +20,7 @@ export const NAV_ITEMS = [
   { label: 'How it works', href: '/#how-it-works' },
   { label: 'Privacy', href: '/#privacy' },
   { label: 'Sponsors', href: '/#sponsors' },
+  { label: 'Desktop', href: '/desktop' },
 ];
 
 /** The page counts as scrolled once it has moved more than this many pixels. */
@@ -46,12 +47,9 @@ export function SiteHeader({
   const [scrolled, setScrolled] = useState(false);
   const isAdvertiserLanding = pathname === '/advertisers';
   const resolvedPrimaryHref =
-    primaryHref ??
-    (isAdvertiserLanding ? '/advertisers#advertiser-waitlist' : '/auth/signup?role=developer');
-  const resolvedPrimaryLabel =
-    primaryLabel ?? (isAdvertiserLanding ? 'Join advertiser waitlist' : 'Join beta');
-  const resolvedPrimaryShortLabel =
-    primaryShortLabel ?? (isAdvertiserLanding ? 'Join waitlist' : 'Join beta');
+    primaryHref ?? (isAdvertiserLanding ? '/advertisers#advertiser-waitlist' : '/#waitlist');
+  const resolvedPrimaryLabel = primaryLabel ?? 'Join waitlist';
+  const resolvedPrimaryShortLabel = primaryShortLabel ?? 'Join waitlist';
 
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > SCROLLED_AFTER_PX);
@@ -68,7 +66,7 @@ export function SiteHeader({
           {/* The glass is its own layer, not a style on the bar: a backdrop-filter
               on an ancestor of the picker would make the bar the containing block
               for the picker menu's fixed phone layout. */}
-          <span aria-hidden="true" className="site-header__glass backdrop-blur-xl" />
+          <span aria-hidden="true" className="site-header__glass" />
 
           <Link href="/" aria-label="Ateva home" className="site-header__brand">
             ateva

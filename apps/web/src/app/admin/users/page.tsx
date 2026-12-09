@@ -6,7 +6,7 @@ import { Notice, PageHeader, Panel, Pill } from '@/components/dash';
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { formatRelativeTime } from '@/lib/format';
+import { formatRelativeTime, humanizeEnum } from '@/lib/format';
 
 interface User {
   id: string;
@@ -15,19 +15,12 @@ interface User {
   role: string;
   status: string;
   trustLevel: string;
+  /** The stored score, or null before one is computed. */
+  trustScore: number | null;
   country?: string | null;
   openFlags: number;
   createdAt: string;
 }
-
-const TRUST_LEVEL_SCORE: Record<string, number> = {
-  new: 10,
-  low_trust: 30,
-  normal: 60,
-  high_trust: 85,
-  restricted: 20,
-  banned: 0,
-};
 
 type UsersResponse = User[] | { users?: User[] };
 
@@ -109,8 +102,8 @@ export default function AdminUsersPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Email or name..."
-            className="px-4 py-2 text-sm"
+            placeholder="Email or name…"
+            className="h-9 px-4 py-0 text-sm"
           />
         </label>
         <label className="block">
@@ -119,7 +112,7 @@ export default function AdminUsersPage() {
             id="admin-users-role"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-4 py-2 text-sm"
+            className="h-9 px-4 py-0 text-sm"
           >
             <option value="">All roles</option>
             <option value="developer">Developer</option>
@@ -140,7 +133,7 @@ export default function AdminUsersPage() {
       <Panel label="Users" flush>
         <div aria-busy={loading}>
           {!loading && !error && users.length === 0 ? (
-            <div className="py-12 text-center text-sm text-[var(--muted)]">No users found.</div>
+            <p className="px-[22px] py-5 text-sm text-[var(--muted)]">No users found.</p>
           ) : !loading && !error ? (
             <div
               className="overflow-x-auto"
@@ -166,45 +159,37 @@ export default function AdminUsersPage() {
                       <td>
                         <div>
                           <p className="text-sm text-[var(--ink)]">{u.name || u.email}</p>
-                          <p className="text-xs text-[var(--muted)]">{u.email}</p>
+                          {u.name && u.name !== u.email ? (
+                            <p className="text-xs text-[var(--muted)]">{u.email}</p>
+                          ) : null}
                         </div>
                       </td>
+                      <td className="text-sm text-[var(--copy)]">{humanizeEnum(u.role)}</td>
                       <td>
-                        <StatusBadge status={u.role} kind="metadata" />
+                        <StatusBadge status={u.status} />
                       </td>
-                      <td>
-                        <Pill
-                          tone={
-                            u.status === 'banned'
-                              ? 'bad'
-                              : u.status === 'restricted'
-                                ? 'warn'
-                                : 'ok'
-                          }
-                        >
-                          {u.status}
-                        </Pill>
-                      </td>
-                      <td>
+                      <td className="whitespace-nowrap">
                         <span className="dash-mono text-sm text-[var(--ink)]">
-                          {TRUST_LEVEL_SCORE[u.trustLevel] ?? 0}/100
-                          <span className="ml-1 text-xs normal-case text-[var(--muted)]">
-                            ({u.trustLevel})
-                          </span>
+                          {u.trustScore ?? 'Not scored'}
+                          {u.trustScore !== null && (
+                            <span className="ml-1.5 text-xs text-[var(--muted)]">
+                              {humanizeEnum(u.trustLevel)}
+                            </span>
+                          )}
                         </span>
                       </td>
                       <td>
                         {u.openFlags > 0 ? (
                           <Pill tone="bad">{u.openFlags} open</Pill>
                         ) : (
-                          <span className="text-xs text-[var(--muted)]">—</span>
+                          <span className="text-xs text-[var(--muted)]">None</span>
                         )}
                       </td>
-                      <td className="text-right text-xs text-[var(--muted)]">
+                      <td className="whitespace-nowrap text-right text-xs tabular-nums text-[var(--muted)]">
                         {formatRelativeTime(u.createdAt)}
                       </td>
-                      <td>
-                        <div className="flex items-center justify-end gap-2">
+                      <td className="w-[150px] text-right">
+                        <div className="flex items-center justify-end gap-4">
                           {u.status === 'banned' ? (
                             <button
                               type="button"
@@ -224,14 +209,18 @@ export default function AdminUsersPage() {
                               {u.status === 'restricted' ? 'Restrict' : 'Ban'}
                             </button>
                           )}
-                          {u.role !== 'super_admin' && u.role !== 'admin' && (
+                          {u.role !== 'super_admin' && u.role !== 'admin' ? (
                             <button
                               type="button"
                               onClick={() => openAction(u, 'erase')}
-                              className="dash-btn dash-btn--danger dash-btn--sm"
+                              className="dash-btn dash-btn--ghost dash-btn--sm text-[var(--bad)]"
                             >
                               Erase
                             </button>
+                          ) : (
+                            <span aria-hidden className="invisible dash-btn dash-btn--sm">
+                              Erase
+                            </span>
                           )}
                         </div>
                       </td>
@@ -246,8 +235,9 @@ export default function AdminUsersPage() {
 
       {users.length > pageSize && (
         <div className="flex items-center justify-between text-sm">
-          <p className="text-[var(--muted)]">
-            Showing {Math.min((safePage - 1) * pageSize + 1, users.length)}–
+          <p className="whitespace-nowrap text-[var(--muted)]">
+            <span className="max-sm:hidden">Showing </span>{' '}
+            {Math.min((safePage - 1) * pageSize + 1, users.length)}–
             {Math.min(safePage * pageSize, users.length)} of {users.length}
           </p>
           <div className="flex items-center gap-2">
@@ -259,8 +249,8 @@ export default function AdminUsersPage() {
             >
               Previous
             </button>
-            <span className="px-2 text-[var(--copy)]">
-              Page {safePage} / {totalPages}
+            <span className="whitespace-nowrap px-2 text-[var(--copy)]">
+              Page {safePage} of {totalPages}
             </span>
             <button
               type="button"

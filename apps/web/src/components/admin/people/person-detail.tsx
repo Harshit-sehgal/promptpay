@@ -5,6 +5,7 @@ import { Notice, Pill } from '@/components/dash';
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
+import { humanizeEnum } from '@/lib/format';
 
 import { formatDateTime, userStatusTone } from './controls';
 import { NotesSection } from './notes-section';
@@ -30,7 +31,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const yesNo = (value: boolean, yes: string, no: string) => (value ? yes : no);
-const orDash = (value: string | null | undefined) => (value ? value : '-');
+const orDash = (value: string | null | undefined) => (value ? value : '–');
 
 function DetailBody({
   person,
@@ -48,12 +49,12 @@ function DetailBody({
           <Field label="Name">{orDash(person.name)}</Field>
           <Field label="Email">{person.email}</Field>
           <Field label="User ID">
-            <span className="dash-mono">{person.id}</span>
+            <span className="dash-code">{person.id}</span>
           </Field>
-          <Field label="Role">{humanize(person.role)}</Field>
+          <Field label="Role">{humanizeEnum(person.role)}</Field>
           <Field label="Country">{orDash(person.country)}</Field>
           <Field label="Referral code">
-            <span className="dash-mono">{orDash(person.referralCode)}</span>
+            <span className="dash-code">{orDash(person.referralCode)}</span>
           </Field>
           <Field label="Joined">{formatDateTime(person.createdAt)}</Field>
           <Field label="Updated">{formatDateTime(person.updatedAt)}</Field>
@@ -72,9 +73,9 @@ function DetailBody({
       <Group title="Account">
         <dl className="people-dl">
           <Field label="Status">
-            <Pill tone={userStatusTone(person.status)}>{person.status}</Pill>
+            <Pill tone={userStatusTone(person.status)}>{humanizeEnum(person.status)}</Pill>
           </Field>
-          <Field label="Trust level">{humanize(person.trustLevel)}</Field>
+          <Field label="Trust level">{humanizeEnum(person.trustLevel)}</Field>
           <Field label="Open fraud flags">{person.openFlags.toLocaleString()}</Field>
           <Field label="Last seen">{formatDateTime(person.lastSeenAt)}</Field>
         </dl>
@@ -88,7 +89,7 @@ function DetailBody({
             <Field label="Website">{orDash(person.advertiser.websiteUrl)}</Field>
             <Field label="Trust status">
               {person.advertiser.trustStatus
-                ? humanize(person.advertiser.trustStatus)
+                ? humanizeEnum(person.advertiser.trustStatus)
                 : orDash(null)}
             </Field>
           </dl>
@@ -105,7 +106,7 @@ function DetailBody({
             {person.consents.map((consent, index) => (
               <li key={`${consent.purpose}-${consent.createdAt}-${index}`}>
                 <span className="people-list__main">
-                  {humanize(consent.purpose)}
+                  {humanizeEnum(consent.purpose)}
                   <span className="people-list__sub"> v{consent.version}</span>
                 </span>
                 <span>{consent.granted ? 'Granted' : 'Not granted'}</span>
@@ -265,9 +266,4 @@ export function PersonDetailDialog({
       )}
     </ModalDialog>
   );
-}
-
-function humanize(value: string): string {
-  const text = value.replace(/_/g, ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }

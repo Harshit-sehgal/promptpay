@@ -41,7 +41,7 @@ export default function AdvertiserSettingsPage() {
       anchor.click();
       URL.revokeObjectURL(url);
       if (exportData.exportMeta?.truncated) {
-        toast.info('Export downloaded. Some activity sections were capped; see exportMeta.');
+        toast.info('Export downloaded. Some long sections were shortened.');
       } else {
         toast.success('Export downloaded.');
       }
@@ -62,14 +62,12 @@ export default function AdvertiserSettingsPage() {
         </Notice>
       )}
 
-      <div className="grid max-w-2xl gap-5">
+      <div className="grid gap-5">
         <Panel label="Export my data">
           <PanelHeader title="Export my data" />
-          <p className="mb-4 text-xs text-[var(--copy)]">
-            Download a recent self-service JSON snapshot of your profile, campaigns, creatives,
-            billing ledger, and consent records. High-volume sections are capped and marked in
-            <code className="mx-1">exportMeta</code>; contact support for a compliance-grade full
-            export.
+          <p className="mb-4 text-sm text-[var(--copy)]">
+            Download a JSON copy of your profile, campaigns, creatives, billing ledger and consent
+            records. Very long sections are shortened. For a complete export, contact support.
           </p>
           <button
             type="button"

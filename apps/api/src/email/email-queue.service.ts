@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { getErrorCode } from '../common/utils/errors';
 import { privacyPseudonym } from '../common/utils/privacy-hash';
 import { PrismaService } from '../config/prisma.service';
-import { EmailMessage, EmailService } from './email.service';
+import { EmailMessage, EmailService, SignupInviteIntent } from './email.service';
 
 /** Result of an attempted queue-backed email send. */
 export interface EmailQueueSendResult {
@@ -165,6 +165,14 @@ export class EmailQueueService {
 
   async sendEmailVerification(to: string, token: string): Promise<EmailQueueSendResult> {
     return this.enqueueOrSend(this.email.buildEmailVerification(to, token));
+  }
+
+  async sendSignupInvite(
+    to: string,
+    token: string,
+    intent: SignupInviteIntent = {},
+  ): Promise<EmailQueueSendResult> {
+    return this.enqueueOrSend(this.email.buildSignupInvite(to, token, intent));
   }
 
   async sendPasswordReset(to: string, token: string): Promise<EmailQueueSendResult> {

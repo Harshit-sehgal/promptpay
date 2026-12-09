@@ -466,3 +466,28 @@ describe('ApiClient — flagFalsePositive', () => {
     expect(JSON.parse(mock.bodies[0])).not.toHaveProperty('reason');
   });
 });
+
+describe('ApiClient — non-JSON error pages', () => {
+  it('retries a gateway 502 that came back as an HTML page', async () => {
+    vi.useFakeTimers();
+    try {
+      mock.config['apiUrl'] = 'https://api.example.com/api/v1';
+      mock.responses = [
+        { status: 502, body: '<html><body>Bad Gateway</body></html>' },
+        { status: 200, body: mock.nextBody },
+      ];
+      const pending = makeClient().getBalance();
+      await vi.runAllTimersAsync();
+      await expect(pending).resolves.toBeDefined();
+      expect(mock.captured).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects a non-JSON 4xx with its status instead of a JSON parse error', async () => {
+    mock.config['apiUrl'] = 'https://api.example.com/api/v1';
+    mock.responses = [{ status: 404, body: 'Not Found' }];
+    await expect(makeClient().getBalance()).rejects.toMatchObject({ statusCode: 404 });
+  });
+});

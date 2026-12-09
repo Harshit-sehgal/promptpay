@@ -28,7 +28,7 @@ overrides:
   #   Prisma engine packages.
   # Drop each once the direct parents raise their own lower bounds.
   browserslist: 4.28.7
-  qs: 6.16.0
+  qs: 6.16.1
   mysql2: 3.23.1
   # 2026-10-12 advisory wave (breaks `pnpm audit --prod` on main and open PRs).
   # - next >=16.3.8: GHSA-f87g-xv8r-7p7x / GHSA-mcj8-r9mp-w47p / GHSA-cjq9-62q9-8jv4
@@ -38,7 +38,7 @@ overrides:
   # - source-map-js >=1.2.2 (GHSA-68fv-2mgg-jv7q)
   # - proxy-addr >=2.0.8 (GHSA-jqcg-44mw-7w3h)
   # Drop each once the direct parents raise their own lower bounds.
-  'next@^16.0.0': 16.4.1
+  'next@^16.0.0': 16.4.5
   # 2026-10-24 advisory wave (breaks `pnpm audit --prod` and Trivy on main and
   # open PRs).
   # - next >=16.4.1: GHSA-2464-fhr4-w9xw / GHSA-673q-mjm6-r5xr (critical, RCE)
@@ -48,7 +48,7 @@ overrides:
   #   (CVE-2026-111755 / CVE-2026-111756, header leaks).
   # Drop each once the direct parents raise their own lower bounds.
   body-parser: 2.4.0
-  follow-redirects: 1.16.1
+  follow-redirects: 1.16.2
   # Same wave, flagged by the docker-build Trivy scan (the API image carries the
   # full workspace node_modules, dev tooling included):
   # - undici >=7.30.1 (CVE-2026-109869) and markdown-it >=14.3.3
@@ -144,6 +144,36 @@ overrides:
   # 6.2 needs its connect/retry behaviour verified deliberately rather than
   # inherited from a bump.
   redis: 6.1.0
+  # 2026-11-22 advisory wave. `pnpm audit --prod` and the Trivy scan both
+  # fail on main and on open PRs with these; every one was already vulnerable on
+  # the 2026-10-24 green run, so they are newly published advisories rather than
+  # a regression in this tree.
+  # - next floor raised 16.4.1 -> 16.4.5 above: six moderate advisories
+  #   (GHSA-rhh4-g77r-r9qj plus the cache-component family, all patched 16.4.5).
+  # - qs floor raised 6.16.0 -> 6.16.1 above (CVE-2026-121707 family DoS).
+  # - follow-redirects floor raised 1.16.1 -> 1.16.2 above: CVE-2026-116689,
+  #   a cross-origin redirect header leak.
+  # - glob >=14.0.2 (CVE-2026-121706): dev-only, via the ESLint/prettier
+  #   toolchain; scoped so a future 15.x is untouched.
+  # - minimatch >=11.0.1 (CVE-2026-121705, ReDoS): dev-only, same toolchain.
+  # Drop each once the direct parents raise their own lower bounds.
+  'glob@^9.0.0 || ^10.0.0 || ^11.0.0 || ^12.0.0 || ^13.0.0 || ^14.0.0': 14.0.6
+  'minimatch@^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0': 11.0.10
+  # 2026-12 advisory wave (breaks `pnpm audit --prod`, Trivy and CodeQL-gated
+  # PRs since late November):
+  # - glob >=14.0.6 (GHSA-c6wh-w8c3-cv3g) and minimatch >=11.0.8
+  #   (CVE-2026-140008): the two floors above raised; glob now also reaches
+  #   production through @sentry/nextjs > @sentry/bundler-plugins.
+  # - cross-spawn >=7.1.1 (CVE-2026-137197/-137198/-137199, Windows command
+  #   injection) via prisma > @prisma/dev > foreground-child; scoped to ^7.
+  # - effect >=3.22.1 (CVE-2026-121707, ReDoS) via prisma > @prisma/config,
+  #   which pins 3.20.0 exactly; scoped to ^3.
+  # - terser >=5.51.3 (GHSA-6jpm-p5cq-9q44) via @sentry/nextjs > webpack;
+  #   scoped to ^5.
+  # Drop each once the direct parents raise their own lower bounds.
+  'cross-spawn@^7.0.0': 7.1.1
+  'effect@^3.0.0': 3.22.1
+  'terser@^5.0.0': 5.51.4
 
 allowBuilds:
   '@prisma/client': true

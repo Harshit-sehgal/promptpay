@@ -62,10 +62,7 @@ export default function DevTrustPage() {
 
   return (
     <>
-      <PageHeader
-        title="Trust & fraud"
-        lede="How your account is scored for fraud-risk. Higher trust leads to faster payouts."
-      />
+      <PageHeader title="Trust" lede="How Ateva scores your account for fraud risk." />
 
       {loading && (
         <div className="flex justify-center py-12">
@@ -89,58 +86,55 @@ export default function DevTrustPage() {
 
       {data && (
         <>
-          <div className="dash-grid dash-grid--3">
-            <Panel label="Trust score">
-              <Stat
-                label="Trust score"
-                value={`${data.score}/100`}
-                detail={
-                  <Pill tone={bandTone(data.band)}>{`Band: ${data.band.toUpperCase()}`}</Pill>
-                }
-              />
-            </Panel>
-            <Panel label="Open fraud flags">
-              <Stat label="Open fraud flags" value={data.openFlags.length.toString()} />
-            </Panel>
-            <Panel label="Recent penalties">
-              <Stat label="Recent penalties" value={data.recentPenalties.length.toString()} />
-            </Panel>
-          </div>
+          <Panel label="Trust score">
+            <Stat
+              label="Trust score"
+              value={`${data.score}/100`}
+              detail={
+                <Pill
+                  tone={bandTone(data.band)}
+                >{`${data.band.charAt(0).toUpperCase()}${data.band.slice(1).toLowerCase()} band`}</Pill>
+              }
+            />
+          </Panel>
 
           {/* Score breakdown */}
           <Panel label="Score breakdown">
             <PanelHeader title="Score breakdown" />
-            <div className="space-y-6">
-              {data.factors.map((factor) => {
-                const pct = (factor.points / factor.maxPoints) * 100;
-                return (
-                  <div key={factor.key}>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <span className="text-sm font-medium text-[var(--ink)]">{factor.label}</span>
-                      <span className="dash-mono text-sm text-[var(--ink)]">
-                        {factor.points}/{factor.maxPoints}
-                      </span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--hair)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--ink)] transition-all duration-500 motion-reduce:transition-none"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <p className="mt-1.5 text-xs text-[var(--muted)]">{factor.detail}</p>
+            <div className="grid gap-5">
+              {data.factors.map((factor) => (
+                <div key={factor.key} className="grid grid-cols-[1fr_auto] items-center gap-4">
+                  <div>
+                    <p className="text-[15px] font-medium text-[var(--ink)]">{factor.label}</p>
+                    <p className="mt-0.5 text-[13px] text-[var(--muted)]">{factor.detail}</p>
                   </div>
-                );
-              })}
+                  <p className="dash-mono text-lg text-[var(--ink)]">
+                    {factor.maxPoints === 0 ? (
+                      factor.points === 0 ? (
+                        <span className="text-[var(--quiet)]">None</span>
+                      ) : (
+                        `−${Math.abs(factor.points)}`
+                      )
+                    ) : (
+                      <>
+                        {factor.points}
+                        <span className="text-[var(--quiet)]"> / {factor.maxPoints}</span>
+                      </>
+                    )}
+                  </p>
+                </div>
+              ))}
             </div>
+            <p className="mt-5 border-t border-[var(--hair)] pt-4 text-[13px] text-[var(--muted)]">
+              Your score is these rows added together, kept between 0 and 100.
+            </p>
           </Panel>
 
           {/* Open flags */}
           <Panel label="Open fraud flags list" flush>
             <PanelHeader title="Open fraud flags" />
             {data.openFlags.length === 0 ? (
-              <p className="px-[22px] pb-6 pt-2 text-center text-sm text-[var(--muted)]">
-                No open flags. Keep your activity clean.
-              </p>
+              <p className="py-10 text-center text-sm text-[var(--muted)]">No open flags.</p>
             ) : (
               <div className="dash-rows">
                 {data.openFlags.map((flag) => (
@@ -162,9 +156,7 @@ export default function DevTrustPage() {
           <Panel label="Recent penalties list" flush>
             <PanelHeader title="Recent penalties" />
             {data.recentPenalties.length === 0 ? (
-              <p className="px-[22px] pb-6 pt-2 text-center text-sm text-[var(--muted)]">
-                No penalty history. Stay active and verified to keep your score high.
-              </p>
+              <p className="py-10 text-center text-sm text-[var(--muted)]">No penalties.</p>
             ) : (
               <div className="dash-rows">
                 {data.recentPenalties.map((p) => (

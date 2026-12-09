@@ -4,8 +4,8 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../common/decorators';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { parseEnumQuery } from '../common/utils/enum-query';
 import { parsePaginationParam } from '../common/utils/pagination-query';
-import { WaitlistQueryDto } from './dto/waitlist.dto';
 import { WaitlistService } from './waitlist.service';
 
 /**
@@ -30,7 +30,11 @@ export class WaitlistAdminController {
     @Query('limit') limit?: string,
   ) {
     return this.service.listForAdmin({
-      status: status as WaitlistQueryDto['status'],
+      status: parseEnumQuery(
+        status,
+        ['pending', 'invited', 'onboarded', 'declined'] as const,
+        'status',
+      ),
       page: parsePaginationParam(page),
       limit: parsePaginationParam(limit),
     });

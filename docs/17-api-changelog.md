@@ -4,6 +4,19 @@ All notable changes to the public REST API (`/api/v1`) are documented here.
 The API follows a pragmatic versioning scheme: the global prefix is `api/v1`
 and breaking changes increment the `vN` prefix.
 
+## [2026-12-03]
+
+### Added
+
+- `POST /marketing/waitlist` accepts an optional `audience`
+  (`advertiser` | `developer`, default `advertiser`). Developer signups are
+  stored with `source: developers_page`. An unknown value is a 400.
+
+### Changed
+
+- The missing-consent error on `POST /marketing/waitlist` no longer names the
+  advertiser list: "Consent is required before we can add you to the waitlist".
+
 ## [2026-07-09]
 
 ### Added

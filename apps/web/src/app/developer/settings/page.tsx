@@ -209,7 +209,7 @@ export default function DevSettingsPage() {
       a.click();
       URL.revokeObjectURL(url);
       if (exportData.exportMeta?.truncated) {
-        toast.info('Export downloaded. Some activity sections were capped; see exportMeta.');
+        toast.info('Export downloaded. Some long activity sections were shortened.');
       } else {
         toast.success('Export downloaded.');
       }
@@ -275,16 +275,16 @@ export default function DevSettingsPage() {
     }
   };
 
+  // Apple's switch: a white knob on a tinted track when on, a grey one when off.
   const switchClass = (on: boolean) =>
-    `relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-[var(--hair)] transition-colors motion-reduce:transition-none ${
-      on ? 'bg-[var(--ink)]' : 'bg-[var(--page)]'
+    `relative inline-flex h-[30px] w-[50px] shrink-0 items-center rounded-full transition-colors duration-200 motion-reduce:transition-none ${
+      on ? 'bg-[var(--focal)]' : 'bg-[color-mix(in_srgb,var(--ink)_16%,var(--solid))]'
     }`;
   const thumbClass = (on: boolean) =>
-    `absolute top-1 h-4 w-4 rounded-full transition-[left] motion-reduce:transition-none ${
-      on ? 'left-6 bg-[var(--on-ink)]' : 'left-1 bg-[var(--muted)]'
+    `absolute top-[2px] h-[26px] w-[26px] rounded-full bg-white shadow-[0_2px_4px_rgb(0_0_0/0.2)] transition-[left] duration-200 motion-reduce:transition-none ${
+      on ? 'left-[22px]' : 'left-[2px]'
     }`;
   const fieldLabel = 'mb-1.5 block text-sm font-medium';
-  const eyebrowLabel = 'dash-eyebrow mb-1.5';
 
   return (
     <>
@@ -313,45 +313,54 @@ export default function DevSettingsPage() {
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm font-semibold text-[var(--ink)]">Show ads while waiting</p>
-                  <p className="mt-0.5 text-xs text-[var(--muted)]">
-                    Turn off to stop earning. No ads will appear in your IDE.
+                  <p className="mt-0.5 text-sm text-[var(--copy)]">
+                    A labelled sponsored card appears while your agent works.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={adsEnabled}
-                  onClick={() => setAdsEnabled(!adsEnabled)}
-                  className={switchClass(adsEnabled)}
-                >
-                  <span className={thumbClass(adsEnabled)} />
-                </button>
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={adsEnabled}
+                    aria-label="Show ads while waiting"
+                    onClick={() => setAdsEnabled(!adsEnabled)}
+                    className={switchClass(adsEnabled)}
+                  >
+                    <span className={thumbClass(adsEnabled)} />
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm font-semibold text-[var(--ink)]">Quiet mode</p>
-                  <p className="mt-0.5 text-xs text-[var(--muted)]">
-                    Suppress ads during set hours
+                  <p className="mt-0.5 text-sm text-[var(--copy)]">
+                    No ads during the hours you choose.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={quietMode}
-                  onClick={() => setQuietMode(!quietMode)}
-                  className={switchClass(quietMode)}
-                >
-                  <span className={thumbClass(quietMode)} />
-                </button>
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={quietMode}
+                    aria-label="Quiet mode"
+                    onClick={() => setQuietMode(!quietMode)}
+                    className={switchClass(quietMode)}
+                  >
+                    <span className={thumbClass(quietMode)} />
+                  </button>
+                </div>
               </div>
 
               {quietMode && (
                 <>
-                  <div className="grid grid-cols-2 gap-4 border-l-2 border-[var(--hair)] pl-4">
+                  <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className={fieldLabel}>Quiet start</label>
+                      <label htmlFor="quiet-start" className={fieldLabel}>
+                        Quiet start
+                      </label>
                       <input
+                        id="quiet-start"
                         type="time"
                         value={quietModeStart}
                         onChange={(e) => setQuietModeStart(e.target.value)}
@@ -359,8 +368,11 @@ export default function DevSettingsPage() {
                       />
                     </div>
                     <div>
-                      <label className={fieldLabel}>Quiet end</label>
+                      <label htmlFor="quiet-end" className={fieldLabel}>
+                        Quiet end
+                      </label>
                       <input
+                        id="quiet-end"
                         type="time"
                         value={quietModeEnd}
                         onChange={(e) => setQuietModeEnd(e.target.value)}
@@ -371,9 +383,12 @@ export default function DevSettingsPage() {
                   {/* A-058: quiet mode is evaluated in the developer's selected
                       timezone. Without a timezone we fall back to UTC, which is
                       rarely the developer's local wall-clock. */}
-                  <div className="border-l-2 border-[var(--hair)] pl-4">
-                    <label className={fieldLabel}>Timezone</label>
+                  <div>
+                    <label htmlFor="quiet-timezone" className={fieldLabel}>
+                      Timezone
+                    </label>
                     <select
+                      id="quiet-timezone"
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value)}
                       className="w-full px-4 py-3"
@@ -385,7 +400,7 @@ export default function DevSettingsPage() {
                         </option>
                       ))}
                     </select>
-                    <p className="mt-1.5 text-xs text-[var(--muted)]">
+                    <p className="mt-1.5 text-sm text-[var(--copy)]">
                       Your quiet hours are evaluated in this timezone. Detected: {detectedTimezone}
                     </p>
                   </div>
@@ -403,27 +418,32 @@ export default function DevSettingsPage() {
                   the range is stated in the hint rather than discovered by
                   dragging.
                 */}
-              <NumberField
-                label="Max ads per hour"
-                value={maxAdsPerHour}
-                min={MAX_ADS_PER_HOUR_MIN}
-                max={MAX_ADS_PER_HOUR_MAX}
-                suffix="/ hr"
-                hint={`How many sponsored units may be shown in an hour. Allowed range ${MAX_ADS_PER_HOUR_MIN}–${MAX_ADS_PER_HOUR_MAX}.`}
-                onCommit={setMaxAdsPerHour}
-              />
+              <div>
+                <NumberField
+                  boxClassName="max-w-[160px]"
+                  label="Max ads per hour"
+                  value={maxAdsPerHour}
+                  min={MAX_ADS_PER_HOUR_MIN}
+                  max={MAX_ADS_PER_HOUR_MAX}
+                  suffix="/ hr"
+                  hint={`How many sponsored cards can appear in an hour, from ${MAX_ADS_PER_HOUR_MIN} to ${MAX_ADS_PER_HOUR_MAX}.`}
+                  onCommit={setMaxAdsPerHour}
+                />
+              </div>
 
               {/* A-057: blocked category preferences persisted server-side */}
               <div>
-                <label className={fieldLabel}>Blocked categories</label>
-                <p className="mb-2 text-xs text-[var(--muted)]">
-                  Comma-separated category slugs (e.g. gambling, crypto). Ads from these categories
-                  will never appear. These preferences are stored server-side and enforced even from
-                  CLI/VSCode clients.
+                <label htmlFor="blocked-categories" className={fieldLabel}>
+                  Blocked categories
+                </label>
+                <p className="mb-2 text-sm text-[var(--copy)]">
+                  Separate categories with commas, for example gambling, crypto. Ads in these
+                  categories are never shown, in the extension or the CLI.
                 </p>
                 <input
+                  id="blocked-categories"
                   type="text"
-                  placeholder="e.g. gambling, crypto, adult"
+                  placeholder="gambling, crypto"
                   value={blockedCategories.join(', ')}
                   onChange={(e) => {
                     const slugs = e.target.value
@@ -447,59 +467,90 @@ export default function DevSettingsPage() {
                   </div>
                 )}
               </div>
+              <div>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="dash-btn dash-btn--primary dash-btn--md"
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
             </div>
           </Panel>
 
           {/* Account info */}
           <Panel label="Account">
             <PanelHeader title="Account" />
-            <div className="space-y-5">
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                <div>
-                  <p className={eyebrowLabel}>Email</p>
-                  <p className="text-sm font-medium text-[var(--ink)]">{settings.email}</p>
+            <dl className="divide-y divide-[var(--hair)] border-t border-[var(--hair)]">
+              <div className="flex items-center justify-between gap-4 py-3">
+                <dt className="text-sm text-[var(--copy)]">Email</dt>
+                <dd className="text-sm font-medium text-[var(--ink)]">{settings.email}</dd>
+              </div>
+              <div className="py-3">
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-sm text-[var(--copy)]">Email verification</dt>
+                  <dd className="flex flex-wrap items-center justify-end gap-3">
+                    {emailVerified ? (
+                      <Pill tone="ok">Verified</Pill>
+                    ) : (
+                      <>
+                        <Pill tone="warn">Not verified</Pill>
+                        <button
+                          type="button"
+                          onClick={handleRequestVerification}
+                          disabled={verifyBusy}
+                          className="dash-btn dash-btn--secondary dash-btn--sm"
+                        >
+                          {verifyBusy ? 'Sending…' : 'Resend verification email'}
+                        </button>
+                      </>
+                    )}
+                  </dd>
                 </div>
-                <div>
-                  <p className={eyebrowLabel}>Email verification</p>
-                  {emailVerified ? (
-                    <Pill tone="ok">Verified</Pill>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <Pill tone="warn">Not verified</Pill>
-                      <button
-                        type="button"
-                        onClick={handleRequestVerification}
-                        disabled={verifyBusy}
-                        className="dash-btn dash-btn--secondary dash-btn--sm"
-                      >
-                        {verifyBusy ? 'Sending…' : 'Resend verification email'}
-                      </button>
-                    </div>
-                  )}
-                  {verifyMsg && <p className="mt-2 text-xs text-[var(--muted)]">{verifyMsg}</p>}
-                </div>
-                {settings.displayName && (
-                  <div>
-                    <p className={eyebrowLabel}>Name</p>
-                    <p className="text-sm font-medium text-[var(--ink)]">{settings.displayName}</p>
-                  </div>
+                {verifyMsg && (
+                  <p className="mt-2 text-right text-sm text-[var(--copy)]">{verifyMsg}</p>
                 )}
               </div>
-              <div className="grid grid-cols-1 gap-5 border-t border-[var(--hair)] pt-4 md:grid-cols-2">
-                {settings.referralCode && (
-                  <div>
-                    <p className={eyebrowLabel}>Referral code</p>
-                    <p className="dash-mono text-sm tracking-wider text-[var(--ink)]">
-                      {settings.referralCode}
-                    </p>
-                  </div>
-                )}
-                <div>
-                  <p className={eyebrowLabel}>GitHub</p>
-                  {settings.githubLinked ? <Pill tone="ok">Linked</Pill> : <Pill>Not linked</Pill>}
+              {settings.displayName && (
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <dt className="text-sm text-[var(--copy)]">Name</dt>
+                  <dd className="text-sm font-medium text-[var(--ink)]">{settings.displayName}</dd>
                 </div>
+              )}
+              {settings.referralCode && (
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <dt className="text-sm text-[var(--copy)]">Referral code</dt>
+                  <dd className="dash-code text-sm tracking-wider text-[var(--ink)]">
+                    {settings.referralCode}
+                  </dd>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-4 py-3">
+                <dt className="text-sm text-[var(--copy)]">GitHub</dt>
+                <dd className="text-sm text-[var(--ink)]">
+                  {settings.githubLinked ? <Pill tone="ok">Linked</Pill> : 'Not linked'}
+                </dd>
               </div>
-            </div>
+              <div className="flex items-center justify-between gap-4 py-3">
+                <dt>
+                  <span className="block text-sm text-[var(--copy)]">Your data</span>
+                  <span className="mt-0.5 block text-sm text-[var(--copy)]">
+                    A JSON copy of your recent account data. Long activity sections are shortened.
+                    For a complete export, contact support.
+                  </span>
+                </dt>
+                <dd>
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="dash-btn dash-btn--secondary dash-btn--md"
+                  >
+                    Export my data
+                  </button>
+                </dd>
+              </div>
+            </dl>
           </Panel>
 
           <GoogleAccountLink initiallyLinked={user?.googleVerified === true} />
@@ -528,98 +579,98 @@ export default function DevSettingsPage() {
                   disabled={apiKeyBusy}
                   className="dash-btn dash-btn--primary dash-btn--sm"
                 >
-                  {apiKeyBusy ? 'Working...' : 'New ledger key'}
+                  {apiKeyBusy ? 'Working…' : 'Create key'}
                 </button>
               }
             />
-            <p className="-mt-3 mb-4 text-xs text-[var(--muted)]">
-              Manage read-only ledger keys for reporting integrations. Extension and CLI sign-in
-              still use your user session.
-            </p>
+            <div className="space-y-3">
+              <p className="text-sm text-[var(--copy)]">
+                Manage read-only ledger keys for reporting integrations. Extension and CLI sign-in
+                still use your user session.
+              </p>
 
-            {apiKeyError && (
-              <div className="mb-4">
-                <Notice tone="bad">{apiKeyError}</Notice>
-              </div>
-            )}
+              {apiKeyError && (
+                <div>
+                  <Notice tone="bad">{apiKeyError}</Notice>
+                </div>
+              )}
 
-            {newApiKey && (
-              <div className="mb-5">
-                <Notice tone="ok" title="New ledger API key">
-                  <div className="mt-2 flex items-center gap-2">
-                    <code className="min-w-0 flex-1 rounded-md border border-[var(--hair)] bg-[var(--page)] px-3 py-2 text-xs break-all text-[var(--ink)]">
-                      {newApiKey}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={copyNewApiKey}
-                      className="dash-btn dash-btn--primary dash-btn--sm"
-                    >
-                      {copiedApiKey ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                </Notice>
-              </div>
-            )}
+              {newApiKey && (
+                <div>
+                  <Notice tone="ok" title="New API key">
+                    <div className="mt-2 flex items-center gap-2">
+                      <code className="min-w-0 flex-1 rounded-md border border-[var(--hair)] bg-[var(--page)] px-3 py-2 text-xs break-all text-[var(--ink)]">
+                        {newApiKey}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={copyNewApiKey}
+                        className="dash-btn dash-btn--primary dash-btn--sm"
+                      >
+                        {copiedApiKey ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </Notice>
+                </div>
+              )}
 
-            {apiKeys.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[var(--hair)] py-8 text-center">
+              {apiKeys.length === 0 ? (
                 <p className="text-sm text-[var(--muted)]">No API keys yet.</p>
-              </div>
-            ) : (
-              <div
-                className="overflow-x-auto rounded-lg border border-[var(--hair)]"
-                tabIndex={0}
-                role="region"
-                aria-label="API keys table, scrolls horizontally"
-              >
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Key</th>
-                      <th>Scopes</th>
-                      <th>Created</th>
-                      <th>Last used</th>
-                      <th className="text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {apiKeys.map((key) => (
-                      <tr key={key.id}>
-                        <td className="dash-mono text-[var(--ink)]">{key.keyPrefix}...</td>
-                        <td>{key.scopes.join(', ')}</td>
-                        <td>{new Date(key.createdAt).toLocaleDateString()}</td>
-                        <td>
-                          {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleDateString() : 'Never'}
-                        </td>
-                        <td className="text-right">
-                          {key.isActive ? (
-                            <button
-                              type="button"
-                              onClick={() => handleRevokeApiKey(key.id)}
-                              disabled={apiKeyBusy}
-                              className="dash-btn dash-btn--danger dash-btn--sm"
-                            >
-                              Revoke
-                            </button>
-                          ) : (
-                            <span className="text-xs text-[var(--muted)]">Revoked</span>
-                          )}
-                        </td>
+              ) : (
+                <div
+                  className="overflow-x-auto rounded-lg border border-[var(--hair)]"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="API keys table, scrolls horizontally"
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Key</th>
+                        <th>Scopes</th>
+                        <th>Created</th>
+                        <th>Last used</th>
+                        <th className="text-right">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
-              Ledger keys can read earnings and payout ledger data with the
-              <code className="mx-1 rounded bg-[var(--page)] px-1 py-0.5 text-[11px]">
-                x-api-key
-              </code>
-              header. They cannot register extension devices, change settings, export data, delete
-              your account, or request payouts.
-            </p>
+                    </thead>
+                    <tbody>
+                      {apiKeys.map((key) => (
+                        <tr key={key.id}>
+                          <td className="dash-code text-[var(--ink)]">{key.keyPrefix}…</td>
+                          <td>{key.scopes.join(', ')}</td>
+                          <td>{new Date(key.createdAt).toLocaleDateString()}</td>
+                          <td>
+                            {key.lastUsedAt
+                              ? new Date(key.lastUsedAt).toLocaleDateString()
+                              : 'Never'}
+                          </td>
+                          <td className="text-right">
+                            {key.isActive ? (
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeApiKey(key.id)}
+                                disabled={apiKeyBusy}
+                                className="dash-btn dash-btn--danger dash-btn--sm"
+                              >
+                                Revoke
+                              </button>
+                            ) : (
+                              <span className="text-xs text-[var(--muted)]">Revoked</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-sm text-[var(--copy)]">
+                Ledger keys can read earnings and payout ledger data with the
+                <code className="mx-1 rounded bg-[var(--page)] px-1 py-0.5 text-xs">x-api-key</code>
+                header. They cannot register extension devices, change settings, export data, delete
+                your account, or request payouts.
+              </p>
+            </div>
           </Panel>
 
           <AccountErasure
@@ -628,29 +679,6 @@ export default function DevSettingsPage() {
             twoFactorEnabled={twoFactorEnabled}
             accountEmail={user?.email ?? settings.email}
           />
-
-          {/* Actions */}
-          <p className="text-xs leading-relaxed text-[var(--muted)]">
-            Export downloads a recent self-service JSON snapshot. High-volume activity sections are
-            capped and marked in <code>exportMeta</code>; contact support for a compliance-grade
-            full export.
-          </p>
-          <div className="flex items-center gap-4">
-            <button
-              type="submit"
-              disabled={saving}
-              className="dash-btn dash-btn--primary dash-btn--md"
-            >
-              {saving ? 'Saving...' : 'Save settings'}
-            </button>
-            <button
-              type="button"
-              onClick={handleExport}
-              className="dash-btn dash-btn--secondary dash-btn--md"
-            >
-              Export my data
-            </button>
-          </div>
         </form>
       )}
     </>

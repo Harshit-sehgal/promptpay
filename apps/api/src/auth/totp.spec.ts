@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildOtpAuthUrl, generateTotp, generateTotpSecret, verifyTotp } from '@ateva/shared';
+import {
+  buildOtpAuthUrl,
+  generateTotp,
+  generateTotpSecret,
+  matchTotpStep,
+  verifyTotp,
+} from '@ateva/shared';
 
 describe('TOTP (RFC 6238)', () => {
   it('generates a base32 secret of sufficient entropy', () => {
@@ -13,6 +19,15 @@ describe('TOTP (RFC 6238)', () => {
     const secret = generateTotpSecret();
     const code = generateTotp(secret);
     expect(verifyTotp(secret, code)).toBe(true);
+  });
+
+  it('reports which time step a code matched', () => {
+    const secret = generateTotpSecret();
+    const at = 1_700_000_000_000;
+    const step = Math.floor(at / 30_000);
+    expect(matchTotpStep(secret, generateTotp(secret, {}, at), {}, at)).toBe(step);
+    expect(matchTotpStep(secret, generateTotp(secret, {}, at - 30_000), {}, at)).toBe(step - 1);
+    expect(matchTotpStep(secret, '000000', {}, at)).toBeNull();
   });
 
   it('rejects a wrong code', () => {

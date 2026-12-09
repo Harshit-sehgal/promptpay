@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 
 import { AuditService } from '../audit/audit.service';
@@ -56,6 +56,36 @@ describe('WaitlistService', () => {
     expect(JSON.stringify(entry.afterSnap)).not.toContain('marketing@example.com');
     expect(entry.afterSnap.hasEmail).toBe(true);
     expect(entry.afterSnap.country).toBe('US');
+  });
+
+  it('stores the developers_page source for a developer signup', async () => {
+    const { service, create, auditLog } = makeService();
+    create.mockResolvedValue({ id: 'wl-dev' });
+
+    await service.submit({ ...BASE, audience: 'developer' }, {});
+
+    expect(create.mock.calls[0][0].data.source).toBe('developers_page');
+    expect(auditLog.mock.calls[0][0].afterSnap.source).toBe('developers_page');
+  });
+
+  it('defaults to the advertisers_page source when audience is omitted', async () => {
+    const { service, create, auditLog } = makeService();
+    create.mockResolvedValue({ id: 'wl-adv' });
+
+    await service.submit(BASE, {});
+
+    expect(create.mock.calls[0][0].data.source).toBe('advertisers_page');
+    expect(auditLog.mock.calls[0][0].afterSnap.source).toBe('advertisers_page');
+  });
+
+  it('leaves an existing business row untouched when the same email joins as a developer', async () => {
+    const { service, create, findUnique } = makeService();
+    findUnique.mockResolvedValue({ id: 'wl-1', status: 'invited', consent: true });
+
+    const res = await service.submit({ ...BASE, audience: 'developer' }, {});
+
+    expect(res).toEqual({ received: true, alreadySignedUp: true });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('rejects submissions without consent', async () => {

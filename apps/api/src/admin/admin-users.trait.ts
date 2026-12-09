@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma, UserRole, UserStatus } from '@ateva/db';
 
 import { AuditService } from '../audit/audit.service';
+import { parseEnumQuery } from '../common/utils/enum-query';
 import { PrismaService } from '../config/prisma.service';
 import { DeveloperService } from '../developer/developer.service';
 import { AdminService } from './admin.service';
@@ -14,8 +15,10 @@ export class AdminUsersTrait {
 
   async getUsers(params: { status?: string; role?: string; search?: string }) {
     const where: Prisma.UserWhereInput = {};
-    if (params.status) where.status = params.status as UserStatus;
-    if (params.role) where.role = params.role as UserRole;
+    const status = parseEnumQuery(params.status, Object.values(UserStatus), 'status');
+    const role = parseEnumQuery(params.role, Object.values(UserRole), 'role');
+    if (status) where.status = status;
+    if (role) where.role = role;
     if (params.search)
       where.OR = [
         { email: { contains: params.search, mode: 'insensitive' } },
@@ -32,6 +35,7 @@ export class AdminUsersTrait {
         trustLevel: true,
         country: true,
         createdAt: true,
+        trustScore: { select: { score: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -44,7 +48,11 @@ export class AdminUsersTrait {
       _count: { _all: true },
     });
     const openFlagsByUser = new Map(openFlags.map((f) => [f.userId, f._count._all]));
-    return users.map((u) => ({ ...u, openFlags: openFlagsByUser.get(u.id) ?? 0 }));
+    return users.map(({ trustScore, ...u }) => ({
+      ...u,
+      trustScore: trustScore?.score ?? null,
+      openFlags: openFlagsByUser.get(u.id) ?? 0,
+    }));
   }
 
   /**
@@ -78,12 +86,17 @@ export class AdminUsersTrait {
     if (target.role === 'super_admin') {
       throw new BadRequestException('Cannot change the status of a super-admin account');
     }
+    // Never hand credential columns (password hash, 2FA secret and backup
+    // codes) back to the client: return only the public profile fields.
+    const publicFields = { id: true, email: true, name: true, role: true, status: true } as const;
     if (target.status === status) {
-      return target;
+      const { id, email, name, role } = target;
+      return { id, email, name, role, status: target.status };
     }
     const updated = await this.prisma.user.update({
       where: { id: targetUserId },
       data: { status: status as UserStatus },
+      select: publicFields,
     });
     await this.audit.log({
       actorId,

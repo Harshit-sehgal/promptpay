@@ -391,132 +391,119 @@ export default function DevPayoutsPage() {
 
       {info && (
         <>
-          <div className="dash-grid dash-grid--3">
-            <Panel label="Available balance">
-              <Stat
-                label="Available balance"
-                value={formatCurrencyBreakdown(availableBalanceByCurrency)}
-                detail={`Minimum payout: ${formatCurrency(info.minimumThresholdMinor, selectedCurrency)}`}
-                chip
-              />
-            </Panel>
-            <Panel label="Active payout methods">
-              <Stat label="Active payout methods" value={info.payoutAccounts.length.toString()} />
-            </Panel>
-            <Panel label="Total payout requests">
-              <Stat label="Total payout requests" value={requests.length.toString()} />
-            </Panel>
-          </div>
+          <Panel label="Available balance">
+            <Stat
+              label="Available balance"
+              value={formatCurrencyBreakdown(availableBalanceByCurrency)}
+              detail={`Minimum payout: ${formatCurrency(info.minimumThresholdMinor, selectedCurrency)}`}
+              chip
+            />
+            {!earningsLive && (
+              <p className="mt-3 text-[13px] leading-5 text-[var(--muted)]">
+                Payout requests are off while ad serving is paused. You can still add a payout
+                method so it is ready later.
+              </p>
+            )}
+          </Panel>
 
           {/* Request payout */}
-          <Panel label="Request payout">
-            <PanelHeader title="Request payout" />
+          {earningsLive && (
+            <Panel label="Request payout">
+              <PanelHeader title="Request payout" />
 
-            {!earningsLive ? (
-              <Notice tone="neutral">
-                Payout requests are unavailable while the platform is in{' '}
-                <span className="font-semibold text-[var(--ink)]">
-                  {launchMode === 'paused'
-                    ? 'paused'
-                    : launchMode === 'unknown'
-                      ? 'an unconfirmed'
-                      : 'wait-detection-only'}
-                </span>{' '}
-                mode. No earnings accrue and nothing is payable yet. You can still register and
-                verify a payout account now so it is ready when settlement is enabled.
-              </Notice>
-            ) : requestBlockedByTwoFactor ? (
-              <Notice tone="warn">
-                Two-factor authentication is required before requesting a payout. Enable 2FA in
-                settings, then return here.
-              </Notice>
-            ) : !hasPayoutableBalance ? (
-              <Notice tone="warn">
-                You need at least{' '}
-                <span className="font-semibold text-[var(--ink)]">
-                  {formatCurrency(info.minimumThresholdMinor, selectedCurrency)}
-                </span>{' '}
-                in confirmed earnings before you can request a payout.
-              </Notice>
-            ) : info.payoutAccounts.length === 0 ? (
-              <p className="text-sm text-[var(--copy)]">Add a payout method below first.</p>
-            ) : (
-              <form onSubmit={handleRequestPayout} className="space-y-5">
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium">Payout method</label>
-                    <select
-                      value={selectedAccountId}
-                      onChange={(e) => setSelectedAccountId(e.target.value)}
-                      required
-                      className="w-full px-4 py-3.5 text-sm"
-                    >
-                      <option value="">Select method...</option>
-                      {info.payoutAccounts.map((acc) => (
-                        <option
-                          key={acc.id}
-                          value={acc.id}
-                          disabled={
-                            !acc.isVerified || acc.isFrozen || Boolean(acc.initiationPayoutId)
-                          }
-                        >
-                          {acc.provider === 'paypal_email' ? 'PayPal' : acc.provider} —{' '}
-                          {acc.destination} ({acc.currency})
-                          {!acc.isVerified
-                            ? ' (pending verification)'
-                            : acc.initiationPayoutId
-                              ? ' (payout in progress)'
-                              : acc.isFrozen
-                                ? ' (operator frozen)'
-                                : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium">
-                      Amount ({selectedCurrency})
-                    </label>
-                    <input
-                      type="number"
-                      step={minorToMajorInputValue(1n, selectedCurrency)}
-                      min={minorToMajorInputValue(info.minimumThresholdMinor, selectedCurrency)}
-                      max={minorToMajorInputValue(selectedAvailableMinor, selectedCurrency)}
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      required
-                      placeholder={minorToMajorInputValue(
-                        info.minimumThresholdMinor,
-                        selectedCurrency,
-                      )}
-                      className="w-full px-4 py-3.5 text-sm"
-                    />
-                  </div>
-                  {/*
+              {requestBlockedByTwoFactor ? (
+                <Notice tone="warn">
+                  Two-factor authentication is required before requesting a payout. Enable 2FA in
+                  settings, then return here.
+                </Notice>
+              ) : !hasPayoutableBalance ? (
+                <Notice tone="warn">
+                  You need at least{' '}
+                  <span className="font-semibold text-[var(--ink)]">
+                    {formatCurrency(info.minimumThresholdMinor, selectedCurrency)}
+                  </span>{' '}
+                  in confirmed earnings before you can request a payout.
+                </Notice>
+              ) : info.payoutAccounts.length === 0 ? (
+                <p className="text-sm text-[var(--copy)]">Add a payout method below first.</p>
+              ) : (
+                <form onSubmit={handleRequestPayout} className="space-y-5">
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-sm font-medium">Payout method</label>
+                      <select
+                        value={selectedAccountId}
+                        onChange={(e) => setSelectedAccountId(e.target.value)}
+                        required
+                        className="w-full px-4 py-3.5 text-sm"
+                      >
+                        <option value="">Select method…</option>
+                        {info.payoutAccounts.map((acc) => (
+                          <option
+                            key={acc.id}
+                            value={acc.id}
+                            disabled={
+                              !acc.isVerified || acc.isFrozen || Boolean(acc.initiationPayoutId)
+                            }
+                          >
+                            {acc.provider === 'paypal_email' ? 'PayPal' : acc.provider},{' '}
+                            {acc.destination} ({acc.currency})
+                            {!acc.isVerified
+                              ? ' (pending verification)'
+                              : acc.initiationPayoutId
+                                ? ' (payout in progress)'
+                                : acc.isFrozen
+                                  ? ' (operator frozen)'
+                                  : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-sm font-medium">
+                        Amount ({selectedCurrency})
+                      </label>
+                      <input
+                        type="number"
+                        step={minorToMajorInputValue(1n, selectedCurrency)}
+                        min={minorToMajorInputValue(info.minimumThresholdMinor, selectedCurrency)}
+                        max={minorToMajorInputValue(selectedAvailableMinor, selectedCurrency)}
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        required
+                        placeholder={minorToMajorInputValue(
+                          info.minimumThresholdMinor,
+                          selectedCurrency,
+                        )}
+                        className="w-full px-4 py-3.5 text-sm"
+                      />
+                    </div>
+                    {/*
                     State both bounds before submission. The amount is validated
                     against the payout threshold and the available balance on
                     submit, but neither number appeared on screen until now — a
                     request over the balance was refused citing a figure the
                     developer had never been shown.
                   */}
-                  {info && (
-                    <p className="mt-1.5 text-xs text-[var(--muted)]">
-                      Minimum {formatCurrency(info.minimumThresholdMinor, selectedCurrency)} ·
-                      Available {formatCurrency(selectedAvailableMinor, selectedCurrency)}
-                    </p>
-                  )}
-                </div>
-                {requestError && <Notice tone="bad">{requestError}</Notice>}
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="dash-btn dash-btn--primary dash-btn--md"
-                >
-                  {submitting ? 'Requesting…' : 'Request payout'}
-                </button>
-              </form>
-            )}
-          </Panel>
+                    {info && (
+                      <p className="mt-1.5 text-xs text-[var(--muted)]">
+                        Minimum {formatCurrency(info.minimumThresholdMinor, selectedCurrency)} ·
+                        Available {formatCurrency(selectedAvailableMinor, selectedCurrency)}
+                      </p>
+                    )}
+                  </div>
+                  {requestError && <Notice tone="bad">{requestError}</Notice>}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="dash-btn dash-btn--primary dash-btn--md"
+                  >
+                    {submitting ? 'Requesting…' : 'Request payout'}
+                  </button>
+                </form>
+              )}
+            </Panel>
+          )}
 
           {/* Payout methods */}
           <Panel label="Payout methods" flush>
@@ -539,7 +526,7 @@ export default function DevPayoutsPage() {
                   }
                   className="dash-btn dash-btn--secondary dash-btn--sm"
                 >
-                  {showMethodForm ? 'Cancel' : '+ Add method'}
+                  {showMethodForm ? 'Cancel' : 'Add method'}
                 </button>
               }
             />
@@ -591,7 +578,7 @@ export default function DevPayoutsPage() {
                           }}
                           className="w-full px-4 py-3 text-sm"
                         >
-                          <option value="">Select provider...</option>
+                          <option value="">Select provider…</option>
                           {availableProviders.map((p) => (
                             <option key={p.provider} value={p.provider}>
                               {p.label}
@@ -605,7 +592,7 @@ export default function DevPayoutsPage() {
                               </option>
                               {unavailableProviders.map((p) => (
                                 <option key={p.provider} value={p.provider} disabled>
-                                  {p.label} — {payoutProviderStatusLabel(p.status, p.available)}
+                                  {p.label}: {payoutProviderStatusLabel(p.status, p.available)}
                                 </option>
                               ))}
                             </>
@@ -660,8 +647,8 @@ export default function DevPayoutsPage() {
                     >
                       {submitting
                         ? provider === 'stripe_connect'
-                          ? 'Connecting...'
-                          : 'Adding...'
+                          ? 'Connecting…'
+                          : 'Adding…'
                         : provider === 'stripe_connect'
                           ? 'Connect with Stripe'
                           : 'Add method'}
@@ -672,7 +659,7 @@ export default function DevPayoutsPage() {
             )}
 
             {info.payoutAccounts.length === 0 ? (
-              <div className="py-12 text-center text-sm text-[var(--muted)]">
+              <div className="py-10 text-center text-sm text-[var(--muted)]">
                 No payout methods yet. Add a currently available method to prepare for payouts.
               </div>
             ) : (
@@ -690,21 +677,19 @@ export default function DevPayoutsPage() {
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--muted)]">{acc.currency}</p>
                     </div>
-                    <div className="flex flex-col items-end gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                       <StatusBadge status={acc.isVerified ? 'approved' : 'pending'} />
                       {acc.initiationPayoutId ? (
-                        <span className="text-[11px] font-medium text-[var(--copy)]">
+                        <span className="text-xs font-medium text-[var(--copy)]">
                           Locked by payout in progress
                         </span>
                       ) : acc.isFrozen ? (
-                        <span className="text-[11px] font-medium text-[var(--copy)]">
+                        <span className="text-xs font-medium text-[var(--copy)]">
                           Frozen by operator
                         </span>
                       ) : removeConfirmId === acc.id ? (
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                          <span className="text-[11px] text-[var(--copy)]">
-                            Remove this method?
-                          </span>
+                          <span className="text-xs text-[var(--copy)]">Remove this method?</span>
                           <button
                             type="button"
                             onClick={() => void handleRemoveMethod(acc.id)}
@@ -727,7 +712,7 @@ export default function DevPayoutsPage() {
                           type="button"
                           onClick={() => setRemoveConfirmId(acc.id)}
                           disabled={removingMethodId !== null || !acc.isActive}
-                          className="dash-btn dash-btn--ghost dash-btn--sm"
+                          className="dash-action dash-action--text text-xs disabled:opacity-50"
                         >
                           Remove
                         </button>
@@ -743,8 +728,10 @@ export default function DevPayoutsPage() {
           <Panel label="Recent payout requests" flush>
             <PanelHeader title="Recent payout requests" />
             {requests.length === 0 ? (
-              <div className="py-12 text-center text-sm text-[var(--muted)]">
-                No payout requests yet.
+              <div className="py-10 text-center text-sm text-[var(--muted)]">
+                {earningsLive
+                  ? 'No payout requests yet.'
+                  : 'No payout requests. Payouts are off during the private beta.'}
               </div>
             ) : (
               <div className="dash-rows">

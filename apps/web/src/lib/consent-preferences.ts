@@ -11,9 +11,14 @@ export interface StoredCookieConsent {
 export function readStoredCookieConsent(
   storage?: Pick<Storage, 'getItem'>,
 ): StoredCookieConsent | null {
-  const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
-  if (!target) return null;
-  const raw = target.getItem(COOKIE_CONSENT_STORAGE_KEY);
+  let raw: string | null;
+  try {
+    // Blocked storage throws on access: read it as no stored choice.
+    const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    raw = target?.getItem(COOKIE_CONSENT_STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<StoredCookieConsent>;
@@ -34,8 +39,12 @@ export function writeStoredCookieConsent(
   storage?: Pick<Storage, 'setItem'>,
 ): StoredCookieConsent {
   const value: StoredCookieConsent = { choice, at: new Date().toISOString(), version };
-  const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
-  target?.setItem(COOKIE_CONSENT_STORAGE_KEY, JSON.stringify(value));
+  try {
+    const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    target?.setItem(COOKIE_CONSENT_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // Blocked storage: the choice applies to this page and is asked again later.
+  }
   return value;
 }
 

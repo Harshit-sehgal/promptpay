@@ -100,7 +100,8 @@ export function GoogleAccountLink({ initiallyLinked = false }: GoogleAccountLink
         size: 'large',
         text: 'continue_with',
         shape: 'rectangular',
-        width: 320,
+        // Match the email field above it; Google caps the button at 400px.
+        width: Math.min(400, button.clientWidth || 320),
         logo_alignment: 'left',
       });
       googleInitialized.current = true;
@@ -130,32 +131,28 @@ export function GoogleAccountLink({ initiallyLinked = false }: GoogleAccountLink
             Add Google sign-in after confirming your current account password. The Google email must
             match this account.
           </p>
-          <div className="max-w-sm space-y-3">
-            <div>
-              <label
-                htmlFor="google-link-current-password"
-                className="mb-1.5 block text-sm font-medium"
-              >
-                Current password for Google linking
-              </label>
+          {googleEnabled ? (
+            <div className="max-w-sm space-y-3">
               <input
                 id="google-link-current-password"
                 type="password"
                 autoComplete="current-password"
+                placeholder="Current password"
+                aria-label="Current password for Google linking"
                 value={currentPassword}
                 onChange={(event) => setCurrentPassword(event.target.value)}
                 disabled={busy}
-                className="w-full px-4 py-3"
+                className="w-full px-4 py-3 text-sm"
+              />
+              <div
+                ref={buttonRef}
+                className="min-h-[44px] w-full"
+                aria-label="Link Google account"
               />
             </div>
-            {googleEnabled ? (
-              <div ref={buttonRef} className="min-h-[44px]" aria-label="Link Google account" />
-            ) : (
-              <p className="text-xs text-[var(--muted)]">
-                Google linking is currently unavailable.
-              </p>
-            )}
-          </div>
+          ) : (
+            <p className="text-sm text-[var(--copy)]">Google linking is currently unavailable.</p>
+          )}
           {error && (
             <div className="mt-4">
               <Notice tone="bad" role="alert">

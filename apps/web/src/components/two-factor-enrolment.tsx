@@ -50,7 +50,7 @@ export function TwoFactorEnrolment({
   useEffect(() => setEnabled(initialEnabled), [initialEnabled]);
 
   const body = 'text-[var(--copy)]';
-  const input = 'px-3 py-2 text-sm';
+  const input = 'px-4 py-3 text-sm';
   const primary = 'dash-btn dash-btn--primary dash-btn--sm';
 
   const resetFlow = () => {
@@ -198,7 +198,7 @@ export function TwoFactorEnrolment({
           Two-factor authentication
         </h2>
       </div>
-      <p className={`text-xs leading-5 ${body}`}>
+      <p className={`text-sm ${body}`}>
         {enabled
           ? 'Enabled. Your authenticator or a one-time backup code is required at sign-in and for sensitive actions.'
           : 'Add an authenticator app to protect sign-in and sensitive account actions.'}
@@ -227,7 +227,7 @@ export function TwoFactorEnrolment({
             </p>
             <ul
               aria-label="Two-factor backup codes"
-              className="dash-mono mt-3 grid grid-cols-1 gap-1 rounded-lg border border-[var(--hair)] bg-[var(--page)] p-3 text-sm text-[var(--ink)] sm:grid-cols-2"
+              className="dash-code mt-3 grid grid-cols-1 gap-1 rounded-lg border border-[var(--hair)] bg-[var(--page)] p-3 text-sm text-[var(--ink)] sm:grid-cols-2"
             >
               {backupCodes.map((backupCode) => (
                 <li key={backupCode}>{backupCode}</li>
@@ -349,18 +349,16 @@ export function TwoFactorEnrolment({
 
       {mode === 'setup' && (
         <div className="mt-4 space-y-3">
-          <p className={`text-xs leading-5 ${body}`}>
+          <p className={`text-sm ${body}`}>
             Scan the QR code, or enter the key manually, then enter the current 6-digit code.
           </p>
           {qrDataUrl && (
             /* eslint-disable-next-line @next/next/no-img-element -- generated data URI */
             <img src={qrDataUrl} alt="2FA QR code" className="h-40 w-40 rounded bg-[#ffffff] p-2" />
           )}
-          {otpauthUrl && !qrDataUrl && (
-            <p className={`text-[11px] break-all ${body}`}>{otpauthUrl}</p>
-          )}
+          {otpauthUrl && !qrDataUrl && <p className={`text-sm break-all ${body}`}>{otpauthUrl}</p>}
           {secret && (
-            <p className={`text-xs ${body}`}>
+            <p className={`text-sm ${body}`}>
               Manual entry key: <code className="select-all">{secret}</code>
             </p>
           )}
@@ -378,7 +376,7 @@ export function TwoFactorEnrolment({
 
       {(mode === 'disable' || mode === 'regenerate') && (
         <div className="mt-4 space-y-3">
-          <p className={`text-xs leading-5 ${body}`}>
+          <p className={`text-sm ${body}`}>
             Continue to securely confirm with your authenticator or a one-time backup code, then{' '}
             {mode === 'disable' ? 'disable 2FA' : 'replace every existing backup code'}.
           </p>

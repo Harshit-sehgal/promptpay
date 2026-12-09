@@ -356,6 +356,19 @@ export class StripeWebhookController implements OnModuleInit {
 
     const result = await this.stripe.handleCheckoutComplete(sessionId);
 
+    // `checkout.session.completed` also fires for async payment methods before
+    // the money arrives (payment_status 'unpaid'). Credit only paid sessions;
+    // `checkout.session.async_payment_succeeded` delivers the paid one later.
+    // Checkout is card-only today, so this guards a future method change.
+    if (!result.paid) {
+      this.logger.warn(`Checkout ${sessionId} completed but is not paid yet — no credit`);
+      await this.prisma.webhookEvent.updateMany({
+        where: { provider: 'stripe', eventId: event.id, processingStatus: 'processing' },
+        data: { processingStatus: 'processed', error: 'checkout_not_paid' },
+      });
+      return;
+    }
+
     if (!result.advertiserId) {
       this.logger.error(`No advertiserId in session metadata for checkout ${sessionId}`);
       // Mark this webhook event 'processed' — Stripe has no more data to

@@ -54,6 +54,26 @@ export function resolveApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string 
 
 const API_URL = resolveApiBaseUrl();
 
+/**
+ * Where people join the waitlist: the homepage form. In production the web app
+ * and API share one origin. A local API (`localhost:4002`) runs apart from the
+ * web app, so use `WEB_BASE_URL` (default `http://localhost:3000`) there.
+ */
+export function waitlistUrl(
+  apiBaseUrl: string = API_URL,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  try {
+    const api = new URL(apiBaseUrl);
+    if (['localhost', '127.0.0.1', '[::1]'].includes(api.hostname)) {
+      return `${new URL(env.WEB_BASE_URL || 'http://localhost:3000').origin}/#waitlist`;
+    }
+    return `${api.origin}/#waitlist`;
+  } catch {
+    return 'https://ateva.vercel.app/#waitlist';
+  }
+}
+
 type RawCurrencyTotals = Record<string, number | string>;
 
 function parseCurrencyTotals(
@@ -75,7 +95,11 @@ function isLoopbackUrl(url: string): boolean {
   try {
     const host = new URL(url).hostname;
     return (
-      host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.localhost')
+      // URL keeps the brackets on an IPv6 hostname: `[::1]`, never `::1`.
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '[::1]' ||
+      host.endsWith('.localhost')
     );
   } catch {
     return false;
@@ -340,11 +364,16 @@ export class ApiClient {
     termsAccepted?: boolean;
     policyVersion?: string;
   }) {
-    const res = await this.raw<{
-      accessToken: string;
-      refreshToken: string;
-      user: { id: string; role: string; referralCode?: string };
-    }>('POST', '/auth/signup', input);
+    // Waitlist beta: an invited email may be answered with a link mailed to
+    // the inbox (202 INVITE_EMAIL_SENT) instead of an account.
+    const res = await this.raw<
+      | {
+          accessToken: string;
+          refreshToken: string;
+          user: { id: string; role: string; referralCode?: string };
+        }
+      | { inviteEmailSent: true; code: 'INVITE_EMAIL_SENT'; message: string }
+    >('POST', '/auth/signup', input);
     return res;
   }
 
@@ -417,6 +446,21 @@ export class ApiClient {
     label?: string;
   }> {
     return this.raw('GET', '/sandbox/payouts', undefined);
+  }
+
+  /**
+   * Whether the API accepts new accounts from anyone ('open') or only from
+   * invited waitlist emails ('waitlist'). Anything unexpected, including a
+   * failed request, reads as 'waitlist': the API enforces the rule anyway,
+   * this only decides what to tell the person first.
+   */
+  async getSignupMode(): Promise<'open' | 'waitlist'> {
+    try {
+      const config = await this.raw<{ signupMode?: unknown } | null>('GET', '/auth/config');
+      return config?.signupMode === 'open' ? 'open' : 'waitlist';
+    } catch {
+      return 'waitlist';
+    }
   }
 
   async getRequiredConsentVersions(): Promise<Record<string, string> | null> {

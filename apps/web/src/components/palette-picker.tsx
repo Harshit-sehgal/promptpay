@@ -9,6 +9,7 @@ import {
   PALETTE_STORAGE_KEY,
   PALETTES,
   resolvePalette,
+  SYSTEM_DARK_ID,
 } from '@/lib/palette';
 
 const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
@@ -67,7 +68,7 @@ export function PalettePicker() {
     if (!query) return;
     const onChange = (event: { matches: boolean }) => {
       if (pickedRef.current || resolvePalette(getStorage(), false).chosen) return;
-      select(event.matches ? 'midnight' : 'warm');
+      select(event.matches ? SYSTEM_DARK_ID : 'warm');
     };
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);

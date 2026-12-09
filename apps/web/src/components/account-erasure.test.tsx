@@ -70,7 +70,7 @@ describe('AccountErasure', () => {
       />,
     );
 
-    expect(screen.getByText(/Enable two-factor authentication above first/i)).toBeTruthy();
+    expect(screen.getByText(/Turn on two-factor authentication first/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Permanently delete my account' })).toBeNull();
     expect(advertiserApi.deleteAccount).not.toHaveBeenCalled();
   });

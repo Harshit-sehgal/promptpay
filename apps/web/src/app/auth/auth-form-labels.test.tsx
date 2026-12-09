@@ -33,6 +33,8 @@ vi.mock('@/lib/api/services', () => ({
   },
 }));
 
+vi.mock('@ateva/ui', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+
 vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ login, signup, googleLogin }),
 }));
@@ -58,13 +60,26 @@ describe('auth form label associations', () => {
     vi.unstubAllGlobals();
   });
 
-  it('associates every login field, including the 2FA or backup code', async () => {
+  it('associates every login field, including the Two-factor code (if enabled)', async () => {
     render(<LoginPage />);
 
     expect(screen.getByLabelText('Email').id).toBe('login-email');
     expect(screen.getByLabelText('Password').id).toBe('login-password');
-    expect(screen.getByLabelText('2FA or backup code').id).toBe('login-two-factor');
+    expect(screen.getByLabelText('Two-factor code (if enabled)').id).toBe('login-two-factor');
     await waitFor(() => expect(fetch).toHaveBeenCalled());
+  });
+
+  it('names the signup link by the signup mode the server reports', async () => {
+    render(<LoginPage />);
+    expect(screen.getByRole('link', { name: 'Join the waitlist' })).toBeTruthy();
+    cleanup();
+
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: async () => ({ signupMode: 'open' }),
+    } as never);
+    render(<LoginPage />);
+    expect(await screen.findByRole('link', { name: 'Create an account' })).toBeTruthy();
   });
 
   it('renders a durable confirmation after account erasure', async () => {
@@ -86,7 +101,7 @@ describe('auth form label associations', () => {
     fireEvent.change(screen.getByLabelText('Password'), {
       target: { value: 'correct-horse-battery-staple' },
     });
-    fireEvent.change(screen.getByLabelText('2FA or backup code'), {
+    fireEvent.change(screen.getByLabelText('Two-factor code (if enabled)'), {
       target: { value: 'abcd-efgh-jkmn' },
     });
     fireEvent.submit(screen.getByRole('form', { name: 'Sign in form' }));
@@ -100,8 +115,24 @@ describe('auth form label associations', () => {
     );
   });
 
+  it('asks for the 2FA code in plain words and focuses its field on a challenge', async () => {
+    login.mockRejectedValue({
+      response: { status: 401, data: { message: 'x', twoFactorRequired: true } },
+    });
+    render(<LoginPage />);
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'dev@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw-pw-pw-pw' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Sign in form' }));
+
+    expect(await screen.findByText(/6-digit code from your authenticator app/)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText('Two-factor code (if enabled)'));
+  });
+
   it('associates signup fields for both account types', async () => {
     render(<SignupPage />);
+    // Signups are waitlist-only by default; the invite path reveals the form.
+    fireEvent.click(await screen.findByRole('button', { name: /create your account/i }));
 
     expect(screen.getByLabelText('Email').id).toBe('signup-email');
     expect(screen.getByLabelText('Password').id).toBe('signup-password');

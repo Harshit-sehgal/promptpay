@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { FormEvent, useState } from 'react';
 import { SiteHeader } from '@/components/site-header';
 import { Button } from '@/components/ui/button';
@@ -8,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@ateva/ui';
 
 export default function FeedbackPage() {
-  const { success, error: showError } = useToast();
+  const { error: showError } = useToast();
   const [message, setMessage] = useState('');
   const [rating, setRating] = useState<number | null>(null);
   const [sent, setSent] = useState(false);
@@ -32,55 +31,53 @@ export default function FeedbackPage() {
       setSent(true);
       setMessage('');
       setRating(null);
-      success('Thanks for your feedback!');
     } catch {
       // A-078: a failed submit must NOT show the "recorded" success state and
       // must NOT discard the user's draft. Keep the message + rating so the
       // user can retry; only surface a retryable error.
       setSent(false);
-      showError('We could not deliver your feedback just now. Please try again later.');
+      showError('Your message wasn’t sent. It’s still here, so try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="public-page min-h-screen bg-surface-50">
+    <div className="public-page public-page--utility min-h-screen bg-white">
       <SiteHeader />
-      <main id="main-content" tabIndex={-1} className="px-6 py-16">
-        <div className="mx-auto max-w-2xl">
-          <Link
-            href="/"
-            className="text-brand-500 hover:text-brand-600 text-xs font-medium focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:rounded focus-visible:outline-none"
-          >
-            ← Back
-          </Link>
-          <h1 className="text-3xl font-bold text-surface-900 mt-4 mb-2 tracking-tight">
-            Share your feedback
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-3xl px-5 py-20 sm:px-6 lg:py-24"
+      >
+        <div className="max-w-3xl">
+          <h1 className="font-serif text-4xl md:text-[44px] font-normal leading-[1.15] tracking-[-0.015em] text-surface-950 mb-4">
+            Feedback
           </h1>
-          <p className="text-surface-500 text-sm mb-10">
-            We read every message. Tell us what works, what doesn&rsquo;t, or what you&rsquo;d like
-            to see next.
+          <p className="text-surface-600 text-base leading-7 mb-10">
+            Tell us what works, what doesn&rsquo;t, or what you&rsquo;d like to see next.
           </p>
 
           {sent ? (
-            <div className="bg-green-50 border border-green-200 rounded-2xl p-6 text-green-700 text-sm">
-              Your feedback has been recorded. Thank you!
-            </div>
+            <p role="status" className="text-surface-900 text-base">
+              Thanks. We&rsquo;ve got your message.
+            </p>
           ) : (
             <form onSubmit={submit} className="space-y-5">
-              <div>
-                <label className="text-surface-700 text-sm font-medium mb-1.5 block">
-                  How are we doing?
-                </label>
+              <fieldset>
+                <legend className="text-surface-700 text-sm font-medium mb-1.5">
+                  Rating (optional)
+                </legend>
+                <p className="mb-2 text-sm text-surface-500">1 is poor, 5 is great.</p>
                 <div className="flex gap-2">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button
                       key={n}
                       type="button"
                       onClick={() => setRating(n)}
-                      aria-label={`Rate ${n}`}
-                      className={`w-10 h-10 rounded-xl text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:outline-none ${
+                      aria-label={`Rate ${n} out of 5`}
+                      aria-pressed={rating === n}
+                      className={`w-11 h-11 rounded-xl text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:outline-none ${
                         rating === n
                           ? 'bg-brand-500 text-white'
                           : 'bg-surface-100 text-surface-600 hover:bg-surface-200'
@@ -90,27 +87,31 @@ export default function FeedbackPage() {
                     </button>
                   ))}
                 </div>
-              </div>
+              </fieldset>
               <div>
-                <label className="text-surface-700 text-sm font-medium mb-1.5 block">
+                <label
+                  htmlFor="feedback-message"
+                  className="text-surface-700 text-sm font-medium mb-1.5 block"
+                >
                   Your message
                 </label>
                 <textarea
+                  id="feedback-message"
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   required
                   rows={5}
-                  placeholder="Your thoughts…"
-                  className="w-full rounded-xl border border-surface-200 bg-white px-4 py-3 text-sm text-surface-900 transition-all placeholder:text-surface-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 resize-none"
+                  placeholder="What happened, or what would help?"
+                  className="w-full rounded-lg border border-surface-300 bg-white px-4 py-3 text-sm text-surface-900 transition-all placeholder:text-surface-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 resize-none"
                 />
               </div>
               <Button
                 type="submit"
                 variant="brand"
                 size="lg"
-                disabled={!message.trim() || submitting}
+                disabled={submitting}
                 isLoading={submitting}
-                className="w-full rounded-xl text-sm"
+                className="w-full rounded-xl text-sm md:w-auto md:px-8"
               >
                 {submitting ? 'Sending…' : 'Send feedback'}
               </Button>

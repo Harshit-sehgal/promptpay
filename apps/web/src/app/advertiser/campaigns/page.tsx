@@ -73,6 +73,8 @@ export default function AdvertiserCampaignsPage() {
       });
       const total = res.data.total ?? 0;
       setData({ campaigns: res.data.campaigns || [], total });
+      // A fresh list means the last failure no longer describes the page.
+      setError(null);
       const validPage = clampCampaignPage(page, total, limit);
       if (validPage !== page) setPage(validPage);
     } catch (err: unknown) {
@@ -151,7 +153,7 @@ export default function AdvertiserCampaignsPage() {
         title="Campaigns"
         actions={
           <ActionLink href="/advertiser/campaigns/new" variant="primary">
-            + New campaign
+            Create campaign
           </ActionLink>
         }
       />
@@ -191,7 +193,6 @@ export default function AdvertiserCampaignsPage() {
             role="group"
             aria-label="Filter campaigns by status"
           >
-            <span className="text-sm text-[var(--muted)]">Status:</span>
             {['', 'draft', 'submitted', 'approved', 'active', 'paused', 'rejected', 'archived'].map(
               (status) => (
                 <button
@@ -206,7 +207,7 @@ export default function AdvertiserCampaignsPage() {
                     statusFilter === status ? 'dash-btn--primary' : 'dash-btn--secondary'
                   }`}
                 >
-                  {status || 'All'}
+                  {status ? status.charAt(0).toUpperCase() + status.slice(1) : 'All'}
                 </button>
               ),
             )}
@@ -221,130 +222,89 @@ export default function AdvertiserCampaignsPage() {
               </ActionLink>
             </Panel>
           ) : (
-            <div className="grid gap-4">
-              {data.campaigns.map((campaign) => (
-                <Panel key={campaign.id}>
-                  {(() => {
-                    const rejectionMessage = getCampaignRejectionMessage(campaign);
-                    return rejectionMessage ? (
-                      <div className="mb-4">
-                        <Notice tone="bad">Rejected: {rejectionMessage}</Notice>
-                      </div>
-                    ) : null;
-                  })()}
-                  <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <StatusBadge status={campaign.status} />
-                      <h3 className="font-medium text-[var(--ink)]">{campaign.name}</h3>
-                      <span className="dash-mono text-xs text-[var(--muted)] uppercase">
-                        {campaign.bidType}
-                      </span>
-                      {campaign.status === 'approved' && !hasApprovedCreative(campaign) && (
-                        <Pill tone="warn">Needs Approved Creative</Pill>
-                      )}
-                      {campaign.status === 'approved' &&
-                        hasApprovedCreative(campaign) &&
-                        campaign.budgetSpentMinor >= campaign.budgetTotalMinor && (
-                          <Pill tone="warn">Insufficient Budget</Pill>
-                        )}
-                    </div>
+            <Panel label="Campaigns" flush>
+              <div className="dash-rows">
+                {data.campaigns.map((campaign) => {
+                  const rejectionMessage = getCampaignRejectionMessage(campaign);
+                  const actions = getCampaignActions(campaign);
+                  const textAction =
+                    'dash-action dash-action--text cursor-pointer text-sm disabled:cursor-default disabled:opacity-50';
+                  return (
+                    <div key={campaign.id}>
+                      {rejectionMessage ? (
+                        <div className="mb-3">
+                          <Notice tone="bad">Rejected: {rejectionMessage}</Notice>
+                        </div>
+                      ) : null}
+                      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <StatusBadge status={campaign.status} />
+                            <h3 className="font-medium text-[var(--ink)]">{campaign.name}</h3>
+                            {campaign.status === 'approved' && !hasApprovedCreative(campaign) && (
+                              <Pill tone="warn">Needs an approved creative</Pill>
+                            )}
+                            {campaign.status === 'approved' &&
+                              hasApprovedCreative(campaign) &&
+                              campaign.budgetSpentMinor >= campaign.budgetTotalMinor && (
+                                <Pill tone="warn">Budget used up</Pill>
+                              )}
+                          </div>
+                          <p className="mt-1 text-sm text-[var(--muted)]">
+                            Budget {formatCurrency(campaign.budgetSpentMinor, campaign.currency)} of{' '}
+                            {formatCurrency(campaign.budgetTotalMinor, campaign.currency)},{' '}
+                            {campaign.impressions.toLocaleString()} impressions,{' '}
+                            {campaign.clicks.toLocaleString()} clicks, created{' '}
+                            {formatRelativeTime(campaign.createdAt)}
+                          </p>
+                        </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(() => {
-                        const actions = getCampaignActions(campaign);
-                        return (
-                          <>
-                            {actions.canEdit && (
-                              <ActionLink
-                                href={`/advertiser/campaigns/${campaign.id}/edit`}
-                                variant="text"
-                              >
-                                Edit
-                              </ActionLink>
-                            )}
-                            {actions.canPause && (
-                              <button
-                                onClick={() => handlePause(campaign.id)}
-                                disabled={isCampaignBusy(campaign.id)}
-                                className="dash-btn dash-btn--secondary dash-btn--sm"
-                              >
-                                {isActionLoading('pause', campaign.id) ? 'Pausing...' : 'Pause'}
-                              </button>
-                            )}
-                            {actions.canResume && (
-                              <button
-                                onClick={() => handleResume(campaign.id)}
-                                disabled={isCampaignBusy(campaign.id)}
-                                className="dash-btn dash-btn--secondary dash-btn--sm"
-                              >
-                                {isActionLoading('resume', campaign.id) ? 'Resuming...' : 'Resume'}
-                              </button>
-                            )}
-                            {actions.canArchive && (
-                              <button
-                                onClick={() => handleArchive(campaign)}
-                                disabled={isCampaignBusy(campaign.id)}
-                                className="dash-btn dash-btn--danger dash-btn--sm"
-                              >
-                                {isActionLoading('archive', campaign.id)
-                                  ? 'Archiving...'
-                                  : 'Archive'}
-                              </button>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-                    <div>
-                      <p className="text-xs text-[var(--muted)]">Budget</p>
-                      <p className="dash-mono text-[var(--ink)]">
-                        {formatCurrency(campaign.budgetSpentMinor, campaign.currency)} /{' '}
-                        {formatCurrency(campaign.budgetTotalMinor, campaign.currency)}
-                      </p>
-                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--hair)]">
-                        <div
-                          className="h-full bg-[var(--ink)] transition-all"
-                          style={{
-                            width:
-                              campaign.budgetTotalMinor > 0n
-                                ? `${Math.min(
-                                    100,
-                                    bigintRatioPercent(
-                                      campaign.budgetSpentMinor,
-                                      campaign.budgetTotalMinor,
-                                      2,
-                                    ),
-                                  )}%`
-                                : '0%',
-                          }}
-                        />
+                        <div className="flex flex-wrap items-center gap-5">
+                          {actions.canEdit && (
+                            <ActionLink
+                              href={`/advertiser/campaigns/${campaign.id}/edit`}
+                              variant="text"
+                            >
+                              Edit
+                            </ActionLink>
+                          )}
+                          {actions.canPause && (
+                            <button
+                              type="button"
+                              onClick={() => handlePause(campaign.id)}
+                              disabled={isCampaignBusy(campaign.id)}
+                              className={textAction}
+                            >
+                              {isActionLoading('pause', campaign.id) ? 'Pausing…' : 'Pause'}
+                            </button>
+                          )}
+                          {actions.canResume && (
+                            <button
+                              type="button"
+                              onClick={() => handleResume(campaign.id)}
+                              disabled={isCampaignBusy(campaign.id)}
+                              className={textAction}
+                            >
+                              {isActionLoading('resume', campaign.id) ? 'Resuming…' : 'Resume'}
+                            </button>
+                          )}
+                          {actions.canArchive && (
+                            <button
+                              type="button"
+                              onClick={() => handleArchive(campaign)}
+                              disabled={isCampaignBusy(campaign.id)}
+                              className={`${textAction} !text-[var(--bad)]`}
+                            >
+                              {isActionLoading('archive', campaign.id) ? 'Archiving…' : 'Archive'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <p className="text-xs text-[var(--muted)]">Impressions</p>
-                      <p className="dash-mono text-[var(--ink)]">
-                        {campaign.impressions.toLocaleString()}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-[var(--muted)]">Clicks</p>
-                      <p className="dash-mono text-[var(--ink)]">
-                        {campaign.clicks.toLocaleString()}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-[var(--muted)]">Created</p>
-                      <p className="text-xs text-[var(--copy)]">
-                        {formatRelativeTime(campaign.createdAt)}
-                      </p>
-                    </div>
-                  </div>
-                </Panel>
-              ))}
-            </div>
+                  );
+                })}
+              </div>
+            </Panel>
           )}
           {/* Pagination (A-074) */}
           {data.total > limit && (

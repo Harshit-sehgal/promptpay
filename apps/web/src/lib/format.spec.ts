@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bigintRatioPercent,
   formatCurrency,
+  formatDate,
   formatNumber,
   formatPercent,
   formatRelativeTime,
@@ -70,8 +71,8 @@ describe('formatRelativeTime direction and validity', () => {
 
   it('returns an em dash for an unparseable date rather than asserting "just now"', () => {
     // Absence of information must not render as a confident claim about now.
-    expect(formatRelativeTime('not-a-date')).toBe('—');
-    expect(formatRelativeTime(new Date('nonsense'))).toBe('—');
+    expect(formatRelativeTime('not-a-date')).toBe('Unknown date');
+    expect(formatRelativeTime(new Date('nonsense'))).toBe('Unknown date');
   });
 });
 
@@ -82,5 +83,16 @@ describe('formatNumber and formatPercent', () => {
     expect(formatNumber(1284)).toBe('1,284');
     expect(formatPercent(undefined as unknown as number, 2)).toBe('0.00%');
     expect(formatPercent(2.86, 2)).toBe('2.86%');
+  });
+});
+
+describe('formatDate', () => {
+  it('renders a dash for a missing or invalid date instead of throwing', () => {
+    expect(formatDate('not a date')).toBe('Unknown date');
+    expect(formatDate(undefined as unknown as string)).toBe('Unknown date');
+  });
+
+  it('formats a real timestamp', () => {
+    expect(formatDate('2026-03-15T12:00:00Z')).toBe('Mar 15, 2026');
   });
 });

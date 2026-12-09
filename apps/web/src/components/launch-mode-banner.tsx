@@ -85,23 +85,21 @@ const COPY: Record<
   telemetry_only: {
     title: 'Private beta: wait detection only, no earnings',
     body:
-      'Your wait states are being verified, but settlement is switched off, so no earnings ' +
-      'accrue and advertisers are not billed. Rewards stay disabled until an independently ' +
-      'verifiable wait attestation is deployed and reviewed.',
+      'Your waits are being verified, but rewards are off. Nothing accrues and advertisers ' +
+      'are not billed. Rewards stay off until an independently verifiable wait attestation ' +
+      'is deployed and reviewed.',
     tone: 'neutral',
   },
   paused: {
     title: 'Ad serving is paused',
-    body:
-      'The platform operator has paused ad serving. Wait detection may continue, but no ' +
-      'placements are served and nothing accrues while this is in effect.',
+    body: 'No ads are served and nothing accrues while serving is paused.',
     tone: 'warn',
   },
   unknown: {
     title: 'Platform status unavailable',
     body:
-      'We could not confirm whether settlement is enabled. Treat earnings figures as ' +
-      'unverified until this resolves.',
+      'We could not confirm whether rewards are on. Treat earnings figures as unverified ' +
+      'until this resolves.',
     tone: 'warn',
   },
 };

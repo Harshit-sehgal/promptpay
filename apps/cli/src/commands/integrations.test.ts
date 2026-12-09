@@ -48,7 +48,7 @@ beforeEach(() => {
           provider: 'codex',
           status: 'degraded',
           capability: 'degraded',
-          reason: 'native support is not verified',
+          reason: 'provider hook entry Stop has an unsupported shape; no file was changed',
         }
       : result,
   );
@@ -86,7 +86,7 @@ describe('integration commands', () => {
             provider: 'codex',
             status: 'degraded',
             capability: 'degraded',
-            reason: 'native support is not verified',
+            reason: 'provider hook entry Stop has an unsupported shape; no file was changed',
           },
     );
     expect(runIntegrationStatus()).toHaveLength(2);

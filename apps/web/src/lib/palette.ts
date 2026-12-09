@@ -3,11 +3,13 @@
  * bootstrap. Values come from the redesign spec's "Palettes" table.
  */
 
-export type PaletteId = 'warm' | 'sunset' | 'mint' | 'lavender' | 'citrus' | 'midnight';
+export type PaletteId = 'warm' | 'midnight' | 'graphite';
 
 export interface Palette {
   id: PaletteId;
   label: string;
+  /** Dark palettes set color-scheme: dark and the .dark class dashboards use. */
+  dark: boolean;
   page: string;
   /** The four colour-field colours. */
   c: [string, string, string, string];
@@ -25,73 +27,57 @@ export interface Palette {
   glass: string;
 }
 
-const LIGHT = {
-  ink: '#111111',
-  copy: '#55554f',
-  quiet: '#6e6e68',
-  glass: 'rgb(255 255 255 / .52)',
-} as const;
-
+/* One light theme ("Sunny": Apple-style daylight greys with a single blue) and its dark twin. The ids stay 'warm' and 'midnight' so
+   stored choices, the bootstrap and the .dark toggle keep working; a visitor
+   who stored a retired palette falls back to the system default. */
 export const PALETTES: readonly Palette[] = [
   {
     id: 'warm',
-    label: 'Warm',
-    page: '#f4f3ef',
-    c: ['#f6c9a8', '#c4dcc6', '#d6cdea', '#ecdcb4'],
-    fieldOpacity: 0.75,
-    ...LIGHT,
-    muted: '#61615b',
-  },
-  {
-    id: 'sunset',
-    label: 'Sunset',
-    page: '#fbf3ee',
-    c: ['#ff9f87', '#ffc98f', '#f7a8cc', '#ffd9a0'],
+    label: 'Sunny',
+    dark: false,
+    page: '#f5f5f7',
+    c: ['#fbe27c', '#cfe2ff', '#ff8a7a', '#d4ecdd'],
     fieldOpacity: 0.7,
-    ...LIGHT,
-    muted: '#55554f',
-  },
-  {
-    id: 'mint',
-    label: 'Mint',
-    page: '#f2f6f3',
-    c: ['#9fe3c6', '#b3d9f2', '#f1ec9e', '#c9eedd'],
-    fieldOpacity: 0.75,
-    ...LIGHT,
-    muted: '#63635d',
-  },
-  {
-    id: 'lavender',
-    label: 'Lavender',
-    page: '#f6f3f9',
-    c: ['#c8b4f4', '#f5b5d4', '#b9c6f6', '#e6d4fa'],
-    fieldOpacity: 0.75,
-    ...LIGHT,
-    muted: '#55554f',
-  },
-  {
-    id: 'citrus',
-    label: 'Citrus',
-    page: '#f7f6ee',
-    c: ['#d6f08c', '#ffe07a', '#ffbf8c', '#c5ecb0'],
-    fieldOpacity: 0.7,
-    ...LIGHT,
-    muted: '#63635d',
+    ink: '#1d1d1f',
+    copy: '#424245',
+    quiet: '#6e6e73',
+    muted: '#424245',
+    glass: 'rgb(255 255 255 / .55)',
   },
   {
     id: 'midnight',
     label: 'Midnight',
-    page: '#0f0f12',
-    c: ['#6b4cf6', '#ff7a45', '#18b88f', '#c43d8f'],
-    fieldOpacity: 0.45,
-    ink: '#f4f3ef',
-    copy: '#b4b4bb',
-    quiet: '#8a8a92',
-    muted: '#b4b4bb',
-    // Darker than the mockup's 7% white so copy clears 4.5:1 over the fields (R10).
-    glass: 'rgb(28 28 34 / .6)',
+    dark: true,
+    page: '#141722',
+    c: ['#f5b72f', '#3d8bfd', '#ff7a59', '#2bbf8a'],
+    fieldOpacity: 0.42,
+    ink: '#fdf8ec',
+    copy: '#dcdee6',
+    quiet: '#b8bbc7',
+    muted: '#dcdee6',
+    glass: 'rgb(30 34 48 / .62)',
+  },
+  /* Apple's dark appearance: a true black page, #1c1c1e surfaces, the iOS
+     dark system colours for the fields and one blue for actions. */
+  {
+    id: 'graphite',
+    label: 'Graphite',
+    dark: true,
+    page: '#000000',
+    c: ['#ffd60a', '#0a84ff', '#ff453a', '#30d158'],
+    fieldOpacity: 0.38,
+    ink: '#f5f5f7',
+    copy: '#d1d1d6',
+    quiet: '#a1a1a6',
+    muted: '#d1d1d6',
+    glass: 'rgb(28 28 30 / .62)',
   },
 ];
+
+/** The dark palette a visitor gets from the system setting before choosing one. */
+export const SYSTEM_DARK_ID: PaletteId = 'graphite';
+
+const DARK_IDS: readonly PaletteId[] = PALETTES.filter((p) => p.dark).map((p) => p.id);
 
 export const PALETTE_STORAGE_KEY = 'ateva-palette';
 /** The retired light/dark toggle's key, read once to migrate `dark` to Midnight. */
@@ -111,7 +97,7 @@ export function resolvePalette(
   prefersDark: boolean,
 ): { id: PaletteId; chosen: boolean } {
   const system: { id: PaletteId; chosen: boolean } = {
-    id: prefersDark ? 'midnight' : 'warm',
+    id: prefersDark ? SYSTEM_DARK_ID : 'warm',
     chosen: false,
   };
   try {
@@ -134,7 +120,7 @@ export function resolvePalette(
 
 export function applyPalette(id: PaletteId, root: HTMLElement = document.documentElement): void {
   root.dataset.palette = id;
-  root.classList.toggle('dark', id === 'midnight');
+  root.classList.toggle('dark', DARK_IDS.includes(id));
 }
 
 /**
@@ -147,8 +133,9 @@ export const paletteBootstrapScript = `
   const root = document.documentElement;
   try {
     const ids = ${JSON.stringify(PALETTES.map((p) => p.id))};
+    const darkIds = ${JSON.stringify(DARK_IDS)};
     const dark = !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-    let id = dark ? 'midnight' : 'warm';
+    let id = dark ? '${SYSTEM_DARK_ID}' : 'warm';
     try {
       const s = window.localStorage;
       const stored = s.getItem('${PALETTE_STORAGE_KEY}');
@@ -163,7 +150,7 @@ export const paletteBootstrapScript = `
       }
     } catch {}
     root.dataset.palette = id;
-    root.classList.toggle('dark', id === 'midnight');
+    root.classList.toggle('dark', darkIds.includes(id));
     if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       root.dataset.motion = 'enabled';
     }

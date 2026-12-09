@@ -139,6 +139,7 @@ const mockPrisma = {
   },
   adImpression: {
     findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
     findFirst: vi.fn(),
     findMany: vi.fn(),
     create: vi.fn(),
@@ -2133,6 +2134,25 @@ describe('E2E Money Loop', () => {
         ...rendPayload,
         signature: hmacSign(rendPayload),
       });
+      // The render stamp is written only while none exists, so a concurrent
+      // second render cannot move it later (which would shorten the measured
+      // visible duration).
+      expect(mockPrisma.adImpression.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: impressionId, renderedAt: null } }),
+      );
+      expect(mockPrisma.adImpression.update).not.toHaveBeenCalled();
+      // Losing that race returns the winner's row instead of overwriting it.
+      const firstRender = new Date(Date.now() - 1000);
+      mockPrisma.adImpression.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockPrisma.adImpression.findUniqueOrThrow.mockResolvedValueOnce({
+        id: impressionId,
+        renderedAt: firstRender,
+      });
+      const raced = await svc.extension.recordRendered(devUserId, {
+        ...rendPayload,
+        signature: hmacSign(rendPayload),
+      });
+      expect(raced.renderedAt).toEqual(firstRender);
 
       // ── Step 11: Qualified impression → MONEY MOVES ──
       mockPrisma.adImpression.count.mockResolvedValue(5); // under fraud limit

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { SiteHeader } from '@/components/site-header';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -31,9 +32,7 @@ export default function StatusPage() {
       setLastUpdatedAt(new Date());
       setError(null);
     } catch (requestError) {
-      setError(
-        getErrorMessage(requestError, 'The public gateway cannot reach the platform backend.'),
-      );
+      setError(getErrorMessage(requestError, 'Check again in a moment.'));
     } finally {
       setLoading(false);
     }
@@ -46,147 +45,105 @@ export default function StatusPage() {
   }, []);
 
   const dbConnected = data?.database === 'connected';
-  const redisConnected = data?.redis?.status === 'connected';
-  const overallHealthy = data?.status === 'ok' && dbConnected && (!data.redis || redisConnected);
+  const redisState = data?.redis?.status;
+  const overallHealthy =
+    data?.status === 'ok' && dbConnected && (!redisState || redisState !== 'error');
   const displayTime = lastUpdatedAt ?? (data ? new Date(data.timestamp) : null);
+
+  type ServiceState = 'available' | 'outage' | 'off';
+  const services: { name: string; state: ServiceState }[] = data
+    ? (
+        [
+          { name: 'Platform API', state: data.status === 'ok' ? 'available' : 'outage' },
+          { name: 'Database', state: dbConnected ? 'available' : 'outage' },
+          {
+            name: 'Rate limiting',
+            state:
+              redisState === 'connected' ? 'available' : redisState === 'error' ? 'outage' : 'off',
+          },
+        ] satisfies { name: string; state: ServiceState }[]
+      ).filter((service) => service.state !== 'off')
+    : [];
+  const stateLabel = { available: 'Available', outage: 'Outage', off: 'Not configured' };
+
+  const summary = error
+    ? 'We can’t reach the platform right now.'
+    : loading && !data
+      ? 'Checking services…'
+      : overallHealthy
+        ? 'All services are operating normally.'
+        : 'Some services are having problems.';
+  const dotColor = error
+    ? 'status-board__dot--outage'
+    : loading && !data
+      ? 'status-board__dot--off'
+      : overallHealthy
+        ? 'status-board__dot--available'
+        : 'status-board__dot--degraded';
 
   return (
     <div className="public-page public-page--utility min-h-screen bg-white">
       <SiteHeader />
 
-      {/* Main content */}
       <main
         id="main-content"
         tabIndex={-1}
         className="mx-auto max-w-3xl px-5 py-20 sm:px-6 lg:py-24"
       >
-        <div className="mb-12 max-w-2xl">
-          <p className="public-eyebrow mb-3">Live platform check</p>
-          <h1 className="font-serif text-4xl md:text-[44px] font-normal leading-[1.15] tracking-[-0.015em] text-surface-950 mb-4">
-            System status
-          </h1>
-          <p className="text-surface-600 text-base max-w-xl leading-7">
-            The web app checks the platform API directly. This page reports availability, not
-            account, campaign, or payout status.
+        <h1 className="font-serif text-4xl md:text-[44px] font-normal leading-[1.15] tracking-[-0.015em] text-surface-950 mb-12">
+          System status
+        </h1>
+
+        <section aria-label="Service status" className="status-board">
+          <p role="status" aria-live="polite" className="status-board__summary">
+            <span aria-hidden="true" className={`status-board__dot ${dotColor}`} />
+            {summary}
           </p>
+          {services.length > 0 && (
+            <ul className="status-board__list">
+              {services.map((s) => (
+                <li key={s.name}>
+                  <span>{s.name}</span>
+                  <span className={`status-board__state status-board__state--${s.state}`}>
+                    {stateLabel[s.state]}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <div className="mt-6 space-y-2 text-base leading-7 text-surface-600">
+          {error && (
+            <p>
+              {error}{' '}
+              <button type="button" onClick={fetchHealth} className="status-board__retry">
+                Try again
+              </button>
+            </p>
+          )}
+          <p>
+            If you’re having a problem that isn’t listed here,{' '}
+            <Link
+              href="/feedback"
+              className="font-medium text-brand-700 underline underline-offset-2"
+            >
+              send feedback
+            </Link>
+            .
+          </p>
+          <p>This page covers the platform itself, not individual accounts or campaigns.</p>
+          {displayTime && (
+            <p className="text-surface-500">
+              Last checked{' '}
+              {displayTime.toLocaleTimeString([], {
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+              .
+            </p>
+          )}
         </div>
-
-        {loading && !data ? (
-          <div className="flex flex-col items-center justify-center py-20">
-            <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin mb-4" />
-            <p className="text-surface-500 text-xs">Checking platform API…</p>
-          </div>
-        ) : error ? (
-          <div
-            className="bg-rose-50 border border-rose-200 rounded-3xl p-6 text-center"
-            role="alert"
-          >
-            <p className="text-rose-800 font-semibold text-sm mb-2">Backend status unavailable</p>
-            <p className="text-rose-700 text-sm mb-4">{error}</p>
-            <button
-              onClick={fetchHealth}
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-rose-300 px-5 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-100 hover:text-rose-800"
-            >
-              Retry connection
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* Overall status banner */}
-            <div
-              role="status"
-              aria-live="polite"
-              className={`p-6 rounded-3xl border flex items-center gap-4 ${
-                overallHealthy
-                  ? 'bg-emerald-50/50 border-emerald-200/60 text-emerald-800'
-                  : 'bg-rose-50/50 border-rose-200/60 text-rose-800'
-              }`}
-            >
-              <div
-                className={`w-3.5 h-3.5 rounded-full shrink-0 ${
-                  overallHealthy ? 'bg-emerald-500' : 'bg-rose-500'
-                }`}
-              />
-              <div>
-                <p className="font-bold text-sm">
-                  {overallHealthy ? 'All Systems Operational' : 'Degraded Performance'}
-                </p>
-                <p className="text-xs mt-0.5">
-                  Last checked: {displayTime ? displayTime.toLocaleTimeString() : 'Unknown'}
-                </p>
-              </div>
-            </div>
-
-            {/* Service detail cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Database Status */}
-              <div className="bg-white border border-surface-200 rounded-3xl p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <span className="text-surface-900 font-semibold text-sm">Primary Database</span>
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      dbConnected
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50'
-                        : 'bg-rose-50 text-rose-700 border border-rose-200/50'
-                    }`}
-                  >
-                    {dbConnected ? 'Online' : 'Unavailable'}
-                  </span>
-                </div>
-                <p className="text-surface-500 text-xs leading-relaxed">
-                  PostgreSQL supports platform records, including campaign and ledger data.
-                </p>
-              </div>
-
-              {/* Redis Cache & Rate Limiting Status */}
-              <div className="bg-white border border-surface-200 rounded-3xl p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <span className="text-surface-900 font-semibold text-sm">
-                    Redis Cache & Rate Limiter
-                  </span>
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      redisConnected
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50'
-                        : 'bg-rose-50 text-rose-700 border border-rose-200/50'
-                    }`}
-                  >
-                    {redisConnected
-                      ? 'Online'
-                      : data?.redis?.status === 'not_configured'
-                        ? 'Not configured'
-                        : 'Unavailable'}
-                  </span>
-                </div>
-                <p className="text-surface-500 text-xs leading-relaxed">
-                  Redis supports request throttling and abuse controls.
-                  {data?.redis?.latencyMs !== undefined && ` Latency: ${data.redis.latencyMs}ms`}
-                </p>
-              </div>
-            </div>
-
-            {/* Infrastructure specifications */}
-            <div className="bg-surface-50/50 border border-surface-200/60 rounded-3xl p-6 space-y-4">
-              <h3 className="text-surface-950 font-bold text-xs uppercase tracking-wider">
-                Metrics
-              </h3>
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div>
-                  <p className="text-surface-500">API uptime</p>
-                  <p className="text-surface-800 font-medium mt-0.5">
-                    {data
-                      ? `${Math.floor((data.uptimeSeconds ?? 0) / 3600)}h ${Math.floor(((data.uptimeSeconds ?? 0) % 3600) / 60)}m`
-                      : 'Unknown'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-surface-500">Response source</p>
-                  <p className="text-surface-800 font-medium mt-0.5">Platform API</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </main>
     </div>
   );

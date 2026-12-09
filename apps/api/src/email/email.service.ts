@@ -37,6 +37,12 @@ function isValidEmailRecipient(value: string): boolean {
   return true;
 }
 
+/** The choices a waitlisted signup made, carried through its invite link. */
+export interface SignupInviteIntent {
+  role?: string;
+  referrerCode?: string;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
@@ -192,7 +198,10 @@ export class EmailService {
     return {
       to,
       subject: 'Verify your Ateva email',
-      text: `Verify your email address by opening this link (valid for 24 hours):\n\n${link}\n\nIf you did not create a Ateva account, you can ignore this email.`,
+      // Never "ignore this email": during the invite-only beta someone who
+      // knows an invited address can sign up with it first. This mail is how
+      // the real owner finds out, and a reset is how they take the account.
+      text: `Verify your email address by opening this link (valid for 24 hours):\n\n${link}\n\nDid not create this Ateva account? Do not verify it. Someone may have signed up with your address: reset the password at ${this.webBaseUrl}/auth/forgot-password to take the account over, which signs everyone else out.`,
       // Queue retention must not outlive the 24h verification token.
       ttlMs: 24 * 60 * 60 * 1000,
       html: this.layout(
@@ -200,7 +209,7 @@ export class EmailService {
         `<p>Confirm this email address for your Ateva account. The link is valid for <strong>24 hours</strong>.</p>`,
         link,
         'Verify email',
-        'If you did not create a Ateva account, you can safely ignore this email.',
+        'Did not create this Ateva account? Do not verify it. Someone may have signed up with your address: use “Forgot password” on the sign-in page to take the account over, which signs everyone else out.',
       ),
     };
   }
@@ -208,6 +217,33 @@ export class EmailService {
   /** Email verification link (24h token) */
   async sendEmailVerification(to: string, token: string): Promise<EmailSendResult> {
     return this.send(this.buildEmailVerification(to, token));
+  }
+
+  /**
+   * Waitlist beta: the link that lets an invited inbox create its account.
+   * Only someone who can read this inbox can finish the signup.
+   */
+  buildSignupInvite(to: string, token: string, intent: SignupInviteIntent = {}): EmailMessage {
+    // Carry the signup's own choices, or the link opens a developer signup with
+    // no referrer. The signup page reads `role` and `ref` (resolveSignupIntent).
+    const params = new URLSearchParams({ invite: token });
+    if (intent.role) params.set('role', intent.role);
+    if (intent.referrerCode) params.set('ref', intent.referrerCode);
+    const link = `${this.webBaseUrl}/auth/signup?${params}`;
+    return {
+      to,
+      subject: 'Finish creating your Ateva account',
+      text: `You are invited to the Ateva beta. Finish creating your account by opening this link (valid for 24 hours):\n\n${link}\n\nDid not ask for this? No account exists yet, and none will unless this link is used.`,
+      // Queue retention must not outlive the 24h invite token.
+      ttlMs: 24 * 60 * 60 * 1000,
+      html: this.layout(
+        'Finish creating your account',
+        `<p>You are invited to the Ateva beta. The link is valid for <strong>24 hours</strong>.</p>`,
+        link,
+        'Create my account',
+        'Did not ask for this? No account exists yet, and none will unless this link is used.',
+      ),
+    };
   }
 
   /** Build the password-reset message (1h token) without sending. */
@@ -224,7 +260,7 @@ export class EmailService {
         `<p>We received a request to reset your Ateva password. The link is valid for <strong>1 hour</strong>.</p>`,
         link,
         'Reset password',
-        'If you did not request a password reset, you can safely ignore this email — your password will not change.',
+        'If you did not request a password reset, you can safely ignore this email. Your password will not change.',
       ),
     };
   }

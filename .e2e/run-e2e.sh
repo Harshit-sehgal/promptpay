@@ -32,6 +32,8 @@ export API_PORT=4002
 export API_BASE_URL="http://localhost:4002"
 export WEB_BASE_URL="http://localhost:3000"
 export EMAIL_DRIVER="console"
+# The browser suite creates accounts; production stays waitlist-only.
+export AUTH_SIGNUPS_OPEN_DEFAULT="true"
 # The whole e2e suite shares one IP; the production auth throttle (10/min)
 # exhausted across loginAs helpers caused retry flakes. Test-only API: raise.
 export THROTTLE_AUTH_SHORT_LIMIT="200"

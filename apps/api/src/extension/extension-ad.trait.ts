@@ -1048,8 +1048,11 @@ export class ExtensionAdTrait {
       throw new ForbiddenException('Invalid request signature');
     }
     if (impression.renderedAt) return impression; // Already recorded
-    return this.prisma.adImpression.update({
-      where: { id: impression.id },
+    // Compare-and-set on renderedAt IS NULL: two concurrent renders both pass
+    // the check above, and a plain update would let the later one move the
+    // stamp forward, shortening the measured visible duration.
+    await this.prisma.adImpression.updateMany({
+      where: { id: impression.id, renderedAt: null },
       data: {
         // The render timestamp is recorded by the SERVER, not trusted from the
         // client. A client could otherwise backdate `renderedAt` and bypass the
@@ -1062,6 +1065,7 @@ export class ExtensionAdTrait {
         visibleSurface: dto.visibleSurface,
       },
     });
+    return this.prisma.adImpression.findUniqueOrThrow({ where: { id: impression.id } });
   }
 
   async recordQualifiedImpression(

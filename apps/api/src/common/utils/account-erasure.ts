@@ -254,6 +254,7 @@ function eraseAccountIdentityOnce(
           twoFactorEnabled: false,
           twoFactorSecret: null,
           twoFactorBackupCodeHashes: [],
+          twoFactorLastTotpStep: null,
           name: null,
           referralCode: null,
           country: null,

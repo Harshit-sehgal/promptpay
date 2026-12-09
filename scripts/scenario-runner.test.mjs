@@ -84,7 +84,7 @@ test('runs the remaining local privacy sanitizer cases', async () => {
 test('runs real CLI integration, queue, and deletion boundary fixtures', async () => {
   for (const [manifestName, expectedType] of [
     ['provider-hooks-disabled.json', 'integration.disabled'],
-    ['provider-version-unsupported.json', 'integration.unverified'],
+    ['provider-version-unsupported.json', 'integration.trust_required'],
     ['wrapper-fallback.json', 'wrapper.completed'],
     ['malformed-hook-json.json', 'hook.rejected'],
     ['duplicate-agent-upload.json', 'upload.deduplicated'],

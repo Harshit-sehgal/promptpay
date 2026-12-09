@@ -12,9 +12,9 @@ export function HomeHeader() {
 
   return (
     <SiteHeader
-      primaryHref={signedIn ? getDashboardPath(user?.role) : '/auth/signup?role=developer'}
-      primaryLabel={signedIn ? 'Open dashboard' : 'Join beta'}
-      primaryShortLabel={signedIn ? 'Dashboard' : 'Join beta'}
+      primaryHref={signedIn ? getDashboardPath(user?.role) : '/#waitlist'}
+      primaryLabel={signedIn ? 'Open dashboard' : 'Join waitlist'}
+      primaryShortLabel={signedIn ? 'Dashboard' : 'Join waitlist'}
       showLogin={!signedIn}
     />
   );

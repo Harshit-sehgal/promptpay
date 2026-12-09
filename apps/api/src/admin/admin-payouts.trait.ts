@@ -101,6 +101,7 @@ export class AdminPayoutsTrait {
     reviewerId: string,
     note?: string,
     approvedAmountMinor?: bigint,
+    reviewerRole = 'admin',
   ) {
     // Conditional update: only approve from a reviewable state. This prevents
     // an admin (or a compromised admin token) from re-approving a payout that
@@ -183,7 +184,7 @@ export class AdminPayoutsTrait {
       await this.audit.logStrict(
         {
           actorId: reviewerId,
-          actorRole: 'admin',
+          actorRole: reviewerRole,
           action: 'approve_payout',
           targetType: 'payout_request',
           targetId: payoutId,
@@ -201,7 +202,7 @@ export class AdminPayoutsTrait {
     return updated;
   }
 
-  async rejectPayout(payoutId: string, reviewerId: string, reason: string) {
+  async rejectPayout(payoutId: string, reviewerId: string, reason: string, reviewerRole = 'admin') {
     // Only reject from a pre-payment state. Rejecting an already-`paid` payout
     // would contradict the ledger (earnings are already `paid`); rejecting a
     // `processing` payout risks a stuck provider call with no DB record.
@@ -240,7 +241,7 @@ export class AdminPayoutsTrait {
       await this.audit.logStrict(
         {
           actorId: reviewerId,
-          actorRole: 'admin',
+          actorRole: reviewerRole,
           action: 'reject_payout',
           targetType: 'payout_request',
           targetId: payoutId,

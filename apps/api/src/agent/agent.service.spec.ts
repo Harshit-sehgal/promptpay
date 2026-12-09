@@ -146,6 +146,38 @@ describe('AgentService', () => {
     expect(JSON.stringify(result)).not.toContain('ledger');
   });
 
+  it('accepts a Codex interrupt and closes its turn as cancelled', async () => {
+    const { service, tx } = makeService();
+    tx.agentLifecycleEvent.findFirst.mockResolvedValue(null);
+    tx.agentSession.findUnique.mockResolvedValue(null);
+    tx.agentSession.create.mockResolvedValue({
+      id: 'session-row',
+      userId: USER_ID,
+      deviceId: DEVICE_ID,
+      provider: 'codex_cli',
+    });
+    tx.agentWorkUnit.findFirst.mockResolvedValue(null);
+    tx.agentWorkUnit.create.mockResolvedValue({ id: 'work-unit-row' });
+    tx.agentLifecycleEvent.create.mockResolvedValue({});
+    tx.adOpportunity.upsert.mockResolvedValue({});
+
+    const cancelled = event({
+      provider: 'codex_cli',
+      eventType: 'turn.cancelled',
+      adapterVersion: 'codex-0.1.0',
+      providerTurnHash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      metadata: {},
+    });
+    const result = await service.ingestBatch(USER_ID, signedBatch([cancelled]));
+
+    expect(result).toMatchObject({ accepted: [cancelled.eventId], rejected: [] });
+    expect(tx.agentWorkUnit.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ kind: 'turn', status: 'cancelled' }),
+      }),
+    );
+  });
+
   it('returns a partial acknowledgement for a stale event while accepting a valid event', async () => {
     const { service, tx } = makeService();
     const valid = event({

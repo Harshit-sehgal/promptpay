@@ -145,9 +145,10 @@ export class ConfigurationManager {
     const enabled = cfg.get<boolean>('quietMode.enabled');
     if (!enabled) return false;
 
-    const start = cfg.get<string>('quietMode.start') ?? '22:00';
-    const end = cfg.get<string>('quietMode.end') ?? '08:00';
-    return isTimeInRange(currentTimeHHMM(), start, end);
+    const start = toMinutes(cfg.get<string>('quietMode.start')) ?? toMinutes('22:00')!;
+    const end = toMinutes(cfg.get<string>('quietMode.end')) ?? toMinutes('08:00')!;
+    const now = new Date();
+    return isTimeInRange(now.getHours() * 60 + now.getMinutes(), start, end);
   }
 
   async getMaxAdsPerHour(): Promise<number> {
@@ -397,12 +398,19 @@ export class ConfigurationManager {
   }
 }
 
-function currentTimeHHMM(): string {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+/**
+ * Minutes after midnight for "H:MM" / "HH:MM", or undefined when malformed.
+ * The settings UI only warns on its HH:MM pattern, so settings.json can still
+ * hold "9:00"; compared as text, "9:00" sorts after "22:00" and turned quiet
+ * hours on for most of the day.
+ */
+export function toMinutes(value: string | undefined): number | undefined {
+  const m = /^(\d{1,2}):([0-5]\d)$/.exec(value?.trim() ?? '');
+  if (!m || Number(m[1]) > 23) return undefined;
+  return Number(m[1]) * 60 + Number(m[2]);
 }
 
-function isTimeInRange(now: string, start: string, end: string): boolean {
+export function isTimeInRange(now: number, start: number, end: number): boolean {
   if (start <= end) {
     return now >= start && now <= end;
   }

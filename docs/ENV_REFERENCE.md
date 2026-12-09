@@ -20,6 +20,7 @@ Default shown where one exists.
 | `SANDBOX_RESET_TOKEN` | opt | — | 32–256 character operator bearer required by the admin-only sandbox reset endpoint; accepted only by `test`/`sandbox` deployments and never a production credential. |
 | `NEXT_PUBLIC_ATEVA_ENVIRONMENT_KIND` | opt | `development` | Web build identity; valid values are `development`, `test`, `sandbox`, `staging`, and `production`; `sandbox` renders a persistent “Test credits only — no cash value” banner. Production deployments must set this explicitly to `production`. |
 | `ENABLE_STAGING_FAUCET` | opt | `false` | Test faucet toggle; accepted only in `test`, `sandbox`, or `staging`. |
+| `AUTH_SIGNUPS_OPEN_DEFAULT` | opt | `false` | What the `auth.signups.open` runtime switch means when unset. `false` = waitlist-only (only waitlist emails marked `invited` may create accounts). `true` is for test/CI/sandbox/staging stacks and is refused when `ATEVA_ENVIRONMENT_KIND=production`; open production signups with the runtime switch instead (see `docs/ops/signup-waitlist-runbook.md`). |
 
 ## Database
 

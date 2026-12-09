@@ -282,17 +282,24 @@ export class DodoWebhookController implements OnModuleInit {
    * platform cash side. Idempotent by Dodo payment id, so a redelivered
    * `payment.succeeded` is a P2002 no-op on both ledger sides.
    *
-   * NOTE (W1.3 / §8.5): the amount credited is the figure Dodo reports on the
-   * payment (gross charged; platform absorbs MoR fees as COGS). The payment
-   * payload field names and minor-vs-major units must be confirmed against a
-   * live test webhook before `deposits.global` is enabled — the operator owns
-   * that verification (§8.1).
+   * NOTE (W1.3 / §8.5): the amount credited is `total_amount - tax` from the
+   * payment (platform absorbs MoR fees as COGS). Field names follow Dodo's
+   * Payment schema (`total_amount`, `tax`, `metadata`, minor units), checked
+   * 2026-12-08; confirm against a live test-mode delivery before
+   * `deposits.global` is enabled (§8.1).
    */
   private async handlePaymentSuccess(event: DodoWebhookEvent, webhookId: string): Promise<void> {
     const data = (event.data ?? {}) as Record<string, unknown>;
     const paymentId = stringifyOrNull(data.payment_id) ?? stringifyOrNull(data.id);
     const advertiserId = extractAdvertiserId(data);
-    const amountMinor = toBigIntOrNull(data.amount);
+    // A Dodo Payment carries the charge as `total_amount` (minor units,
+    // including tax); it has no `amount` field. Tax is collected for the tax
+    // authority by Dodo as Merchant of Record, so the advertiser is credited
+    // the pre-tax value: exactly the deposit amount when tax is added on top.
+    const totalMinor = toBigIntOrNull(data.total_amount);
+    const taxMinor = data.tax === undefined || data.tax === null ? 0n : toBigIntOrNull(data.tax);
+    const amountMinor =
+      totalMinor === null || taxMinor === null || taxMinor < 0n ? null : totalMinor - taxMinor;
     const currency = stringifyOrNull(data.currency) ?? 'USD';
 
     if (!paymentId || !advertiserId || amountMinor === null || amountMinor <= 0n) {
@@ -642,11 +649,32 @@ export class DodoWebhookController implements OnModuleInit {
       if (remaining <= 0n) break;
       const heldAmount = entry.amountMinor < remaining ? entry.amountMinor : remaining;
       remaining -= heldAmount;
+      const holdKey = `dodo_dispute_hold_${disputeId}_${entry.id}`;
       await this.prisma.$transaction(async (tx) => {
-        await tx.advertiserLedger.updateMany({
-          where: { id: entry.id, status: { notIn: ['reversed', 'void'] } },
+        // A redelivery finds the hold the first delivery recorded. Skip it:
+        // decrementing again would freeze the slice twice, and inserting again
+        // would fail on the key and 500 the webhook forever.
+        const existing = await tx.advertiserLedger.findUnique({
+          where: { idempotencyKey: holdKey },
+          select: { id: true },
+        });
+        if (existing) return;
+        // `gte` makes the decrement fail closed when a concurrent dispute on
+        // the same deposit already took the slice we read; throwing rolls back
+        // so no hold exists without its decrement (Stripe parity).
+        const decremented = await tx.advertiserLedger.updateMany({
+          where: {
+            id: entry.id,
+            status: { notIn: ['reversed', 'void'] },
+            amountMinor: { gte: heldAmount },
+          },
           data: { amountMinor: { decrement: heldAmount } },
         });
+        if (decremented.count === 0) {
+          throw new Error(
+            `Dodo dispute ${disputeId} could not hold ${heldAmount} on credit ${entry.id}; retrying`,
+          );
+        }
         await tx.advertiserLedger.create({
           data: {
             advertiserId: entry.advertiserId,
@@ -657,7 +685,7 @@ export class DodoWebhookController implements OnModuleInit {
             status: 'held',
             amountMinor: heldAmount,
             currency: currency.toUpperCase(),
-            idempotencyKey: `dodo_dispute_hold_${disputeId}_${entry.id}`,
+            idempotencyKey: holdKey,
             description: `Dodo dispute hold — dispute ${disputeId}`,
           },
         });
@@ -703,67 +731,54 @@ export class DodoWebhookController implements OnModuleInit {
 
     let total = 0n;
     for (const hold of holds) {
-      total += hold.amountMinor;
-      await this.prisma.$transaction(async (tx) => {
-        if (outcome === 'won') {
-          await tx.advertiserLedger.create({
+      const settled = await this.prisma.$transaction(async (tx) => {
+        // Retire the hold first: a concurrent or repeated delivery that lost
+        // this compare-and-set must not restore or write off the slice again.
+        const retired = await tx.advertiserLedger.updateMany({
+          where: { id: hold.id, status: 'held' },
+          data: { status: 'reversed' },
+        });
+        if (retired.count === 0) return false;
+        await tx.advertiserLedger.create({
+          data: {
+            advertiserId: hold.advertiserId,
+            campaignId: hold.campaignId,
+            dodoPaymentId: hold.dodoPaymentId,
+            dodoDisputeId: disputeId,
+            entryType: outcome === 'won' ? 'credit' : 'refund',
+            status: 'confirmed',
+            amountMinor: hold.amountMinor,
+            currency: hold.currency,
+            idempotencyKey:
+              outcome === 'won'
+                ? `dodo_dispute_restore_${disputeId}_${hold.id}`
+                : `dodo_dispute_writeoff_${disputeId}_${hold.id}`,
+            description:
+              outcome === 'won'
+                ? `Dodo dispute ${outcome} restore — dispute ${disputeId}`
+                : `Dodo dispute ${outcome} write-off — dispute ${disputeId}`,
+          },
+        });
+        if (outcome === 'lost') {
+          // The money went back to the cardholder: mirror the platform-cash
+          // outflow in the same transaction, so a crash cannot retire the hold
+          // without it (a redelivery would no longer find the hold).
+          await tx.platformLedger.create({
             data: {
-              advertiserId: hold.advertiserId,
-              campaignId: hold.campaignId,
-              dodoPaymentId: hold.dodoPaymentId,
-              dodoDisputeId: disputeId,
-              entryType: 'credit',
-              status: 'confirmed',
-              amountMinor: hold.amountMinor,
-              currency: hold.currency,
-              idempotencyKey: `dodo_dispute_restore_${disputeId}_${hold.id}`,
-              description: `Dodo dispute ${outcome} restore — dispute ${disputeId}`,
-            },
-          });
-        } else {
-          await tx.advertiserLedger.create({
-            data: {
-              advertiserId: hold.advertiserId,
-              campaignId: hold.campaignId,
-              dodoPaymentId: hold.dodoPaymentId,
-              dodoDisputeId: disputeId,
               entryType: 'refund',
               status: 'confirmed',
               amountMinor: hold.amountMinor,
               currency: hold.currency,
-              idempotencyKey: `dodo_dispute_writeoff_${disputeId}_${hold.id}`,
-              description: `Dodo dispute ${outcome} write-off — dispute ${disputeId}`,
+              bucket: 'cash',
+              referenceId: disputeId,
+              idempotencyKey: `dodo_dispute_plat_${disputeId}_${hold.id}`,
+              description: `Dodo dispute ${outcome} cash returned — dispute ${disputeId}`,
             },
           });
         }
-        await tx.advertiserLedger.updateMany({
-          where: { id: hold.id, status: 'held' },
-          data: { status: 'reversed' },
-        });
+        return true;
       });
-    }
-
-    // For a write-off the money physically returned to the cardholder: mirror
-    // the platform-cash outflow once per dispute, idempotent by dispute id.
-    if (outcome === 'lost' && holds.length > 0) {
-      const currency = holds[0].currency;
-      try {
-        await this.prisma.platformLedger.create({
-          data: {
-            entryType: 'refund',
-            status: 'confirmed',
-            amountMinor: total,
-            currency,
-            bucket: 'cash',
-            referenceId: disputeId,
-            idempotencyKey: `dodo_dispute_plat_${disputeId}`,
-            description: `Dodo dispute ${outcome} cash returned — dispute ${disputeId}`,
-          },
-        });
-      } catch (err: unknown) {
-        if (getErrorCode(err) !== 'P2002') throw err;
-        this.logger.warn(`Duplicate platform dispute write-off for ${disputeId} — skipping`);
-      }
+      if (settled) total += hold.amountMinor;
     }
 
     this.logger.log(`Dodo dispute ${disputeId} settled as ${outcome} (${total} minor units)`);

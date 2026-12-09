@@ -9,9 +9,31 @@ vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
 }));
 
+let role: string | undefined;
 vi.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ logout: vi.fn() }),
+  useAuth: () => ({ logout: vi.fn(), user: role ? { role } : null }),
 }));
+
+describe('Sidebar role filtering', () => {
+  afterEach(() => {
+    cleanup();
+    role = undefined;
+  });
+
+  it('hides nav items the signed-in role cannot open', () => {
+    role = 'support';
+    render(
+      <Sidebar
+        navItems={[
+          { label: 'Overview', href: '/admin', roles: ['admin', 'super_admin'] },
+          { label: 'Device recovery', href: '/admin/devices' },
+        ]}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Overview' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Device recovery' })).toBeTruthy();
+  });
+});
 
 describe('Sidebar authenticated actions', () => {
   afterEach(() => {

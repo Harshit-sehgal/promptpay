@@ -17,6 +17,7 @@ const mockPrisma = {
   },
   earningsLedger: {
     findMany: vi.fn(),
+    count: vi.fn(),
     groupBy: vi.fn(),
     aggregate: vi.fn(),
     findFirst: vi.fn(),
@@ -377,6 +378,21 @@ describe('DeveloperService', () => {
         },
       });
       expect(exported.exportMeta.generatedAt).toEqual(expect.any(String));
+    });
+  });
+
+  describe('getEarnings date range', () => {
+    it('includes the whole end day when to is a plain date', async () => {
+      mockPrisma.earningsLedger.findMany.mockResolvedValue([]);
+      mockPrisma.earningsLedger.count.mockResolvedValue(0);
+      await service.getEarnings('user_123', { from: '2026-12-01', to: '2026-12-08' });
+      expect(mockPrisma.earningsLedger.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            createdAt: { gte: new Date('2026-12-01'), lt: new Date('2026-12-09T00:00:00.000Z') },
+          }),
+        }),
+      );
     });
   });
 

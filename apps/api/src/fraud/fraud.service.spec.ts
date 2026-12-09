@@ -70,6 +70,7 @@ const mockPrisma = {
   },
   earningsLedger: {
     aggregate: vi.fn(),
+    groupBy: vi.fn(),
     updateMany: vi.fn(),
   },
   $executeRaw: vi.fn().mockResolvedValue(1),
@@ -114,6 +115,39 @@ describe('FraudService', () => {
     mockPrisma.payoutAllocation.count.mockResolvedValue(0);
     service = new FraudService(prismaRef, mockLedger, mockAlerts);
     mockPrisma.earningsLedger.updateMany.mockResolvedValue({ count: 0 });
+  });
+
+  describe('checkRapidEarningSpike', () => {
+    const byCurrency = (rows: Array<[string, bigint]>) =>
+      rows.map(([currency, amount]) => ({ currency, _sum: { amountMinor: amount } }));
+
+    it('does not add amounts in different currencies together', async () => {
+      // 3000 USD cents + 3000 yen is not 6000 of anything; neither currency
+      // alone passes the 5000 minor-unit floor.
+      const rows = byCurrency([
+        ['USD', 3000n],
+        ['JPY', 3000n],
+      ]);
+      mockPrisma.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 6000n } });
+      mockPrisma.earningsLedger.groupBy.mockResolvedValue(rows);
+      await service.checkRapidEarningSpike('user-1');
+      expect(mockPrisma.fraudFlag.create).not.toHaveBeenCalled();
+    });
+
+    it('flags a spike within one currency and records which', async () => {
+      mockPrisma.fraudFlag.findFirst?.mockResolvedValue?.(null);
+      mockPrisma.fraudFlag.create.mockResolvedValue({ id: 'flag-spike' });
+      mockPrisma.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 6000n } });
+      mockPrisma.earningsLedger.groupBy.mockResolvedValue(byCurrency([['USD', 6000n]]));
+      await service.checkRapidEarningSpike('user-1');
+      expect(mockPrisma.fraudFlag.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            evidence: expect.objectContaining({ currency: 'USD', lastHourAmount: 6000 }),
+          }),
+        }),
+      );
+    });
   });
 
   describe('computeTrustScore', () => {

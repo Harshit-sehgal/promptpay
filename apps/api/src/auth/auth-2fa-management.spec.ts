@@ -71,6 +71,7 @@ describe('2FA recovery management', () => {
         twoFactorEnabled: false,
         twoFactorSecret: null,
         twoFactorBackupCodeHashes: [],
+        twoFactorLastTotpStep: null,
       },
     });
   });

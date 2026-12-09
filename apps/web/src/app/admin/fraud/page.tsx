@@ -6,7 +6,7 @@ import { Notice, PageHeader, Panel, PanelHeader, Pill, Stat } from '@/components
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { formatNumber, formatRelativeTime } from '@/lib/format';
+import { formatNumber, formatRelativeTime, humanizeEnum } from '@/lib/format';
 
 // ── Types ──
 
@@ -89,7 +89,7 @@ const FLAG_TYPES = [
 ] as const;
 
 function flagTypeLabel(type: string): string {
-  return type.replace(/_/g, ' ');
+  return humanizeEnum(type);
 }
 
 // ── Component ──
@@ -239,7 +239,7 @@ export default function AdminFraudPage() {
       {statsSummary && (
         <>
           {/* Main stat cards */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
+          <div className="dash-grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
             <Panel label="Open">
               <Stat label="Open" value={formatNumber(statsSummary.byStatus.open)} />
             </Panel>
@@ -272,29 +272,17 @@ export default function AdminFraudPage() {
             {/* Severity bars */}
             <Panel label="Open flags by severity">
               <PanelHeader title="Open flags by severity" />
-              <div className="space-y-2">
-                {(['critical', 'high', 'medium', 'low'] as const).map((sev) => {
-                  const count = statsSummary.bySeverity[sev];
-                  const maxCount = Math.max(...Object.values(statsSummary.bySeverity), 1);
-                  const pct = maxCount > 0 ? (count / maxCount) * 100 : 0;
-                  const info = SEVERITY_LABELS[sev];
-                  return (
-                    <div key={sev} className="flex items-center gap-3">
-                      <span className="w-14 text-xs capitalize text-[var(--copy)]">
-                        {info.label}
-                      </span>
-                      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--hair)]">
-                        <div
-                          className="h-full rounded-full bg-[var(--ink)] transition-all duration-500 motion-reduce:transition-none"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <span className="dash-mono w-8 text-right text-xs text-[var(--ink)]">
-                        {count}
-                      </span>
-                    </div>
-                  );
-                })}
+              <div className="space-y-3">
+                {(['critical', 'high', 'medium', 'low'] as const).map((sev) => (
+                  <div key={sev} className="flex items-center justify-between text-sm">
+                    <span className="capitalize text-[var(--copy)]">
+                      {SEVERITY_LABELS[sev].label}
+                    </span>
+                    <span className="dash-mono text-[var(--ink)]">
+                      {formatNumber(statsSummary.bySeverity[sev])}
+                    </span>
+                  </div>
+                ))}
               </div>
             </Panel>
 
@@ -302,32 +290,18 @@ export default function AdminFraudPage() {
             <Panel label="Flag type breakdown">
               <PanelHeader title="Flag type breakdown" />
               {stats && stats.byFlagType.length === 0 ? (
-                <p className="text-xs text-[var(--muted)]">No active flags</p>
+                <p className="text-sm text-[var(--muted)]">No active flags.</p>
               ) : stats ? (
-                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                <div className="max-h-48 space-y-3 overflow-y-auto pr-1">
                   {stats.byFlagType
                     .sort((a, b) => b.count - a.count)
                     .slice(0, 10)
-                    .map((t) => {
-                      const maxFt = Math.max(...stats.byFlagType.map((f) => f.count), 1);
-                      const pct = (t.count / maxFt) * 100;
-                      return (
-                        <div key={t.type} className="flex items-center gap-2">
-                          <span className="flex-1 truncate text-xs text-[var(--copy)]">
-                            {flagTypeLabel(t.type)}
-                          </span>
-                          <div className="h-2 w-24 overflow-hidden rounded-full bg-[var(--hair)]">
-                            <div
-                              className="h-full rounded-full bg-[var(--ink)]"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <span className="dash-mono w-6 text-right text-xs text-[var(--ink)]">
-                            {t.count}
-                          </span>
-                        </div>
-                      );
-                    })}
+                    .map((t) => (
+                      <div key={t.type} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="truncate text-[var(--copy)]">{flagTypeLabel(t.type)}</span>
+                        <span className="dash-mono text-[var(--ink)]">{formatNumber(t.count)}</span>
+                      </div>
+                    ))}
                 </div>
               ) : null}
             </Panel>
@@ -338,9 +312,10 @@ export default function AdminFraudPage() {
       {/* Tabs & Filters */}
       <div className="flex flex-col gap-4">
         {/* Tab bar */}
-        <div className="flex w-fit items-center gap-2">
+        <div className="dash-bar flex w-full items-center gap-2">
           <button
             onClick={() => setTab('open')}
+            aria-pressed={tab === 'open'}
             className={`dash-btn dash-btn--sm ${
               tab === 'open' ? 'dash-btn--primary' : 'dash-btn--secondary'
             }`}
@@ -349,6 +324,7 @@ export default function AdminFraudPage() {
           </button>
           <button
             onClick={() => setTab('resolved')}
+            aria-pressed={tab === 'resolved'}
             className={`dash-btn dash-btn--sm ${
               tab === 'resolved' ? 'dash-btn--primary' : 'dash-btn--secondary'
             }`}
@@ -360,29 +336,29 @@ export default function AdminFraudPage() {
         {/* Filter row */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Severity filter */}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-xs text-[var(--muted)]">Severity:</span>
+          <div className="flex flex-nowrap items-center gap-1 overflow-x-auto">
             {['', 'critical', 'high', 'medium', 'low'].map((s) => (
               <button
                 key={s || 'all'}
                 onClick={() => setSeverityFilter(severityFilter === s ? '' : s)}
+                aria-pressed={severityFilter === s}
                 className={`dash-btn dash-btn--sm ${
                   severityFilter === s ? 'dash-btn--primary' : 'dash-btn--secondary'
                 }`}
               >
-                {s || 'All'}
+                {s ? s.charAt(0).toUpperCase() + s.slice(1) : 'All severities'}
               </button>
             ))}
           </div>
 
           {/* Flag type filter */}
-          <label>
+          <label className="w-full sm:w-auto">
             <span className="sr-only">Filter by flag type</span>
             <select
+              className="w-full sm:w-auto"
               aria-label="Filter by flag type"
               value={flagTypeFilter}
               onChange={(e) => setFlagTypeFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs"
             >
               <option value="">All types</option>
               {FLAG_TYPES.map((ft) => (
@@ -394,14 +370,14 @@ export default function AdminFraudPage() {
           </label>
 
           {/* Search */}
-          <div className="relative ml-auto min-w-[200px] max-w-xs flex-1">
+          <div className="relative w-full min-w-[200px] sm:ml-auto sm:w-auto sm:max-w-xs sm:flex-1">
             <input
               aria-label="Search fraud flags by user email"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by user email..."
-              className="w-full py-1.5 pl-3 pr-8 text-xs"
+              placeholder="Search by user email…"
+              className="w-full pl-3 pr-8"
             />
             {searchQuery && (
               <button
@@ -439,9 +415,9 @@ export default function AdminFraudPage() {
 
       {!loading && flags.length === 0 ? (
         <Panel label="No fraud flags">
-          <p className="py-6 text-center text-sm text-[var(--muted)]">
+          <p className="text-sm text-[var(--muted)]">
             {tab === 'open'
-              ? 'No active fraud flags. The queue is clean.'
+              ? 'No active fraud flags.'
               : 'No resolved flags found matching your filters.'}
           </p>
         </Panel>
@@ -499,9 +475,7 @@ export default function AdminFraudPage() {
                             {flag.user?.email || flag.user?.name || flag.userId.slice(0, 8)}
                           </a>
                         </div>
-                        {flag.user?.trustLevel && (
-                          <Pill>{flag.user.trustLevel.replace(/_/g, ' ')}</Pill>
-                        )}
+                        {flag.user?.trustLevel && <Pill>{humanizeEnum(flag.user.trustLevel)}</Pill>}
                       </div>
                     </div>
 
@@ -512,7 +486,7 @@ export default function AdminFraudPage() {
                         {flag.evidence && Object.keys(flag.evidence).length > 0 && (
                           <div>
                             <p className="dash-eyebrow mb-1">Evidence</p>
-                            <pre className="dash-mono max-h-40 overflow-x-auto overflow-y-auto rounded-xl border border-[var(--hair)] bg-[var(--page)] p-3 text-xs text-[var(--ink)]">
+                            <pre className="dash-code max-h-40 overflow-x-auto overflow-y-auto rounded-xl border border-[var(--hair)] bg-[var(--page)] p-3 text-xs text-[var(--ink)]">
                               {JSON.stringify(flag.evidence, null, 2)}
                             </pre>
                           </div>
@@ -522,13 +496,13 @@ export default function AdminFraudPage() {
                         <div className="grid grid-cols-2 gap-3 text-xs md:grid-cols-4">
                           <div>
                             <p className="text-[var(--muted)]">Flag ID</p>
-                            <p className="dash-mono truncate text-[var(--ink)]">
+                            <p className="dash-code truncate text-[var(--ink)]">
                               {flag.id.slice(0, 12)}...
                             </p>
                           </div>
                           <div>
                             <p className="text-[var(--muted)]">User ID</p>
-                            <p className="dash-mono truncate text-[var(--ink)]">
+                            <p className="dash-code truncate text-[var(--ink)]">
                               {flag.userId.slice(0, 12)}...
                             </p>
                           </div>
@@ -575,7 +549,7 @@ export default function AdminFraudPage() {
                                   disabled={resolving === flag.id}
                                   className="dash-btn dash-btn--secondary dash-btn--sm"
                                 >
-                                  {resolving === flag.id ? 'Escalating...' : 'Escalate'}
+                                  {resolving === flag.id ? 'Escalating…' : 'Escalate'}
                                 </button>
                               )}
                               <button
@@ -583,7 +557,7 @@ export default function AdminFraudPage() {
                                 disabled={resolving === flag.id}
                                 className="dash-btn dash-btn--danger dash-btn--sm"
                               >
-                                {resolving === flag.id ? 'Resolving...' : 'Confirm fraud'}
+                                {resolving === flag.id ? 'Resolving…' : 'Confirm fraud'}
                               </button>
                             </>
                           )}
@@ -592,7 +566,7 @@ export default function AdminFraudPage() {
                             disabled={recomputeUserId === flag.userId}
                             className="dash-btn dash-btn--ghost dash-btn--sm sm:ml-auto"
                           >
-                            {recomputeUserId === flag.userId ? 'Recomputing...' : 'Recompute trust'}
+                            {recomputeUserId === flag.userId ? 'Recomputing…' : 'Recompute trust'}
                           </button>
                         </div>
                       </div>
@@ -624,7 +598,10 @@ export default function AdminFraudPage() {
                   return (
                     <button
                       key={p}
+                      type="button"
                       onClick={() => setPage(p)}
+                      aria-label={`Page ${p}`}
+                      aria-current={p === page ? 'page' : undefined}
                       className={`dash-btn dash-btn--sm ${
                         p === page ? 'dash-btn--primary' : 'dash-btn--secondary'
                       }`}
@@ -689,7 +666,7 @@ export default function AdminFraudPage() {
                 noteModal.decision === 'confirmed' ? 'dash-btn--danger' : 'dash-btn--primary'
               }`}
             >
-              {resolving === noteModal.id ? 'Resolving...' : 'Confirm'}
+              {resolving === noteModal.id ? 'Resolving…' : 'Confirm'}
             </button>
           </div>
         </ModalDialog>

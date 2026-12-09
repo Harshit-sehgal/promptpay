@@ -151,10 +151,15 @@ export class AttentionShadowAdminService {
     if (!['draft', 'shadow', 'experiment'].includes(policy.status)) {
       throw new ConflictException('Only draft, shadow, and experiment policies may be frozen here');
     }
-    await this.prisma.attentionPricingPolicy.update({
-      where: { id: policy.id },
+    // Compare-and-set on the status checked above, so a policy promoted to
+    // canary/active in between is never revoked past the release gate.
+    const frozen = await this.prisma.attentionPricingPolicy.updateMany({
+      where: { id: policy.id, status: policy.status },
       data: { status: 'revoked', retiredAt: new Date() },
     });
+    if (frozen.count === 0) {
+      throw new ConflictException('Attention policy changed while it was being frozen; retry');
+    }
     return { status: 'frozen' as const, version, financialSideEffects: false as const };
   }
 
@@ -179,10 +184,13 @@ export class AttentionShadowAdminService {
     if (!['candidate', 'shadow'].includes(model.status)) {
       throw new ConflictException('Only candidate and shadow models may be frozen here');
     }
-    await this.prisma.attentionModelArtifact.update({
-      where: { id: model.id },
+    const frozen = await this.prisma.attentionModelArtifact.updateMany({
+      where: { id: model.id, status: model.status },
       data: { status: 'revoked' },
     });
+    if (frozen.count === 0) {
+      throw new ConflictException('Attention model changed while it was being frozen; retry');
+    }
     return {
       status: 'frozen' as const,
       modelId,

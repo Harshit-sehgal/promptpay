@@ -9,6 +9,7 @@ import * as Sentry from '@sentry/nestjs';
 
 import { Prisma } from '@ateva/db';
 
+import { buildDateRangeFilter } from '../common/utils/date-range';
 import { PrismaService } from '../config/prisma.service';
 
 export interface AuditLogEntry {
@@ -284,11 +285,7 @@ export class AuditService {
     if (params.actorId) where.actorId = params.actorId;
     if (params.actorRole) where.actorRole = params.actorRole;
     if (params.targetType) where.targetType = params.targetType;
-    if (params.from || params.to) {
-      where.createdAt = {};
-      if (params.from) where.createdAt.gte = new Date(params.from);
-      if (params.to) where.createdAt.lte = new Date(params.to);
-    }
+    if (params.from || params.to) where.createdAt = buildDateRangeFilter(params.from, params.to);
 
     const page = Math.max(1, params.page ?? 1);
     const limit = Math.min(100, Math.max(1, params.limit ?? 50));

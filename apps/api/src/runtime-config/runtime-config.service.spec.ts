@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 
@@ -152,6 +153,20 @@ describe('RuntimeConfigService', () => {
         update: { value: { enabled: false }, reason: 'emergency', updatedBy: 'admin-1' },
       });
       expect(mockAudit.log).toHaveBeenCalled();
+    });
+
+    it('audits the operator with their real role', async () => {
+      mockPrisma.systemSetting.upsert.mockResolvedValue({});
+      await service.setBoolean(
+        RUNTIME_CONFIG_KEYS.ADS_GLOBAL,
+        false,
+        'root-1',
+        'emergency',
+        'super_admin',
+      );
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ actorRole: 'super_admin' }),
+      );
     });
   });
 

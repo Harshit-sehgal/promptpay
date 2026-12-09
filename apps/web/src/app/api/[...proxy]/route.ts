@@ -15,6 +15,7 @@ import {
   readLimitedTextBody,
   rejectCrossOriginMutation,
 } from '../auth/_lib/request-guards';
+import { BFF_API_TIMEOUT_MS } from '../auth/_lib/upstream';
 
 /**
  * Catch-all proxy: forwards every API request from the browser to the
@@ -36,6 +37,10 @@ import {
  * NOT implicitly cap `req.text()` the way built-in body parsers do.
  */
 const MAX_PROXY_BODY_BYTES = MAX_API_ROUTE_BODY_BYTES;
+
+/** Export routes (`/developer/export-data`, `/advertiser/reports/export`, …). */
+const EXPORT_PATH = /\/export(-data)?(\/|$)/;
+const EXPORT_TIMEOUT_MS = 120_000;
 
 /**
  * Path prefixes the proxy is permitted to forward. Anything not on this list
@@ -252,18 +257,43 @@ async function proxy(req: NextRequest): Promise<NextResponse> {
       }
     }
 
-    const upstreamRes = await fetch(url, {
-      method: req.method,
-      headers,
-      body,
-    });
+    // Bounded like the auth handlers: a hung API must not hang the dashboard.
+    // Exports build a whole file before the first byte, so they get longer.
+    const controller = new AbortController();
+    const timeoutMs = EXPORT_PATH.test(pathWithoutApi) ? EXPORT_TIMEOUT_MS : BFF_API_TIMEOUT_MS;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let upstreamRes: Response;
+    try {
+      upstreamRes = await fetch(url, {
+        method: req.method,
+        headers,
+        body,
+        signal: controller.signal,
+      });
+    } catch (fetchErr) {
+      if (controller.signal.aborted) {
+        return NextResponse.json({ message: 'Upstream API timed out' }, { status: 504 });
+      }
+      // Unreachable API: 502 like the auth handlers, not a generic 500.
+      logger.fromError('Proxy upstream unreachable', fetchErr);
+      return NextResponse.json({ message: 'Upstream API unavailable' }, { status: 502 });
+    } finally {
+      clearTimeout(timer);
+    }
 
     const contentType = upstreamRes.headers.get('content-type') || '';
     let responseBody: unknown;
     const responseStatus = upstreamRes.status;
 
     if (contentType.includes('application/json')) {
-      responseBody = await upstreamRes.json();
+      // An empty or broken JSON body keeps the upstream status (a 401 must
+      // stay a 401 so the client refreshes), rather than becoming a 500.
+      const text = await upstreamRes.text();
+      try {
+        responseBody = text ? (JSON.parse(text) as unknown) : null;
+      } catch {
+        responseBody = null;
+      }
       // Recursively strip sensitive fields that should never reach the browser.
       // The auth Route Handlers already strip tokens from login/signup/google
       // responses, but this is an independent defense-in-depth guard in case
@@ -289,12 +319,18 @@ async function proxy(req: NextRequest): Promise<NextResponse> {
     // Non-JSON upstream responses (e.g. CSV exports) are forwarded verbatim
     // with their original content-type so the browser can download them
     // directly instead of wrapping plain text in a JSON envelope.
+    // Never let upstream text render as a page on this origin: HTML is served
+    // as plain text, nothing is sniffed, and a download keeps its filename.
     const textBody = await upstreamRes.text();
+    const textHeaders: Record<string, string> = {
+      'Content-Type':
+        !contentType || /html/i.test(contentType) ? 'text/plain; charset=utf-8' : contentType,
+      'X-Content-Type-Options': 'nosniff',
+    };
+    const disposition = upstreamRes.headers.get('content-disposition');
+    if (disposition) textHeaders['Content-Disposition'] = disposition;
     return applyRateLimitIdentity(
-      new NextResponse(textBody, {
-        status: responseStatus,
-        headers: { 'Content-Type': contentType || 'text/plain' },
-      }),
+      new NextResponse(textBody, { status: responseStatus, headers: textHeaders }),
       identity,
       req.headers,
     );

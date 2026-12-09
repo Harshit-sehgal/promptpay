@@ -11,8 +11,10 @@ import { ThrottleByRouteGuard } from '../common/guards/throttle-by-route.guard';
 import { PrismaService } from '../config/prisma.service';
 
 /**
- * Advertiser waitlist against the real database (LAUNCH_PLAN step 11):
+ * Advertiser and developer waitlist against the real database (LAUNCH_PLAN step 11):
  *  - a public submit persists exactly one normalized row with consent,
+ *  - a developer signup is stored with source `developers_page`, and an
+ *    unknown audience is refused by the real validation pipe,
  *  - duplicate submissions are idempotent and never overwrite operator-set
  *    status,
  *  - the admin listing is authenticated (401 without a token) and returns the
@@ -22,9 +24,10 @@ import { PrismaService } from '../config/prisma.service';
 
 const BASE = '/api/v1/marketing/waitlist';
 const TEST_EMAIL = 'waitlist-integration@ateva.test';
+const DEV_EMAIL = 'waitlist-integration-dev@ateva.test';
 
 async function cleanDb(prisma: PrismaService) {
-  await prisma.advertiserWaitlist.deleteMany({ where: { email: TEST_EMAIL } });
+  await prisma.advertiserWaitlist.deleteMany({ where: { email: { in: [TEST_EMAIL, DEV_EMAIL] } } });
   await prisma.auditLog.deleteMany({
     where: { targetType: 'advertiser_waitlist' },
   });
@@ -115,6 +118,33 @@ describe('Advertiser waitlist (real app, real DB)', () => {
     expect(count).toBe(1);
     const after = await prisma.advertiserWaitlist.findUnique({ where: { email: TEST_EMAIL } });
     expect(after!.status).toBe('invited');
+  });
+
+  it('stores a developer signup with the developers_page source', async () => {
+    const res = await submit({ email: DEV_EMAIL, consent: true, audience: 'developer' });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ received: true });
+
+    const row = await prisma.advertiserWaitlist.findUnique({ where: { email: DEV_EMAIL } });
+    expect(row!.source).toBe('developers_page');
+
+    const audit = await prisma.auditLog.findFirst({
+      where: { targetType: 'advertiser_waitlist', targetId: row!.id },
+    });
+    expect((audit!.afterSnap as { source?: string }).source).toBe('developers_page');
+  });
+
+  it('rejects an unknown audience through the real validation pipe', async () => {
+    const res = await submit({
+      email: 'waitlist-integration-bad@ateva.test',
+      consent: true,
+      audience: 'admin',
+    });
+    expect(res.status).toBe(400);
+    const count = await prisma.advertiserWaitlist.count({
+      where: { email: 'waitlist-integration-bad@ateva.test' },
+    });
+    expect(count).toBe(0);
   });
 
   it('serves the admin listing only to authenticated callers', async () => {

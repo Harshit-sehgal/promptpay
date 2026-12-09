@@ -108,7 +108,7 @@ export function AccountErasure({
           Delete account
         </h2>
       </div>
-      <p className="text-xs leading-5 text-[var(--copy)]">
+      <p className="text-sm text-[var(--copy)]">
         Permanently erase your personal identity. Financial ledger and audit records that must be
         retained for fraud prevention, tax, or legal compliance are de-identified and retained. This
         action cannot be undone.
@@ -154,12 +154,9 @@ export function AccountErasure({
       )}
 
       {hasPassword && !twoFactorEnabled && (
-        <div className="mt-4">
-          <Notice tone="warn">
-            Enable two-factor authentication above first. Deletion then requests a fresh 2FA step-up
-            code at the moment you submit it.
-          </Notice>
-        </div>
+        <p className="mt-4 text-sm text-[var(--muted)]">
+          Turn on two-factor authentication first. Deleting your account then asks for a fresh code.
+        </p>
       )}
 
       {ready && (

@@ -33,14 +33,14 @@ const throwingStorage = {
 };
 
 describe('resolvePalette', () => {
-  it('defaults to warm, or midnight when the system prefers dark', () => {
+  it('defaults to warm, or graphite when the system prefers dark', () => {
     expect(resolvePalette(null, false)).toEqual({ id: 'warm', chosen: false });
-    expect(resolvePalette(null, true)).toEqual({ id: 'midnight', chosen: false });
+    expect(resolvePalette(null, true)).toEqual({ id: 'graphite', chosen: false });
   });
 
   it('returns a stored palette as chosen', () => {
-    const s = memoryStorage({ [PALETTE_STORAGE_KEY]: 'mint' });
-    expect(resolvePalette(s, true)).toEqual({ id: 'mint', chosen: true });
+    const s = memoryStorage({ [PALETTE_STORAGE_KEY]: 'midnight' });
+    expect(resolvePalette(s, false)).toEqual({ id: 'midnight', chosen: true });
   });
 
   it('ignores an unknown stored value', () => {
@@ -62,14 +62,14 @@ describe('resolvePalette', () => {
   });
 
   it('prefers the new key over a legacy dark value', () => {
-    const s = memoryStorage({ [PALETTE_STORAGE_KEY]: 'citrus', [LEGACY_THEME_KEY]: 'dark' });
-    expect(resolvePalette(s, false)).toEqual({ id: 'citrus', chosen: true });
+    const s = memoryStorage({ [PALETTE_STORAGE_KEY]: 'warm', [LEGACY_THEME_KEY]: 'dark' });
+    expect(resolvePalette(s, false)).toEqual({ id: 'warm', chosen: true });
     expect(s.getItem(LEGACY_THEME_KEY)).toBe('dark');
   });
 
   it('does not throw when storage throws', () => {
     expect(resolvePalette(throwingStorage, false)).toEqual({ id: 'warm', chosen: false });
-    expect(resolvePalette(throwingStorage, true)).toEqual({ id: 'midnight', chosen: false });
+    expect(resolvePalette(throwingStorage, true)).toEqual({ id: 'graphite', chosen: false });
   });
 
   it('still applies midnight when the migration write fails', () => {
@@ -84,8 +84,11 @@ describe('resolvePalette', () => {
 });
 
 describe('applyPalette', () => {
-  it('sets data-palette and toggles .dark only for midnight', () => {
+  it('sets data-palette and toggles .dark for the dark palettes only', () => {
     const el = document.createElement('html');
+    applyPalette('graphite', el);
+    expect(el.dataset.palette).toBe('graphite');
+    expect(el.classList.contains('dark')).toBe(true);
     applyPalette('midnight', el);
     expect(el.dataset.palette).toBe('midnight');
     expect(el.classList.contains('dark')).toBe(true);
@@ -96,15 +99,8 @@ describe('applyPalette', () => {
 });
 
 describe('PALETTES', () => {
-  it('lists the six ids in spec order, unique', () => {
-    expect(PALETTES.map((p) => p.id)).toEqual([
-      'warm',
-      'sunset',
-      'mint',
-      'lavender',
-      'citrus',
-      'midnight',
-    ]);
+  it('lists the light and dark ids, unique', () => {
+    expect(PALETTES.map((p) => p.id)).toEqual(['warm', 'midnight', 'graphite']);
     expect(new Set(PALETTES.map((p) => p.id)).size).toBe(PALETTES.length);
     expect(PALETTES.every((p) => isPaletteId(p.id))).toBe(true);
     expect(isPaletteId('neon')).toBe(false);
@@ -136,13 +132,15 @@ describe('paletteBootstrapScript parity', () => {
   const cases: [string, () => ReturnType<typeof memoryStorage> | null, boolean][] = [
     ['no storage, light', () => null, false],
     ['no storage, dark', () => null, true],
-    ['stored mint', () => memoryStorage({ [PALETTE_STORAGE_KEY]: 'mint' }), true],
+    ['stored warm', () => memoryStorage({ [PALETTE_STORAGE_KEY]: 'warm' }), true],
+    ['stored graphite', () => memoryStorage({ [PALETTE_STORAGE_KEY]: 'graphite' }), false],
+    ['stored retired palette', () => memoryStorage({ [PALETTE_STORAGE_KEY]: 'mint' }), false],
     ['stored neon', () => memoryStorage({ [PALETTE_STORAGE_KEY]: 'neon' }), false],
     ['legacy dark', () => memoryStorage({ [LEGACY_THEME_KEY]: 'dark' }), false],
     ['legacy light', () => memoryStorage({ [LEGACY_THEME_KEY]: 'light' }), false],
     [
-      'citrus over legacy dark',
-      () => memoryStorage({ [PALETTE_STORAGE_KEY]: 'citrus', [LEGACY_THEME_KEY]: 'dark' }),
+      'warm over legacy dark',
+      () => memoryStorage({ [PALETTE_STORAGE_KEY]: 'warm', [LEGACY_THEME_KEY]: 'dark' }),
       false,
     ],
   ];
@@ -152,7 +150,7 @@ describe('paletteBootstrapScript parity', () => {
     const storage = makeStorage();
     runBootstrap({ storage, prefersDark });
     expect(root.dataset.palette).toBe(expected.id);
-    expect(root.classList.contains('dark')).toBe(expected.id === 'midnight');
+    expect(root.classList.contains('dark')).toBe(expected.id !== 'warm');
     // Migration side effects match resolvePalette's too.
     const reference = makeStorage();
     resolvePalette(reference, prefersDark);

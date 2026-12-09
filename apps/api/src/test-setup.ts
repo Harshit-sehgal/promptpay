@@ -24,6 +24,10 @@ process.env.BACKGROUND_JOBS_ENABLED = 'false';
 // environment so the suite is deterministic regardless of the parent shell
 // (which may export NODE_ENV=production from a prior `next build`).
 process.env.NODE_ENV = 'test';
+// Specs create accounts freely. Production stays waitlist-only: the config
+// schema refuses this flag there, and SignupGateService re-checks the kind.
+// Specs that cover the closed gate set the runtime switch explicitly.
+process.env.AUTH_SIGNUPS_OPEN_DEFAULT = process.env.AUTH_SIGNUPS_OPEN_DEFAULT ?? 'true';
 // Keep the suite on the encrypted production code path without relying on the
 // deliberate fallback key. This is a test-only value; production still fails
 // configuration validation when the real secret is absent or too short.
