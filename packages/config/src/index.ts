@@ -437,6 +437,8 @@ const envSchema = z
     // Sentry (error monitoring)
     SENTRY_DSN: z.string().optional(),
     SENTRY_ENVIRONMENT: z.string().optional(),
+    // 0-1; invalid values fall back to the default in instrument.ts.
+    SENTRY_TRACES_SAMPLE_RATE: z.string().optional(),
 
     // Payout security: when 'true', requesting a payout requires the account to
     // have MFA (TOTP) enrolled. Off by default so existing developer flows are

@@ -122,6 +122,7 @@ rail (decision D1); Stripe is inactive at launch (D2).** See
 | -------------------------------- | --- | ------- | ------------------------------------------------------------------------- |
 | `SENTRY_DSN`                     | opt | —       | Server-side Sentry DSN. No-op if unset.                                   |
 | `SENTRY_ENVIRONMENT`             | opt | —       | Server-side Sentry environment label.                                     |
+| `SENTRY_TRACES_SAMPLE_RATE`      | opt | 0.1     | Server trace/profile sampling, 0-1. Default 1.0 in development and test.  |
 | `NEXT_PUBLIC_SENTRY_DSN`         | opt | —       | Build-time browser Sentry DSN. No-op if unset.                            |
 | `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | opt | —       | Build-time browser Sentry environment label; should match the deployment. |
 | `SENTRY_ORG`                     | opt | —       | Sentry organization slug for build-time source-map upload.                |
