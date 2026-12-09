@@ -37,6 +37,12 @@ function isValidEmailRecipient(value: string): boolean {
   return true;
 }
 
+/** The choices a waitlisted signup made, carried through its invite link. */
+export interface SignupInviteIntent {
+  role?: string;
+  referrerCode?: string;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
@@ -217,8 +223,13 @@ export class EmailService {
    * Waitlist beta: the link that lets an invited inbox create its account.
    * Only someone who can read this inbox can finish the signup.
    */
-  buildSignupInvite(to: string, token: string): EmailMessage {
-    const link = `${this.webBaseUrl}/auth/signup?invite=${encodeURIComponent(token)}`;
+  buildSignupInvite(to: string, token: string, intent: SignupInviteIntent = {}): EmailMessage {
+    // Carry the signup's own choices, or the link opens a developer signup with
+    // no referrer. The signup page reads `role` and `ref` (resolveSignupIntent).
+    const params = new URLSearchParams({ invite: token });
+    if (intent.role) params.set('role', intent.role);
+    if (intent.referrerCode) params.set('ref', intent.referrerCode);
+    const link = `${this.webBaseUrl}/auth/signup?${params}`;
     return {
       to,
       subject: 'Finish creating your Ateva account',

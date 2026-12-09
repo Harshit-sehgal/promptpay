@@ -1072,7 +1072,11 @@ describe('AuthService', () => {
     /** The link the API mails, as the inbox owner would receive it. */
     const mailedToken = async (service: AuthService, email: any) => {
       const res: any = await signUpFriend(service);
-      expect(email.sendSignupInvite).toHaveBeenCalledWith('friend@test.com', expect.any(String));
+      expect(email.sendSignupInvite).toHaveBeenCalledWith(
+        'friend@test.com',
+        expect.any(String),
+        expect.anything(),
+      );
       return { res, token: email.sendSignupInvite.mock.calls[0][1] as string };
     };
 
@@ -1086,6 +1090,15 @@ describe('AuthService', () => {
       expect(res.inviteToken).toBe(token); // NODE_ENV=test exposes it, like verification
       expect(mockPrisma.user.create).not.toHaveBeenCalled();
       expect(signupGate.markOnboarded).not.toHaveBeenCalled();
+    });
+
+    it('mails the chosen account type and referral code with the invite', async () => {
+      const { service, email } = invitedService();
+      await signUpFriend(service, { role: 'advertiser', referrerCode: 'FRIEND01' });
+      expect(email.sendSignupInvite).toHaveBeenCalledWith('friend@test.com', expect.any(String), {
+        role: 'advertiser',
+        referrerCode: 'FRIEND01',
+      });
     });
 
     it('hides the token outside dev/test', async () => {

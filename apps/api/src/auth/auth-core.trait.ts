@@ -15,6 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import { isActiveAccountStatus } from '../common/utils/account-status';
 import { privacyPseudonym } from '../common/utils/privacy-hash';
 import { PrismaService } from '../config/prisma.service';
+import type { SignupInviteIntent } from '../email/email.service';
 import { audienceIncludes, SignupInvitePayload, TokenPayload } from './auth.constants';
 import { AuthEmailTrait } from './auth-email.trait';
 import { AuthSessionTrait } from './auth-session.trait';
@@ -74,7 +75,7 @@ export class AuthCoreTrait {
       ? await this.verifySignupInvite(dto.inviteToken, email, admission === 'invited')
       : false;
     if (admission === 'invited' && !inboxProven) {
-      return this.mailSignupInvite(email);
+      return this.mailSignupInvite(email, { role: dto.role, referrerCode: dto.referrerCode });
     }
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const { user } = await this.withReferralCodeRetry((referralCode) =>
@@ -163,7 +164,7 @@ export class AuthCoreTrait {
    * is created here. In dev/test the token is also returned (like email
    * verification) so automated suites can follow the link.
    */
-  private async mailSignupInvite(email: string) {
+  private async mailSignupInvite(email: string, intent: SignupInviteIntent) {
     const token = await this.jwt.signAsync(
       {
         email,
@@ -173,7 +174,7 @@ export class AuthCoreTrait {
       },
       { algorithm: 'RS256', expiresIn: '24h' },
     );
-    const result = await this.email.sendSignupInvite(email, token);
+    const result = await this.email.sendSignupInvite(email, token, intent);
     if (!result.delivered) {
       throw new ServiceUnavailableException(
         'We could not email your invite link right now. Please try again shortly.',

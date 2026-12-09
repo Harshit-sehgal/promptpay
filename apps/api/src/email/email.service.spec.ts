@@ -56,6 +56,23 @@ describe('EmailService CTA link safety', () => {
     expect(msg.text).toMatch(/No account exists yet/);
   });
 
+  it('keeps the account type and referral code in the invite link', () => {
+    // Without them the link opens a developer signup with no referrer, and an
+    // invited advertiser or referred developer finishes with the wrong account.
+    const msg = (
+      service() as unknown as {
+        buildSignupInvite: (
+          to: string,
+          token: string,
+          intent: { role?: string; referrerCode?: string },
+        ) => { text: string; html: string };
+      }
+    ).buildSignupInvite('u@example.com', 'tok', { role: 'advertiser', referrerCode: 'AB&C' });
+    expect(msg.text).toContain(
+      'https://www.ateva.test/auth/signup?invite=tok&role=advertiser&ref=AB%26C',
+    );
+  });
+
   it('refuses a javascript: href', () => {
     // The attack the raw interpolation allowed: a builder passing a URL whose
     // scheme executes when the recipient clicks it.
