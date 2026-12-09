@@ -103,11 +103,16 @@ function setStartAtLogin(on) {
       fs.mkdirSync(dir, { recursive: true });
       // Desktop Entry spec: escape " ` $ \ inside quotes, then double every backslash
       // (the general string escape runs first when read), and double %.
-      const q = (p) =>
-        `"${p
-          .replace(/[\\"`$]/g, '\\$&')
-          .replace(/\\/g, '\\\\')
-          .replace(/%/g, '%%')}"`;
+      // Both escape layers are folded into one lookup so each character is escaped
+      // exactly once: \ -> \\\\, " -> \\", ` -> \\`, $ -> \\$, % -> %%.
+      const DESKTOP_EXEC_ESCAPES = {
+        '\\': '\\\\\\\\',
+        '"': '\\\\"',
+        '`': '\\\\`',
+        $: '\\\\$',
+        '%': '%%',
+      };
+      const q = (p) => `"${p.replace(/[\\"`$%]/g, (c) => DESKTOP_EXEC_ESCAPES[c])}"`;
       const exec = app.isPackaged
         ? q(process.execPath)
         : `${q(process.execPath)} ${q(app.getAppPath())}`;

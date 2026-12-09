@@ -88,6 +88,16 @@ Owner items, settled from the code on 2026-12-09:
   deposit sessions unless the `deposits/global` runtime flag is on, and it
   defaults to off (`runtime-config.service.ts` `isDepositsEnabled`).
 
+## Resolved 2026-12-09 — CodeQL double-escaping alert in the widget demo
+
+CodeQL (`js/double-escaping`, high) failed PR #181 on
+`demos/desktop-widget/main.js`: the XDG autostart `Exec=` quoting ran two
+chained `.replace()` passes (spec quoting, then backslash doubling). The two
+layers now run as one lookup-table replacement, so each character is escaped
+once. Output is byte-identical to the old two-pass version; checked with node
+on paths containing backslashes, quotes, backticks, `$`, `%`, spaces
+and an empty string.
+
 ## Scheduled production backup (2026-12-09)
 
 `.github/workflows/backup.yml` dumps the production schema daily at 03:17 UTC
