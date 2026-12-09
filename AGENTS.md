@@ -1015,9 +1015,9 @@ The repository-safe Waves 1–5 foundation from ADR-0008 is now implemented in
 shadow mode. The work is additive and does not change existing wait,
 impression, billing, reward, payout, attestation, or ledger authorization.
 
-- **101 migrations.** This is the current on-disk migration count after the
-  additive People notes/tags migration (the adaptive-attention migration had
-  brought it to 100); older dated snapshots below retain the counts that were
+- **102 migrations.** This is the current on-disk migration count after the
+  additive `20261208000000_totp_last_step` migration (People notes/tags had
+  brought it to 101); older dated snapshots below retain the counts that were
   true when they were written.
 
 - Versioned protocol and Prisma contracts cover policy versions, immutable
