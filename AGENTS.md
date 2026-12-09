@@ -111,10 +111,13 @@ Postgres) and now drops Prisma-only URL parameters (`schema`, `pgbouncer`, ...)
 that libpq rejects. Rehearsed locally against a throwaway Postgres 17 with a
 Supabase-like `auth` schema: dump, decrypt, restore and `verify-backup.mjs`
 passed (62 tables, ledger invariant), the `auth` schema stayed out, and a wrong
-password failed the run with nothing uploaded. Not yet run against production:
-it needs the owner to create the environment with `BACKUP_DATABASE_URL`
-(session pooler) and `BACKUP_AGE_RECIPIENT`, merge to `main`, and run it once.
-Setup: `docs/ops/backup-restore-runbook.md` §3.1.
+password failed the run with nothing uploaded. On `main` since PR #181
+(`a7aa032`). The `production-backup` environment exists with
+`BACKUP_AGE_RECIPIENT` set; the private key is on the owner's machine at
+`~/.config/ateva/ateva-backup.key` and must also be stored offline. Not yet run
+against production: the owner still has to add `BACKUP_DATABASE_URL` (session
+pooler, `:5432`) and run the workflow once by hand. Setup:
+`docs/ops/backup-restore-runbook.md` §3.1.
 
 ## Resolved 2026-12-08 — hidden-bug sweep (web, BFF proxy, reports, storage)
 
@@ -810,8 +813,13 @@ inline `role="alert"` (the toast stays), and focus moves to the success
 (542), `src/integration/waitlist.spec.ts` (6) against a throwaway Postgres
 reached through `TEST_DATABASE_URL`, and a local browser check on the Midnight
 and Warm palettes. The new developer case in `apps/web/e2e/smoke.spec.ts` was
-not run (needs the full stack). Not yet deployed: the live web and API both
-need a release before developers see the form.
+not run (needs the full stack). Deployed 2026-12-09: the OCI API runs image
+`ateva-api:4a7cf50` (migration `20261208000000_totp_last_step` applied on
+start; the previous image stays tagged `ateva-api:d5b8014` for rollback), and
+Vercel production serves `main` at `a7aa032`. The live API accepts the form's
+`audience` field and still rejects unknown fields (probed with an invalid email,
+nothing written). The API went first on purpose: its `forbidNonWhitelisted`
+validation would have refused the new form against the old image.
 
 Also 2026-12-03: 13 API spec files used Vitest globals without importing them.
 `apps/api/tsconfig.json` excludes `**/*.spec.ts`, so the editor checked them
