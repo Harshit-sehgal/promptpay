@@ -13,6 +13,7 @@ import {
   type Tone,
 } from '@/components/dash';
 import { DeveloperGetStarted } from '@/components/developer-get-started';
+import { earningsAreLive, useWaitLaunchMode } from '@/components/launch-mode-banner';
 import SandboxCreditPanel from '@/components/sandbox-credit-panel';
 import { getErrorMessage } from '@/lib/api/errors';
 import { developerApi, referralApi } from '@/lib/api/services';
@@ -65,19 +66,20 @@ interface StatItem {
   chip?: boolean;
 }
 
-function trustConfig(level: string): { label: string; tone: Tone; width: string } {
+function trustConfig(level: string): { label: string; tone: Tone } {
   switch (level) {
     case 'high_trust':
-      return { label: 'High trust', tone: 'ok', width: '90%' };
+      return { label: 'High trust', tone: 'ok' };
     case 'normal':
-      return { label: 'Normal', tone: 'neutral', width: '60%' };
+      return { label: 'Normal trust', tone: 'neutral' };
     case 'low_trust':
-      return { label: 'Low trust', tone: 'warn', width: '30%' };
+      return { label: 'Low trust', tone: 'warn' };
     case 'restricted':
+      return { label: 'Restricted', tone: 'bad' };
     case 'banned':
-      return { label: level.replace('_', ' '), tone: 'bad', width: '10%' };
+      return { label: 'Banned', tone: 'bad' };
     default:
-      return { label: 'New', tone: 'neutral', width: '15%' };
+      return { label: 'New account', tone: 'neutral' };
   }
 }
 
@@ -104,6 +106,8 @@ export default function DeveloperDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const { mode: launchMode } = useWaitLaunchMode();
+  const earningsLive = earningsAreLive(launchMode);
 
   const loadDashboard = async () => {
     setLoading(true);
@@ -136,20 +140,10 @@ export default function DeveloperDashboard() {
 
     return [
       {
-        label: 'Available payout',
+        label: 'Available balance',
         value: moneyBreakdown(data.availableForPayoutByCurrency, data.availableForPayoutMinor),
         detail: 'Minimum payout applies per currency',
         chip: true,
-      },
-      {
-        label: 'Estimated today',
-        value: moneyBreakdown(data.estimatedEarningsByCurrency, data.estimatedEarnings),
-        detail: 'Live earning estimate',
-      },
-      {
-        label: 'Confirmed',
-        value: moneyBreakdown(data.confirmedEarningsByCurrency, data.confirmedEarnings),
-        detail: 'Ready after hold checks',
       },
       {
         label: 'Lifetime',
@@ -169,17 +163,7 @@ export default function DeveloperDashboard() {
 
   return (
     <>
-      <PageHeader
-        title="Dashboard"
-        actions={
-          <>
-            <ActionLink href="/developer/settings">Settings</ActionLink>
-            <ActionLink href="/developer/payouts" variant="primary">
-              Payouts
-            </ActionLink>
-          </>
-        }
-      />
+      <PageHeader title="Overview" />
 
       {/* A-090: activation path. Self-hides once a client has connected, so it
           guides a new developer without becoming permanent furniture. */}
@@ -223,45 +207,7 @@ export default function DeveloperDashboard() {
         <>
           <SandboxCreditPanel />
 
-          <Panel label="Account status">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-2">
-                <Pill tone={data.settings?.adsEnabled ? 'ok' : 'warn'}>
-                  {data.settings?.adsEnabled ? 'Ads enabled' : 'Ads paused'}
-                </Pill>
-                <Pill tone={data.settings?.quietMode ? 'neutral' : 'ok'}>
-                  {data.settings?.quietMode
-                    ? `Quiet ${data.settings.quietModeStart || '22:00'}-${data.settings.quietModeEnd || '08:00'}`
-                    : 'Quiet mode off'}
-                </Pill>
-                <Pill>{`${data.settings?.maxAdsPerHour ?? 6} ads/hour cap`}</Pill>
-                <Pill tone={data.payoutHoldStatus.isHeld ? 'warn' : 'ok'}>
-                  {data.payoutHoldStatus.isHeld ? 'Payout hold active' : 'Payout clear'}
-                </Pill>
-                {hasThresholdAmount(data.recoveryDebtByCurrency, data.recoveryDebtMinor, 1n) && (
-                  <Pill tone="warn">
-                    {`Recovery debt ${moneyBreakdown(data.recoveryDebtByCurrency, data.recoveryDebtMinor)}`}
-                  </Pill>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {data.payoutHoldStatus.isHeld && (
-                  <ActionLink href="/developer/trust">Improve trust</ActionLink>
-                )}
-                {hasThresholdAmount(
-                  data.availableForPayoutByCurrency,
-                  data.availableForPayoutMinor,
-                  1000n,
-                ) && (
-                  <ActionLink href="/developer/payouts" variant="primary">
-                    Request payout
-                  </ActionLink>
-                )}
-              </div>
-            </div>
-          </Panel>
-
-          <div className="dash-grid dash-grid--4">
+          <div className="dash-grid dash-grid--2">
             {stats.map(({ label, value, detail, chip }) => (
               <Panel key={label} label={label}>
                 <Stat label={label} value={value} detail={detail} chip={chip} />
@@ -269,10 +215,32 @@ export default function DeveloperDashboard() {
             ))}
           </div>
 
+          {(data.payoutHoldStatus.isHeld ||
+            hasThresholdAmount(
+              data.availableForPayoutByCurrency,
+              data.availableForPayoutMinor,
+              1000n,
+            )) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {data.payoutHoldStatus.isHeld && (
+                <ActionLink href="/developer/trust">Improve trust</ActionLink>
+              )}
+              {hasThresholdAmount(
+                data.availableForPayoutByCurrency,
+                data.availableForPayoutMinor,
+                1000n,
+              ) && (
+                <ActionLink href="/developer/payouts" variant="primary">
+                  Request payout
+                </ActionLink>
+              )}
+            </div>
+          )}
+
           <div className="dash-grid dash-grid--wide-left">
-            <Panel label="Earnings breakdown" flush>
+            <Panel label="Earnings breakdown" flush className="self-start">
               <PanelHeader
-                title="Earnings Breakdown"
+                title="Earnings breakdown"
                 action={
                   <ActionLink href="/developer/earnings" variant="text">
                     View history
@@ -313,42 +281,56 @@ export default function DeveloperDashboard() {
               </div>
             </Panel>
 
-            <Panel label="Trust and payout status">
-              <PanelHeader title="Trust & Payout Status" />
-              <div className="flex items-center justify-between gap-3">
-                <Pill tone={trust.tone}>
-                  <span className="capitalize">{trust.label}</span>
-                </Pill>
-                <span className="dash-mono text-sm text-[var(--ink)]">{data.trustScore}/100</span>
+            <Panel label="Trust and payout status" flush className="self-start">
+              <PanelHeader title="Trust and payouts" />
+              <div className="dash-rows">
+                <div className="flex items-center justify-between gap-4">
+                  <p className="text-[15px] font-medium text-[var(--ink)]">Trust score</p>
+                  <p className="text-sm text-[var(--muted)]">
+                    <span className="dash-mono text-lg text-[var(--ink)]">
+                      {data.trustScore}/100
+                    </span>{' '}
+                    {trust.label}
+                  </p>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between gap-4">
+                    <p className="text-[15px] font-medium text-[var(--ink)]">Payouts</p>
+                    <Pill
+                      tone={data.payoutHoldStatus.isHeld ? 'warn' : earningsLive ? 'ok' : 'neutral'}
+                    >
+                      {data.payoutHoldStatus.isHeld
+                        ? 'Hold active'
+                        : earningsLive
+                          ? 'Ready for payouts'
+                          : 'Payouts off during beta'}
+                    </Pill>
+                  </div>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
+                    {data.payoutHoldStatus.reason ||
+                      (earningsLive
+                        ? 'No payout hold. You can request confirmed earnings once they reach the minimum.'
+                        : 'Payouts open when rewards launch.')}
+                  </p>
+                </div>
               </div>
-              <div
-                className="mt-4 h-1.5 overflow-hidden rounded-full bg-[var(--hair)]"
-                role="presentation"
-              >
-                <div
-                  className="h-full rounded-full bg-[var(--ink)] transition-all duration-700 motion-reduce:transition-none"
-                  style={{ width: trust.width }}
-                />
-              </div>
-              <div className="mt-5">
-                <Notice
-                  tone={data.payoutHoldStatus.isHeld ? 'warn' : 'ok'}
-                  title={data.payoutHoldStatus.isHeld ? 'Hold active' : 'Ready for payouts'}
-                >
-                  {data.payoutHoldStatus.reason ||
-                    'No active payout hold. Confirmed earnings can be requested once the threshold is met.'}
-                </Notice>
-              </div>
-              <div className="mt-5 grid gap-1">
-                {[
-                  { label: 'Trust details', href: '/developer/trust' },
-                  { label: 'Extension settings', href: '/developer/settings' },
-                  { label: 'Payout methods', href: '/developer/payouts' },
-                ].map((item) => (
-                  <ActionLink key={item.href} href={item.href} variant="text">
-                    {item.label}
-                  </ActionLink>
-                ))}
+              <div className="px-[22px] pb-5">
+                {hasThresholdAmount(data.recoveryDebtByCurrency, data.recoveryDebtMinor, 1n) && (
+                  <p className="mt-4 text-sm text-[var(--copy)]">
+                    {`Recovery debt ${moneyBreakdown(data.recoveryDebtByCurrency, data.recoveryDebtMinor)}`}
+                  </p>
+                )}
+                <div className="mt-5 grid justify-items-start gap-1">
+                  {[
+                    { label: 'Trust details', href: '/developer/trust' },
+                    { label: 'Ad settings', href: '/developer/settings' },
+                    { label: 'Payout methods', href: '/developer/payouts' },
+                  ].map((item) => (
+                    <ActionLink key={item.href} href={item.href} variant="text">
+                      {item.label}
+                    </ActionLink>
+                  ))}
+                </div>
               </div>
             </Panel>
           </div>
@@ -356,7 +338,7 @@ export default function DeveloperDashboard() {
           {referral && (
             <Panel label="Referral program" flush>
               <PanelHeader
-                title="Referral Program"
+                title="Referral program"
                 action={
                   <ActionLink href="/developer/referral" variant="text">
                     View details
@@ -365,7 +347,12 @@ export default function DeveloperDashboard() {
               />
               <div className="grid gap-0 divide-y divide-[var(--hair)] md:grid-cols-3 md:divide-x md:divide-y-0">
                 <div className="px-[22px] py-5">
-                  <Stat label="Code" value={referral.referralCode || 'N/A'} />
+                  <Stat
+                    label="Code"
+                    value={
+                      referral.referralCode || <span className="text-[var(--muted)]">None yet</span>
+                    }
+                  />
                 </div>
                 <div className="px-[22px] py-5">
                   <Stat label="Referrals" value={referral.referralCount} />
@@ -397,24 +384,19 @@ export default function DeveloperDashboard() {
             </Panel>
           )}
 
-          <Panel label="Reward schedule" flush>
-            <PanelHeader title="Reward schedule" />
-            <div className="px-[22px] pt-4">
-              <Notice tone="warn">
-                Rewards are disabled during the private beta. Nothing accrues yet.
-              </Notice>
-            </div>
+          <Panel label="If rewards launch" flush>
+            <PanelHeader title="If rewards launch" />
             <div className="grid gap-0 divide-y divide-[var(--hair)] md:grid-cols-3 md:divide-x md:divide-y-0">
               {[
                 {
-                  label: 'Set independently',
+                  label: 'Your share',
                   detail:
-                    "If rewards launch, the rate is 60% of the qualifying bid for a verified impression. Ateva owes that amount; it is not a claim on the advertiser's payment, which settles to Ateva in full.",
+                    "At launch, the rate is 60% of the qualifying bid for a verified impression. Ateva owes that amount; it is not a claim on the advertiser's payment, which settles to Ateva in full.",
                 },
                 {
-                  label: 'Paid separately',
+                  label: 'Paid by Ateva',
                   detail:
-                    'An advertiser payment settles in full to Ateva. Your compensation is a separate payment through an approved fiat payout provider.',
+                    'An advertiser payment settles in full to Ateva. Your compensation is a separate payment through an approved payout provider.',
                 },
                 {
                   label: 'Verified first',

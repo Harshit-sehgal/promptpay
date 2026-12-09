@@ -55,7 +55,7 @@ export default function ReferralPage() {
     <>
       <PageHeader
         title="Referrals"
-        lede="Invite developers now; referral rewards begin only after the independently attested earnings launch."
+        lede="Invite developers now. Referral rewards start when earnings launch."
       />
 
       {loading && (
@@ -121,9 +121,7 @@ export default function ReferralPage() {
           <Panel label="Referral history" flush>
             <PanelHeader title="Referral history" />
             {data.referrals.length === 0 ? (
-              <p className="py-8 text-center text-sm text-[var(--muted)]">
-                No referrals yet. Share your link to grow the beta.
-              </p>
+              <p className="py-10 text-center text-sm text-[var(--muted)]">No referrals yet.</p>
             ) : (
               <div
                 className="overflow-x-auto"
@@ -154,7 +152,7 @@ export default function ReferralPage() {
                         <td>
                           <StatusBadge status={r.status} />
                         </td>
-                        <td>{formatDate(r.createdAt)}</td>
+                        <td className="whitespace-nowrap">{formatDate(r.createdAt)}</td>
                         <td className="dash-mono text-right text-[var(--ink)]">
                           {r.rewards.length > 0
                             ? formatCurrencyBreakdown(

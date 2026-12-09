@@ -27,7 +27,6 @@ import { StepUpProvider } from '@/components/step-up-provider';
 const ADVERTISER_NAV = [
   { label: 'Overview', href: '/advertiser' },
   { label: 'Campaigns', href: '/advertiser/campaigns' },
-  { label: 'Create campaign', href: '/advertiser/campaigns/new' },
   { label: 'Reports', href: '/advertiser/reports' },
   { label: 'Billing', href: '/advertiser/billing' },
   { label: 'Settings', href: '/advertiser/settings' },

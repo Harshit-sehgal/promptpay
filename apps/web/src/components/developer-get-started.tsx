@@ -45,7 +45,7 @@ function CodeLine({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--hair)] bg-[var(--page)] px-3 py-2">
-      <code className="dash-mono overflow-x-auto text-xs whitespace-nowrap text-[var(--ink)]">
+      <code className="dash-code min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-xs text-[var(--ink)] [scrollbar-width:none] max-md:[mask-image:linear-gradient(to_right,#000_calc(100%-20px),transparent)]">
         {children}
       </code>
       <button
@@ -125,10 +125,11 @@ export function DeveloperGetStarted() {
         Your account is ready, but nothing is reporting yet. Ateva detects AI wait states from a
         client running on your machine. Install one below, sign in, and this dashboard will start
         showing verified activity.
+        {!CLIENTS_PUBLISHED && ' Both clients are built from source during the private beta.'}
       </p>
 
-      <div className="mt-5 grid gap-5 md:grid-cols-2">
-        <div className="min-w-0 rounded-xl border border-[var(--hair)] p-4">
+      <div className="mt-5 grid gap-6 md:grid-cols-2">
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold text-[var(--ink)]">VS Code extension</h3>
           <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
             Detects wait states in VS Code, Cursor, Windsurf, and Cline.
@@ -143,16 +144,17 @@ export function DeveloperGetStarted() {
               Install from Marketplace
             </a>
           ) : (
-            <p className="mt-3 rounded-lg border border-[var(--hair)] bg-[var(--page)] px-3 py-2 text-xs leading-5 text-[var(--copy)]">
-              Not yet published to the Marketplace. Build it locally with{' '}
-              <code className="text-[11px]">pnpm --filter ateva-vscode package</code> and install
-              the resulting <code className="text-[11px]">.vsix</code> via{' '}
-              <span className="whitespace-nowrap">Extensions → Install from VSIX…</span>
-            </p>
+            <div className="mt-3 space-y-2">
+              <CodeLine>pnpm --filter ateva-vscode package</CodeLine>
+              <p className="text-[13px] leading-5 text-[var(--copy)]">
+                Then install the file with{' '}
+                <span className="whitespace-nowrap">Extensions → Install from VSIX…</span>
+              </p>
+            </div>
           )}
         </div>
 
-        <div className="min-w-0 rounded-xl border border-[var(--hair)] p-4">
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold text-[var(--ink)]">Command-line tool</h3>
           <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
             Supervises any terminal AI tool: Claude Code, Aider, Codex CLI.
@@ -161,10 +163,7 @@ export function DeveloperGetStarted() {
             {CLIENTS_PUBLISHED ? (
               <CodeLine>{CLI_INSTALL}</CodeLine>
             ) : (
-              <p className="rounded-lg border border-[var(--hair)] bg-[var(--page)] px-3 py-2 text-xs leading-5 text-[var(--copy)]">
-                Not yet published to npm. Build locally with{' '}
-                <code className="text-[11px]">pnpm --filter ateva-cli build</code>.
-              </p>
+              <CodeLine>pnpm --filter ateva-cli build</CodeLine>
             )}
             <CodeLine>{CLI_LOGIN}</CodeLine>
             <CodeLine>{CLI_RUN}</CodeLine>

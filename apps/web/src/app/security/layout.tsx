@@ -9,9 +9,9 @@ import type { Metadata } from 'next';
  * bookmark and shared link read the same string.
  */
 export const metadata: Metadata = {
-  title: 'Security — Ateva',
+  title: 'Security - Ateva',
   description:
-    'How Ateva protects accounts and payout data: encryption at rest, two-factor authentication, and abuse controls.',
+    'How Ateva protects your account: two-factor sign-in, encryption at rest and CLI credentials.',
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {

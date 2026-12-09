@@ -1,104 +1,71 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { SiteHeader } from '@/components/site-header';
+import { LegalDocument, LegalHeading } from '@/components/legal-document';
 
 export const metadata: Metadata = {
-  title: 'Advertiser Policy — Ateva',
+  title: 'Advertiser Policy - Ateva',
   description:
-    'Ateva advertiser policy — eligibility, sponsored-content guidelines, campaign billing, verified delivery, and fraud prevention.',
+    'Ateva advertiser policy: eligibility, sponsored-content guidelines, campaign billing, verified delivery, and fraud prevention.',
 };
 
 export default function AdvertiserPolicyPage() {
   return (
-    <div className="public-page min-h-screen bg-surface-50">
-      <SiteHeader />
+    <LegalDocument
+      title="Advertiser policy"
+      notice="Campaign tooling can be reviewed during the private beta. Live advertiser billing and reward payouts stay off until they are approved for production."
+    >
+      <LegalHeading>
+        <span className="mr-1.5 tabular-nums">1.</span>Eligibility
+      </LegalHeading>
+      <p>
+        Advertisers must provide accurate information and comply with applicable laws and Ateva
+        content rules. Ateva may reject or remove campaigns that fail review.
+      </p>
 
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto max-w-4xl px-5 py-16 sm:px-6 lg:py-20"
-      >
-        <h1 className="mb-8 font-serif text-4xl font-normal tracking-[-0.02em] text-surface-950 sm:text-5xl">
-          Advertiser Policy
-        </h1>
+      <LegalHeading>
+        <span className="mr-1.5 tabular-nums">2.</span>Sponsored content
+      </LegalHeading>
+      <p>
+        Sponsored units must be truthful, non-deceptive, relevant to approved developer-tool
+        environments, and visibly labelled as sponsored content. Creatives are reviewed before
+        activation.
+      </p>
 
-        <div className="mb-10 rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
-          <p className="font-semibold">Private beta</p>
-          <p className="mt-1 text-sm leading-relaxed">
-            Campaign tooling can be reviewed during beta, but live advertiser billing and reward
-            payouts stay disabled until their production approvals are complete.
-          </p>
-        </div>
+      <LegalHeading>
+        <span className="mr-1.5 tabular-nums">3.</span>Campaign billing
+      </LegalHeading>
+      <p>
+        When live billing is approved, an advertiser purchases campaign delivery from Ateva. Dodo
+        Payments processes the advertiser transaction and the payment is settled to Ateva. Dodo
+        Payments does not split that transaction with participants and does not maintain participant
+        reward balances.
+      </p>
 
-        <div className="prose prose-surface max-w-none">
-          <section className="mb-10">
-            <h2 className="text-xl font-semibold text-surface-900 mb-4">1. Eligibility</h2>
-            <p className="text-surface-600 leading-relaxed mb-4">
-              Advertisers must provide accurate information and comply with applicable laws and
-              Ateva content rules. Ateva may reject or remove campaigns that fail review.
-            </p>
-          </section>
+      <LegalHeading>
+        <span className="mr-1.5 tabular-nums">4.</span>Participant compensation
+      </LegalHeading>
+      <p>
+        Any future participant compensation is calculated independently by Ateva after eligible
+        activity is verified. It is paid from Ateva through a separate payout provider. The
+        participant reward schedule is not an ownership percentage of an individual advertiser
+        payment.
+      </p>
 
-          <section className="mb-10">
-            <h2 className="text-xl font-semibold text-surface-900 mb-4">2. Sponsored content</h2>
-            <p className="text-surface-600 leading-relaxed mb-4">
-              Sponsored units must be truthful, non-deceptive, relevant to approved developer-tool
-              environments, and visibly labeled as sponsored content. Creatives are reviewed before
-              activation.
-            </p>
-          </section>
+      <LegalHeading>
+        <span className="mr-1.5 tabular-nums">5.</span>Verified delivery and fraud
+      </LegalHeading>
+      <p>
+        Advertiser reporting uses eligible rendered impressions and clicks that pass the applicable
+        session, visibility, duplicate, budget, and fraud controls. Invalid or duplicate activity is
+        excluded from qualified delivery.
+      </p>
 
-          <section className="mb-10">
-            <h2 className="text-xl font-semibold text-surface-900 mb-4">3. Campaign billing</h2>
-            <p className="text-surface-600 leading-relaxed mb-4">
-              When live billing is approved, an advertiser purchases campaign delivery from Ateva.
-              Dodo Payments processes the advertiser transaction and the payment is settled to
-              Ateva. Dodo Payments does not split that transaction with participants and does not
-              maintain participant reward balances.
-            </p>
-          </section>
-
-          <section className="mb-10">
-            <h2 className="text-xl font-semibold text-surface-900 mb-4">
-              4. Participant compensation
-            </h2>
-            <p className="text-surface-600 leading-relaxed mb-4">
-              Any future participant compensation is calculated independently by Ateva after
-              eligible activity is verified. It is paid from Ateva through a separate payout
-              provider. The participant reward schedule is not an ownership percentage of an
-              individual advertiser payment.
-            </p>
-          </section>
-
-          <section className="mb-10">
-            <h2 className="text-xl font-semibold text-surface-900 mb-4">
-              5. Verified delivery and fraud
-            </h2>
-            <p className="text-surface-600 leading-relaxed mb-4">
-              Advertiser reporting uses eligible rendered impressions and clicks that pass the
-              applicable session, visibility, duplicate, budget, and fraud controls. Invalid or
-              duplicate activity is excluded from qualified delivery.
-            </p>
-          </section>
-
-          <section className="mb-10">
-            <h2 className="text-xl font-semibold text-surface-900 mb-4">6. Account suspension</h2>
-            <p className="text-surface-600 leading-relaxed mb-4">
-              Ateva may suspend advertiser accounts or campaigns for policy violations, fraudulent
-              activity, deceptive creatives, or attempts to bypass platform controls.
-            </p>
-          </section>
-        </div>
-
-        <div className="mt-12 pt-8 border-t border-surface-200">
-          <Link
-            href="/"
-            className="text-brand-500 hover:text-brand-600 font-medium transition-colors"
-          >
-            Return to homepage
-          </Link>
-        </div>
-      </main>
-    </div>
+      <LegalHeading>
+        <span className="mr-1.5 tabular-nums">6.</span>Account suspension
+      </LegalHeading>
+      <p>
+        Ateva may suspend advertiser accounts or campaigns for policy violations, fraudulent
+        activity, deceptive creatives, or attempts to bypass platform controls.
+      </p>
+    </LegalDocument>
   );
 }

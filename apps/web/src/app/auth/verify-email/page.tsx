@@ -33,25 +33,24 @@ function VerifyEmailContent() {
       })
       .catch((err: unknown) => {
         setState('error');
-        setMessage(getErrorMessage(err, 'Verification failed — the link may have expired.'));
+        setMessage(
+          getErrorMessage(err, 'We couldn’t verify your email. The link may have expired.'),
+        );
       });
   }, [token]);
 
   return (
     <>
-      {state === 'verifying' && <p className="text-surface-500 text-sm">Verifying your email...</p>}
+      {state === 'verifying' && <p className="text-surface-500 text-sm">Verifying your email…</p>}
       {state === 'success' && (
-        <div className="bg-surface-100 border border-surface-200 rounded-xl p-4">
-          <p className="text-surface-800 text-sm">{message}</p>
-        </div>
+        <p role="status" className="text-surface-800 text-sm leading-6">
+          {message}
+        </p>
       )}
       {state === 'error' && (
-        <div className="bg-red-50 border border-red-200/60 rounded-xl p-4">
-          {/* red-600 on the red-50 panel measures 4.36:1 — just under the 4.5:1
-              WCAG AA threshold, which is exactly the kind of near-miss no one
-              catches by eye. red-700 clears it at 5.91:1. */}
-          <p className="text-red-700 text-sm">{message}</p>
-        </div>
+        <p role="alert" className="text-red-700 text-sm leading-6">
+          {message}
+        </p>
       )}
     </>
   );
@@ -61,21 +60,21 @@ export default function VerifyEmailPage() {
   return (
     <AuthShell>
       <div className="w-full max-w-md">
-        <div className="auth-form-frame rounded-3xl border border-surface-200/70 bg-white p-6 sm:p-8 lg:rounded-none lg:border-0 lg:p-0">
-          <h1 className="mb-6 font-serif text-[26px] font-normal tracking-tight text-surface-950">
-            Email verification
+        <div className="auth-form-frame">
+          <h1 className="mb-6 font-serif text-[26px] font-normal text-surface-950">
+            Verify your email
           </h1>
 
-          <Suspense fallback={<p className="text-surface-500 text-sm">Loading...</p>}>
+          <Suspense fallback={<p className="text-surface-500 text-sm">Loading…</p>}>
             <VerifyEmailContent />
           </Suspense>
 
           <p className="text-surface-500 text-sm text-center mt-7">
             <Link
               href="/auth/login"
-              className="text-brand-500 hover:text-brand-600 font-medium transition-colors"
+              className="text-brand-500 underline underline-offset-2 hover:text-brand-600 font-medium transition-colors"
             >
-              Go to sign in
+              Back to sign in
             </Link>
           </p>
         </div>

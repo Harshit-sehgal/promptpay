@@ -1,0 +1,1254 @@
+/* Homepage, after the ChronoTask landing page layout: a dotted canvas with real
+   product objects around a centred two-tone headline, a three-step row over a
+   product screen on a colour panel, then a bento of cards. Every colour comes
+   from the palette tokens in globals.css, so Sunny and Midnight both follow. */
+
+.home-page {
+  --canvas: color-mix(in srgb, var(--ink) 4%, var(--page));
+  --edge: color-mix(in srgb, var(--ink) 9%, transparent);
+  --tile-shadow:
+    0 1px 0 color-mix(in srgb, var(--solid) 80%, transparent) inset,
+    0 18px 36px -18px rgb(0 0 0 / 0.28), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+  --radius-lg: 28px;
+  /* Apple's type, from the site-wide system stacks in globals.css. */
+  --apple-display: var(--sys-display);
+  --apple-text: var(--sys-text);
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--apple-text);
+}
+
+.home-page main {
+  overflow-x: clip;
+}
+
+.home-page :focus-visible {
+  outline-color: var(--ink) !important;
+}
+
+.home-page .home-inner {
+  position: relative;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4vw, 48px);
+}
+
+/* ---- Shared pieces --------------------------------------------------- */
+
+.home-page .home-clock {
+  display: inline-block;
+  padding: 0 0.12em;
+  border-radius: 0.18em;
+  font-family: var(--apple-display);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.home-page .home-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 16px;
+  box-shadow: none;
+}
+
+/* Hover darkens the accent; the anchored sections clear the header. */
+.home-page .home-btn:hover {
+  filter: brightness(0.92);
+}
+
+.home-page :is(#how-it-works, #privacy, #sponsors, #waitlist) {
+  scroll-margin-top: 88px;
+}
+
+.home-page .section-head {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  text-align: center;
+}
+
+.home-page .section-head h2 {
+  max-width: 14em;
+  margin: 0;
+  font-size: clamp(36px, 5vw, 60px);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+
+.home-page .section-head .home-lede {
+  margin: 0;
+  color: var(--copy);
+}
+
+.home-page .section-head .home-lede a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-page .home-section {
+  padding: clamp(72px, 10vw, 120px) 0 0;
+}
+
+/* ---- Hero ------------------------------------------------------------- */
+
+.home-page .home-hero {
+  display: block;
+  min-height: 0;
+  padding: 84px 12px 0;
+}
+
+.home-page .hero-canvas {
+  position: relative;
+  overflow: hidden;
+  min-height: min(calc(100svh - 96px), 820px);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-lg);
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ink) 11%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 14px 14px;
+}
+
+.home-page .hero-copy {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  max-width: 900px;
+  padding: 72px 24px;
+  text-align: center;
+}
+
+.home-page .hero-mark {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin-bottom: 28px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--solid);
+  box-shadow: var(--tile-shadow);
+  color: var(--ink);
+  font:
+    800 46px/1 var(--font-display),
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+
+.home-page .hero-title {
+  margin: 0;
+  font-size: clamp(44px, 7vw, 88px);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+}
+
+.home-page .hero-title__quiet {
+  color: var(--quiet);
+}
+
+.home-page .hero-title .home-clock {
+  margin-left: 0.04em;
+  color: var(--focal);
+  background: none;
+}
+
+.home-page .hero-lede {
+  max-width: 34em;
+  margin: 28px 0 0;
+  color: var(--copy);
+  font-size: 18px;
+  line-height: 1.55;
+}
+
+.home-page .hero-actions {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.home-page .hero-sub {
+  color: var(--copy);
+  font-size: 14px;
+}
+
+/* The objects around the headline. */
+.home-page .hero-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.home-page .hero-backdrop svg {
+  width: 1em;
+  height: 1em;
+}
+
+.home-page .hero-tile {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--solid);
+  box-shadow: var(--tile-shadow);
+  font-size: 40px;
+}
+
+.home-page .hero-tile--check {
+  top: 190px;
+  left: 6%;
+  transform: rotate(-6deg);
+  color: var(--solid);
+}
+
+.home-page .hero-tile--check svg {
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--happy-accent);
+  color: var(--on-happy-accent);
+}
+
+/* Positioned on the sponsor folder's top-left corner (it is a child of the
+   folder, so it inherits the folder's zoom and 5deg tilt). */
+.home-page .hero-tile--timer {
+  top: -36px;
+  left: -44px;
+  transform: rotate(-1deg);
+  color: var(--ink);
+}
+
+.home-page .hero-note {
+  position: absolute;
+  top: 44px;
+  left: 4%;
+  width: 210px;
+  padding: 30px 20px 34px;
+  background: var(--c1);
+  box-shadow: var(--tile-shadow);
+  color: #1c1a14;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+  transform: rotate(4deg);
+}
+
+.home-page .hero-note__pin {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--c3);
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.25);
+}
+
+.home-page .hero-folder {
+  position: absolute;
+  width: 300px;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 6px 20px 20px 20px;
+  background: color-mix(in srgb, var(--solid) 82%, var(--canvas));
+  box-shadow: var(--tile-shadow);
+  font-size: 14px;
+  color: var(--copy);
+}
+
+/* The folder tab. */
+.home-page .hero-folder::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: -1px;
+  width: 42%;
+  height: 14px;
+  border: 1px solid var(--edge);
+  border-bottom: 0;
+  border-radius: 10px 14px 0 0;
+  background: inherit;
+}
+
+.home-page .hero-folder__title {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.home-page .hero-folder--sponsor {
+  top: 110px;
+  right: 20px;
+  transform: rotate(5deg);
+}
+
+.home-page .hero-folder--agent {
+  bottom: 24px;
+  left: 5%;
+  transform: rotate(-3deg);
+}
+
+.home-page .hero-folder--never {
+  right: 7%;
+  bottom: 24px;
+  transform: rotate(3deg);
+}
+
+.home-page .hero-ad {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--solid);
+  line-height: 1.4;
+}
+
+.home-page .hero-ad strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.home-page .hero-ad__time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  margin-top: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c2) 35%, var(--solid));
+  color: var(--ink);
+  font-family: var(--apple-text);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.home-page .hero-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--solid);
+  color: var(--ink);
+  font-family: var(--apple-text);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+.home-page .hero-row--status {
+  color: var(--copy);
+}
+
+.home-page .hero-row__badge {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--c1);
+  color: #1c1a14;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.home-page .hero-row__badge.is-done {
+  background: var(--c4);
+}
+
+.home-page .hero-icons {
+  display: flex;
+  gap: 10px;
+}
+
+.home-page .hero-icons span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 70px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--solid);
+  box-shadow: var(--tile-shadow);
+  color: var(--quiet);
+  font-size: 30px;
+}
+
+.home-page .hero-icons span::after {
+  content: '';
+  position: absolute;
+  width: 64%;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--happy-accent);
+  transform: rotate(-40deg);
+}
+
+/* ---- How it works ----------------------------------------------------- */
+
+.home-page .steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 56px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--edge);
+}
+
+.home-page .steps li {
+  position: relative;
+  padding: 28px 40px 36px;
+  border-left: 1px solid var(--edge);
+}
+
+.home-page .steps li:last-child {
+  border-right: 1px solid var(--edge);
+}
+
+/* The dots where the column rules meet the top rule. */
+.home-page .steps li::before,
+.home-page .steps li:last-child::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--page);
+}
+
+.home-page .steps li:last-child::after {
+  left: auto;
+  right: -6px;
+}
+
+.home-page .steps svg {
+  width: 26px;
+  height: 26px;
+  color: var(--happy-accent);
+}
+
+.home-page .steps__time {
+  display: block;
+  margin-top: 14px;
+  font-family: var(--apple-text);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.home-page .steps p {
+  max-width: 17em;
+  margin: 6px 0 0;
+  color: var(--copy);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.home-page .showcase {
+  position: relative;
+  padding: 56px 48px 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: linear-gradient(
+    to bottom,
+    var(--c2) 70%,
+    color-mix(in srgb, var(--c2) 0%, var(--page))
+  );
+}
+
+.home-page .showcase__float {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--solid);
+  box-shadow: var(--tile-shadow);
+}
+
+.home-page .showcase__float--left {
+  top: 46%;
+  left: -26px;
+  transform: rotate(-8deg);
+  font: 500 32px/1 var(--apple-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+}
+
+.home-page .showcase__float--right {
+  top: -22px;
+  right: -20px;
+  transform: rotate(8deg);
+}
+
+.home-page .showcase__float--right svg {
+  width: 44px;
+  height: 44px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--c4);
+  color: #1c1a14;
+}
+
+.home-page .app {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--canvas);
+  font-size: 14px;
+}
+
+.home-page .app__side {
+  padding: 22px 16px;
+  border-right: 1px solid var(--edge);
+  background: var(--solid);
+}
+
+.home-page .app__brand {
+  margin: 0 0 22px;
+  font:
+    800 20px var(--font-display),
+    sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.home-page .app__label {
+  margin: 0 0 8px;
+  color: var(--quiet);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.home-page .app__item {
+  margin: 0 0 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--copy);
+}
+
+.home-page .app__item.is-active {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.home-page .app__main {
+  padding: 26px;
+}
+
+.home-page .app__hello {
+  margin: 0 0 20px;
+  font-size: 30px;
+  letter-spacing: -0.02em;
+}
+
+.home-page .app__hello span {
+  color: var(--quiet);
+}
+
+.home-page .app__grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1.2fr;
+  grid-template-rows: auto auto;
+  gap: 14px;
+}
+
+.home-page .app__panel {
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--solid);
+}
+
+.home-page .app__panel--todo {
+  grid-row: span 2;
+}
+
+.home-page .app__panel--ad {
+  grid-column: span 2;
+}
+
+.home-page .app__panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.home-page .app__panel-title svg {
+  width: 16px;
+  height: 16px;
+}
+
+.home-page .app__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--edge);
+  color: var(--ink);
+}
+
+.home-page .app__check span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+}
+
+.home-page .app__check.is-done {
+  color: var(--copy);
+}
+
+.home-page .app__check.is-done span {
+  border-color: transparent;
+  background: var(--happy-accent);
+  color: var(--on-happy-accent);
+}
+
+.home-page .app__check svg {
+  width: 12px;
+  height: 12px;
+}
+
+.home-page .app__time {
+  margin: 14px 0 0;
+  font: 200 60px/1 var(--apple-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  letter-spacing: -0.05em;
+  text-align: center;
+}
+
+.home-page .app__panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--copy);
+  line-height: 1.9;
+}
+
+.home-page .app__ad {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  color: var(--copy);
+}
+
+.home-page .app__ad strong {
+  color: var(--ink);
+}
+
+/* ---- Privacy and sponsors bento -------------------------------------- */
+
+.home-page .feature-frame {
+  padding: 56px 48px 48px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-lg);
+  background: var(--canvas);
+}
+
+.home-page .bento {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 20px;
+  margin-top: 44px;
+}
+
+.home-page .bento--sponsors {
+  grid-template-columns: 1.6fr 1fr;
+  margin-top: 0;
+}
+
+.home-page .bento--desktop {
+  grid-template-columns: 1fr;
+  margin-top: 0;
+}
+
+.home-page .bento__card {
+  display: grid;
+  align-content: end;
+  gap: 8px;
+  padding: 28px;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  background: var(--solid);
+  text-align: center;
+}
+
+.home-page .bento__card > h3 {
+  margin: 18px 0 0;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.home-page .bento__card > p {
+  max-width: 26em;
+  margin: 0 auto;
+  color: var(--copy);
+  line-height: 1.5;
+}
+
+.home-page .bento__visual {
+  display: grid;
+  place-items: center;
+  min-height: 230px;
+}
+
+.home-page .sent-list,
+.home-page .never-list {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--canvas);
+  box-shadow: var(--tile-shadow);
+  list-style: none;
+  text-align: left;
+}
+
+.home-page .sent-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 4px;
+  color: var(--ink);
+}
+
+.home-page .sent-list svg {
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 5px;
+  background: var(--c4);
+  color: #1c1a14;
+}
+
+.home-page .never-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.home-page .never-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--canvas);
+  box-shadow: var(--tile-shadow);
+  color: var(--copy);
+}
+
+.home-page .never-list svg {
+  width: 22px;
+  height: 22px;
+  color: var(--quiet);
+}
+
+.home-page .never-list s {
+  text-decoration-color: var(--happy-accent);
+  text-decoration-thickness: 2px;
+}
+
+.home-page .bento__card--split {
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 24px;
+  text-align: left;
+}
+
+.home-page .bento__text {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+}
+
+.home-page .bento__text h2 {
+  margin: 0;
+  font-size: clamp(28px, 3vw, 38px);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.home-page .bento__text .home-lede {
+  margin: 0;
+  color: var(--copy);
+  font-size: 16px;
+}
+
+.home-page .bento__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--solid);
+  box-shadow: var(--tile-shadow);
+  color: var(--happy-accent);
+}
+
+.home-page .bento__visual--ad {
+  height: 100%;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--c2) 30%, var(--solid));
+}
+
+.home-page .home-card {
+  display: grid;
+  gap: 4px;
+  width: min(100%, 300px);
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--solid);
+  box-shadow: var(--tile-shadow);
+  color: var(--copy);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.home-page .home-card strong {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.home-page .home-card__row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--edge);
+  color: var(--copy);
+  font-family: var(--apple-text);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.home-page .home-card__row svg {
+  width: 12px;
+  height: 12px;
+  vertical-align: -1px;
+}
+
+.home-page .bento__card--empty {
+  align-content: center;
+  justify-items: center;
+  border: 2px dashed var(--edge);
+  background: transparent;
+}
+
+.home-page .bento__card--empty .home-card {
+  box-shadow: none;
+}
+
+.home-page .bento__caption {
+  margin: 12px 0 0;
+  color: var(--copy);
+  font-size: 13px;
+}
+
+/* ---- Close ------------------------------------------------------------ */
+
+.home-page .home-close {
+  padding: clamp(72px, 10vw, 120px) 0 64px;
+}
+
+.home-page .close-panel {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  padding: 64px 24px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-lg);
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ink) 11%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 14px 14px;
+  text-align: center;
+}
+
+.home-page .close-panel h2 {
+  max-width: 14em;
+  margin: 0;
+  font-size: clamp(34px, 5vw, 56px);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+/* Same plain numerals as the hero clock: a pill in --solid vanished on
+   palettes where the panel is --solid too, leaving only its padding as gaps. */
+.home-page .close-panel .home-clock {
+  padding-inline: 0 0.02em;
+  background: none;
+  color: var(--focal);
+  box-shadow: none;
+  letter-spacing: -0.02em;
+}
+
+.home-page .close-action {
+  width: min(100%, 460px);
+  text-align: left;
+}
+
+.home-page .home-fine {
+  margin: 18px 0 0;
+  color: var(--copy);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---- Narrow screens -------------------------------------------------- */
+
+/* Narrower screens keep the desktop composition, scaled down in small steps
+   (zoom shrinks offsets too) so the change is gradual. On phones the scale
+   stops at 0.62 and the object text gets a larger base size to stay
+   readable, and the copy gets taller padding so the objects sit in the
+   bands above and below the headline. */
+@media (max-width: 1340px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.94;
+  }
+}
+
+@media (max-width: 1240px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.88;
+  }
+}
+
+@media (max-width: 1140px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.83;
+  }
+}
+
+@media (max-width: 1040px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.78;
+  }
+}
+
+@media (max-width: 940px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.74;
+  }
+}
+
+@media (max-width: 840px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.7;
+  }
+}
+
+@media (max-width: 740px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.66;
+  }
+}
+
+@media (max-width: 1100px) {
+  .home-page .hero-copy {
+    padding: 200px 32px 210px;
+  }
+}
+
+@media (max-width: 640px) {
+  .home-page .hero-backdrop > * {
+    zoom: 0.62;
+  }
+
+  .home-page .hero-note {
+    left: 2%;
+    width: 236px;
+    font-size: 21px;
+  }
+
+  /* Clear of the note on its left and of the canvas edge on its right. */
+  .home-page .hero-folder--sponsor {
+    right: 10px;
+  }
+
+  .home-page .hero-folder {
+    font-size: 17px;
+  }
+
+  .home-page .hero-folder__title {
+    font-size: 20px;
+  }
+
+  .home-page .hero-ad strong {
+    font-size: 19px;
+  }
+
+  .home-page .hero-ad__time {
+    font-size: 16px;
+  }
+
+  /* Too small to read at this scale, and the tiles would cover the note. */
+  .home-page .hero-tile,
+  .home-page .hero-folder--agent {
+    display: none;
+  }
+
+  .home-page .hero-copy {
+    padding: 225px 20px 190px;
+  }
+}
+
+@media (max-width: 860px) {
+  .home-page .home-hero {
+    padding-top: 76px;
+  }
+
+  .home-page .hero-canvas {
+    min-height: 0;
+  }
+
+  .home-page .steps {
+    grid-template-columns: 1fr;
+  }
+
+  .home-page .steps li,
+  .home-page .steps li:last-child {
+    padding: 22px 8px 22px 28px;
+    border-right: 0;
+    border-bottom: 1px solid var(--edge);
+  }
+
+  .home-page .showcase {
+    padding: 28px 14px 0;
+  }
+
+  .home-page .showcase__float {
+    display: none;
+  }
+
+  .home-page .app {
+    grid-template-columns: 1fr;
+  }
+
+  .home-page .app__side {
+    display: none;
+  }
+
+  .home-page .app__grid,
+  .home-page .bento,
+  .home-page .bento--sponsors,
+  .home-page .bento__card--split {
+    grid-template-columns: 1fr;
+  }
+
+  .home-page .app__panel--todo,
+  .home-page .app__panel--ad {
+    grid-row: auto;
+    grid-column: auto;
+  }
+
+  .home-page .feature-frame {
+    padding: 36px 16px 16px;
+  }
+
+  .home-page .never-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- Daylight: the reference's translucent objects and Apple type -------
+   Folders and cards are frosted, milky glass over the dotted canvas with a
+   second ghost sheet behind them; icon tiles are glossy; type follows
+   Apple's scale (80px display, 56px section heads, 17px body) with SF Pro
+   first where the system has it. */
+
+.home-page {
+  font-family: var(--apple-text);
+  font-size: 17px;
+  line-height: 1.47;
+  -webkit-font-smoothing: antialiased;
+}
+
+.home-page :is(.hero-title, .section-head h2, .close-panel h2, .bento h2) {
+  font-family: var(--apple-display);
+  font-weight: 600;
+}
+
+.home-page .hero-title {
+  font-size: clamp(44px, 6.4vw, 80px);
+  line-height: 1.05;
+  letter-spacing: -0.022em;
+}
+
+.home-page .section-head h2,
+.home-page .close-panel h2 {
+  font-size: clamp(36px, 4.6vw, 56px);
+  line-height: 1.07;
+  letter-spacing: -0.018em;
+}
+
+.home-page :is(.hero-lede, .home-lede) {
+  font-size: clamp(17px, 1.6vw, 21px);
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.home-page .home-btn {
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 980px;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.home-page .hero-canvas {
+  background-color: color-mix(in srgb, var(--ink) 3%, var(--page));
+}
+
+/* Frosted objects. */
+.home-page :is(.hero-folder, .bento__card, .app__panel, .close-panel, .home-card) {
+  border-color: var(--frost-edge);
+  background-color: var(--frost);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+}
+
+.home-page .hero-folder {
+  isolation: isolate;
+  background-color: color-mix(in srgb, var(--solid) 72%, transparent);
+  /* No backdrop blur on tilted objects: it turns them into composited layers
+     whose rotated text Chrome rasterises soft. */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* The ghost sheet: a paler copy peeking out behind each folder, drawn as an
+   offset shadow so it never paints over the folder itself. */
+.home-page .hero-folder {
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--solid) 90%, transparent) inset,
+    16px 16px 0 -2px color-mix(in srgb, var(--solid) 45%, transparent),
+    16px 16px 0 -1px var(--frost-edge),
+    0 34px 60px -30px rgb(0 0 0 / 0.25);
+}
+
+/* Glossy icon tiles: a light top, a soft lower edge, a long shadow. */
+.home-page :is(.hero-tile, .hero-mark, .showcase__float) {
+  border-color: var(--frost-edge);
+  background: linear-gradient(
+    to bottom,
+    var(--solid),
+    color-mix(in srgb, var(--solid) 88%, var(--ink) 6%)
+  );
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--solid) 95%, transparent) inset,
+    0 -2px 0 color-mix(in srgb, var(--ink) 5%, transparent) inset,
+    0 34px 50px -24px rgb(0 0 0 / 0.3),
+    0 6px 12px -6px rgb(0 0 0 / 0.12);
+}
+
+.home-page .hero-tile--check svg {
+  border-radius: 10px;
+  box-shadow: 0 6px 12px -4px color-mix(in srgb, var(--happy-accent) 60%, transparent);
+}
+
+/* The sticky note keeps its paper, with a frosted sheet behind it. */
+.home-page .hero-note {
+  box-shadow:
+    -18px 26px 0 -2px color-mix(in srgb, var(--solid) 55%, transparent),
+    -18px 26px 0 -1px var(--frost-edge),
+    0 30px 50px -26px rgb(0 0 0 / 0.3);
+}
+
+.home-page .hero-title .home-clock {
+  padding-inline: 0 0.02em;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+/* The timer tile sits on the sponsor folder's corner, as the stopwatch does
+   in the reference, so the folder title starts after it. */
+@media (min-width: 641px) {
+  .home-page .hero-folder--sponsor .hero-folder__title {
+    padding-left: 60px;
+  }
+}
+
+/* The waitlist form inside the homepage keeps Tailwind light-theme greys;
+   map them to the palette text tokens so they read in Midnight too. Form
+   fields keep their own colours: they sit on a white field. */
+.home-page
+  :is(
+    [class~='text-surface-950'],
+    [class~='text-surface-900'],
+    [class~='text-surface-800'],
+    [class~='text-surface-700']
+  ):not(input, textarea, select) {
+  color: var(--ink);
+}
+
+.home-page
+  :is([class~='text-surface-600'], [class~='text-surface-500']):not(input, textarea, select) {
+  color: var(--copy);
+}
+
+/* Every card that sits inside another card or panel takes the shared inset
+   surface (globals.css --inset), so it separates the same way in every
+   palette. Bordered ones recolour their border; the rest get a hairline
+   ring that does not change their size. */
+.home-page :is(.app__ad, .sent-list, .never-list li, .home-card) {
+  border: 1px solid var(--inset-edge);
+  background: var(--inset);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.home-page :is(.hero-ad, .hero-row, .app__item.is-active) {
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--inset-edge);
+}

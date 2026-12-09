@@ -17,9 +17,11 @@ vi.mock('@/components', () => ({
 }));
 
 vi.mock('@/lib/format', () => ({
+  humanizeEnum: (value: string) =>
+    value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' '),
   formatCurrency: (amount: bigint, currency: string) => `${currency} ${amount}`,
   formatCurrencyBreakdown: () => 'USD 100',
-  formatRelativeTime: (value: string) => value,
+  formatDate: (value: string) => value,
 }));
 
 function response(page: number, id: string) {

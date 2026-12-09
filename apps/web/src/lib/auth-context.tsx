@@ -11,7 +11,9 @@ import {
 } from 'react';
 import { ADMIN_MFA_RELOGIN_REQUIRED_KEY, isAdministratorRole } from '@/lib/admin-mfa';
 import api from '@/lib/api/client';
-import { getDashboardPath, SignupRole } from '@/lib/auth-routing';
+import { SignupRole } from '@/lib/auth-routing';
+import { removeLocal } from '@/lib/safe-storage';
+import { InviteEmailSentError, isInviteEmailSent } from '@/lib/signup-invite';
 import { twoFactorProofForInput } from '@/lib/two-factor-input';
 
 interface User {
@@ -55,6 +57,8 @@ interface SignupPayload {
   ageConfirmed?: boolean;
   termsAccepted?: boolean;
   policyVersion?: string;
+  /** The signed link mailed to an invited inbox (waitlist beta). */
+  inviteToken?: string;
 }
 
 interface AuthContextValue {
@@ -134,9 +138,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })) as { user: Record<string, unknown> };
     // The Route Handler already merged /auth/me into the user profile
     const fullUser = mapUser(data.user);
-    localStorage.setItem('lastDashboard', getDashboardPath(fullUser.role));
     if (isAdministratorRole(fullUser.role) && fullUser.twoFactorEnabled) {
-      localStorage.removeItem(ADMIN_MFA_RELOGIN_REQUIRED_KEY);
+      removeLocal(ADMIN_MFA_RELOGIN_REQUIRED_KEY);
     }
     generationRef.current += 1;
     setUser(fullUser);
@@ -147,9 +150,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const data = (await authFetch('/auth/signup', {
       ...payload,
       name: payload.name ?? '',
-    })) as { user: Record<string, unknown> };
+    })) as { user?: Record<string, unknown>; code?: unknown; message?: unknown };
+    // Waitlist beta: an invited email got a link in its inbox, not an account.
+    if (isInviteEmailSent(data)) {
+      throw new InviteEmailSentError(
+        typeof data.message === 'string'
+          ? data.message
+          : 'Check your inbox to finish creating your account.',
+      );
+    }
+    if (!data?.user) throw new Error('Signup failed: the server returned no account.');
     const fullUser = mapUser(data.user);
-    localStorage.setItem('lastDashboard', getDashboardPath(fullUser.role));
     generationRef.current += 1;
     setUser(fullUser);
     return fullUser;
@@ -175,9 +186,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : {}),
       })) as { user: Record<string, unknown> };
       const fullUser = mapUser(data.user);
-      localStorage.setItem('lastDashboard', getDashboardPath(fullUser.role));
       if (isAdministratorRole(fullUser.role) && fullUser.twoFactorEnabled) {
-        localStorage.removeItem(ADMIN_MFA_RELOGIN_REQUIRED_KEY);
+        removeLocal(ADMIN_MFA_RELOGIN_REQUIRED_KEY);
       }
       generationRef.current += 1;
       setUser(fullUser);
@@ -203,7 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // authenticated instead of believing logout succeeded while the cookies
       // (and therefore the session) are still alive.
       await api.post('/auth/logout');
-      localStorage.removeItem('lastDashboard');
+      removeLocal('lastDashboard'); // older builds wrote it; nothing reads it
       generationRef.current += 1;
       setUser(null);
     } catch (err: unknown) {

@@ -82,7 +82,7 @@ export default function AdvertisersPage() {
 
   return (
     <>
-      <PageHeader title="Advertiser overview" />
+      <PageHeader title="Overview" />
 
       {/* Hosted-checkout redirect banners */}
       {banner?.visible && (
@@ -152,25 +152,13 @@ export default function AdvertisersPage() {
               />
             </Panel>
             <Panel label="Impressions">
-              <Stat
-                label="Impressions"
-                value={formatNumber(data.totalImpressions)}
-                detail="Ad views delivered"
-              />
+              <Stat label="Impressions" value={formatNumber(data.totalImpressions)} />
             </Panel>
             <Panel label="Clicks">
-              <Stat
-                label="Clicks"
-                value={formatNumber(data.totalClicks)}
-                detail="Qualified clicks"
-              />
+              <Stat label="Clicks" value={formatNumber(data.totalClicks)} />
             </Panel>
             <Panel label="CTR">
-              <Stat
-                label="CTR"
-                value={formatPercent(data.ctr * 100, 2)}
-                detail="Click-through rate"
-              />
+              <Stat label="CTR" value={formatPercent(data.ctr * 100, 2)} />
             </Panel>
           </div>
 
@@ -194,17 +182,17 @@ export default function AdvertisersPage() {
                       <StatusBadge status={campaign.status} />
                       <p className="font-medium text-[var(--ink)]">{campaign.name}</p>
                       {campaign.status === 'approved' && !hasApprovedCreative(campaign) && (
-                        <Pill tone="warn">Needs Approved Creative</Pill>
+                        <Pill tone="warn">Needs an approved creative</Pill>
                       )}
                       {campaign.status === 'approved' &&
                         hasApprovedCreative(campaign) &&
                         campaign.budgetSpentMinor >= campaign.budgetTotalMinor && (
-                          <Pill tone="warn">Insufficient Budget</Pill>
+                          <Pill tone="warn">Budget used up</Pill>
                         )}
                     </div>
                     <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--copy)] sm:gap-6">
                       <span className="dash-mono">
-                        Budget: {formatCurrency(campaign.budgetSpentMinor, campaign.currency)} /{' '}
+                        Budget {formatCurrency(campaign.budgetSpentMinor, campaign.currency)} of{' '}
                         {formatCurrency(campaign.budgetTotalMinor, campaign.currency)}
                       </span>
                       <span className="uppercase">{campaign.bidType}</span>
@@ -227,14 +215,9 @@ export default function AdvertisersPage() {
             )}
           </Panel>
 
-          <Panel>
-            <PanelHeader title="Invalid traffic protection" />
-            <p className="text-sm text-[var(--copy)]">
-              All impressions require a 5-second minimum visible duration, validated device
-              fingerprint, and cleared fraud checks. Suspicious traffic is automatically flagged and
-              excluded from billing.
-            </p>
-          </Panel>
+          <p className="text-sm text-[var(--muted)]">
+            Impressions that fail traffic checks are not counted.
+          </p>
         </>
       )}
     </>

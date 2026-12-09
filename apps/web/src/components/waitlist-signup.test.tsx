@@ -85,6 +85,28 @@ describe('WaitlistSignup', () => {
     await waitFor(() => expect(document.activeElement).toBe(status));
   });
 
+  it('lets a mistyped email be changed in place, keeping the draft', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@exmaple.com', /join the developer waitlist/i);
+    await screen.findByText('dev@exmaple.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
+
+    expect((screen.getByLabelText(/^email$/i) as HTMLInputElement).value).toBe('dev@exmaple.com');
+  });
+
+  it('sends the country code upper-cased', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup />);
+
+    fireEvent.change(screen.getByLabelText(/country/i), { target: { value: 'gb' } });
+    fillAndSubmit('ads@example.com', /join the advertiser waitlist/i);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentBody().country).toBe('GB');
+  });
+
   it('sends a filled honeypot so the server can refuse the bot', async () => {
     fetchMock.mockResolvedValue({ ok: false });
     const { container } = render(<WaitlistSignup audience="developer" />);

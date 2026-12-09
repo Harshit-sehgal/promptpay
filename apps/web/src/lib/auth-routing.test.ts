@@ -34,6 +34,7 @@ describe('auth routing helpers', () => {
   it('maps roles to dashboards', () => {
     expect(getDashboardPath('advertiser')).toBe('/advertiser');
     expect(getDashboardPath('admin')).toBe('/admin');
+    expect(getDashboardPath('support')).toBe('/admin/devices');
     expect(getDashboardPath('super_admin')).toBe('/admin');
     expect(getDashboardPath('developer')).toBe('/developer');
     expect(getDashboardPath(undefined)).toBe('/developer');

@@ -48,11 +48,13 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ['var(--font-ui)', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['var(--font-utility)', 'ui-monospace', 'monospace'],
+        // The system stacks are defined once in globals.css (--sys-*): SF Pro on
+        // Apple devices, then the loaded open faces, then the platform font.
+        sans: ['var(--sys-text)'],
+        mono: ['var(--sys-mono)'],
         // `font-serif` is kept as the key existing public-page headings use; it
-        // now resolves to the display face (Inter Tight), not a serif.
-        serif: ['var(--font-display)', 'system-ui', 'sans-serif'],
+        // resolves to the display stack, not a serif.
+        serif: ['var(--sys-display)'],
       },
       animation: {
         'fade-in': 'fadeIn 0.6s ease-out forwards',

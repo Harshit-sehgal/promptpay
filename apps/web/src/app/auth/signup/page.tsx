@@ -5,11 +5,18 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { AuthShell } from '@/components/auth-shell';
+import { isSignupsClosedError, SignupWaitlistGate } from '@/components/signup-waitlist-gate';
 import { Button } from '@/components/ui/button';
 import api from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useAuth } from '@/lib/auth-context';
 import { getDashboardPath, resolveSignupIntent, SignupRole } from '@/lib/auth-routing';
+import {
+  inviteTokenEmail,
+  isInviteEmailSent,
+  isInviteTokenInvalid,
+  readInviteTokenFromLocation,
+} from '@/lib/signup-invite';
 
 interface GoogleCredentialResponse {
   credential: string;
@@ -30,13 +37,16 @@ async function handleGoogleCredential(
   ) => Promise<AuthenticatedUser>,
   role: SignupRole,
   consent?: { ageConfirmed?: boolean; termsAccepted?: boolean; policyVersion?: string },
-): Promise<{ error: string | null; user?: AuthenticatedUser }> {
+): Promise<{ error: string | null; closed: boolean; user?: AuthenticatedUser }> {
   try {
     // credential from GIS is the ID token itself
     const user = await googleLoginFn(credential, role, undefined, consent);
-    return { error: null, user };
+    return { error: null, closed: false, user };
   } catch (err: unknown) {
-    return { error: getErrorMessage(err, 'Google sign-in failed') };
+    return {
+      error: getErrorMessage(err, 'Google sign-in failed'),
+      closed: isSignupsClosedError(err),
+    };
   }
 }
 
@@ -64,6 +74,19 @@ export default function SignupPage() {
   const [googleClientId, setGoogleClientId] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const googleInitialized = useRef(false);
+  // Waitlist-only beta. Start closed and open only when the API says so, so a
+  // slow, failed or tampered config fetch shows the waitlist rather than the
+  // form. The API enforces the rule either way; this only routes people.
+  const [signupMode, setSignupMode] = useState<'open' | 'waitlist'>('waitlist');
+  // Until the config answers, show neither page: flashing the waitlist at
+  // people who may get the open form confuses them and races automation.
+  const [modeResolved, setModeResolved] = useState(false);
+  const [inviteRevealed, setInviteRevealed] = useState(false);
+  const [signupsClosed, setSignupsClosed] = useState(false);
+  // The signed link from the invite email, and whether we just mailed one.
+  const [inviteToken, setInviteToken] = useState('');
+  const [inviteSentTo, setInviteSentTo] = useState('');
+  const showForm = signupMode === 'open' || inviteRevealed;
   const roleRef = useRef(role);
   const ageConfirmedRef = useRef(ageConfirmed);
 
@@ -83,7 +106,7 @@ export default function SignupPage() {
       } catch {
         setPolicyVersion(null);
         setError(
-          'Could not load the current Terms and Privacy Policy versions. Refresh and try again.',
+          'Could not load the current terms and privacy policy versions. Refresh and try again.',
         );
       }
     };
@@ -99,6 +122,19 @@ export default function SignupPage() {
     const intent = resolveSignupIntent(window.location.search);
     setReferrerCode(intent.referrerCode);
     setRole(intent.role);
+    // Arriving from the invite email: show the form for that address.
+    const token = readInviteTokenFromLocation(window.location.search);
+    if (token) {
+      // The token creates the account for that inbox for 24h: keep it out of
+      // browser history and error-tracker breadcrumbs once it is in memory.
+      const url = new URL(window.location.href);
+      url.searchParams.delete('invite');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      setInviteToken(token);
+      setInviteRevealed(true);
+      const invitedEmail = inviteTokenEmail(token);
+      if (invitedEmail) setEmail(invitedEmail);
+    }
   }, []);
 
   // Keep roleRef in sync with role state
@@ -120,7 +156,7 @@ export default function SignupPage() {
     }
     if (!policyRef.current) {
       setError(
-        'Could not load the current Terms and Privacy Policy versions. Refresh and try again.',
+        'Could not load the current terms and privacy policy versions. Refresh and try again.',
       );
       return;
     }
@@ -133,6 +169,7 @@ export default function SignupPage() {
       });
       router.push(getDashboardPath(user.role));
     } catch (err: unknown) {
+      setSignupsClosed(isSignupsClosedError(err));
       setError(getErrorMessage(err, 'Mock Google signup failed'));
     } finally {
       setLoading(false);
@@ -146,9 +183,16 @@ export default function SignupPage() {
   useEffect(() => {
     const fetchConfig = async () => {
       try {
-        const res = await fetch('/api/auth/config');
+        // A config request that hangs must not leave a blank page: give up
+        // after 5s and fall back to the waitlist (fail closed).
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch('/api/auth/config', { signal: controller.signal }).finally(() =>
+          clearTimeout(timer),
+        );
         if (res.ok) {
           const data = await res.json();
+          if (data?.signupMode === 'open') setSignupMode('open');
           if (data.googleClientId) {
             setGoogleClientId(data.googleClientId);
             setGoogleEnabled(true);
@@ -160,6 +204,8 @@ export default function SignupPage() {
           'Auth config fetch failed (signup):',
           err instanceof Error ? err.message : String(err),
         );
+      } finally {
+        setModeResolved(true);
       }
     };
     fetchConfig();
@@ -167,7 +213,8 @@ export default function SignupPage() {
 
   // Initialize Google Identity Services for signup when Client ID is resolved
   useEffect(() => {
-    if (!googleClientId || googleInitialized.current) return;
+    // The GIS button mounts into the form, so wait until the form is shown.
+    if (!showForm || !googleClientId || googleInitialized.current) return;
 
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
@@ -190,7 +237,7 @@ export default function SignupPage() {
             }
             if (!policyRef.current) {
               setError(
-                'Could not load the current Terms and Privacy Policy versions. Refresh and try again.',
+                'Could not load the current terms and privacy policy versions. Refresh and try again.',
               );
               setLoading(false);
               return;
@@ -205,6 +252,7 @@ export default function SignupPage() {
             );
             setLoading(false);
             if (errorMsg.error) {
+              setSignupsClosed(errorMsg.closed);
               setError(errorMsg.error);
             } else {
               router.push(getDashboardPath(errorMsg.user?.role));
@@ -222,9 +270,10 @@ export default function SignupPage() {
             theme: 'outline',
             size: 'large',
             text: 'continue_with',
-            shape: 'rectangular',
-            width: 320,
-            logo_alignment: 'left',
+            shape: 'pill',
+            // Google caps the rendered width at 400px; fill the form column up to that.
+            width: Math.min(400, btn.clientWidth || 320),
+            logo_alignment: 'center',
           });
         }
       }
@@ -235,12 +284,16 @@ export default function SignupPage() {
       if (script.parentNode) {
         script.parentNode.removeChild(script);
       }
+      // The form (and its button slot) unmounts with this effect: initialise
+      // again when it comes back, or the Google button stays empty.
+      googleInitialized.current = false;
     };
-  }, [googleClientId, googleLogin, router]);
+  }, [showForm, googleClientId, googleLogin, router]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    setSignupsClosed(false);
     const parsed = signupSchema.safeParse({ email, password, ageConfirmed });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Please fix the errors below.');
@@ -248,7 +301,7 @@ export default function SignupPage() {
     }
     if (!policyVersion) {
       setError(
-        'Could not load the current Terms and Privacy Policy versions. Refresh and try again.',
+        'Could not load the current terms and privacy policy versions. Refresh and try again.',
       );
       return;
     }
@@ -264,25 +317,75 @@ export default function SignupPage() {
         ageConfirmed,
         termsAccepted: ageConfirmed,
         policyVersion,
+        ...(inviteToken ? { inviteToken } : {}),
       });
       router.push(getDashboardPath(user.role));
     } catch (err: unknown) {
+      if (isInviteEmailSent(err)) {
+        setInviteSentTo(email.trim());
+        return;
+      }
+      // A stale or mismatched link: drop it so the next submit mails a fresh one.
+      if (isInviteTokenInvalid(err)) setInviteToken('');
+      setSignupsClosed(isSignupsClosedError(err));
       setError(getErrorMessage(err, 'Signup failed'));
     } finally {
       setLoading(false);
     }
   };
 
+  if (inviteSentTo) {
+    return (
+      <AuthShell>
+        <div className="w-full max-w-md" role="status">
+          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5">
+            Check your inbox
+          </h1>
+          <p className="text-surface-600 text-sm leading-6">
+            We emailed a link to <strong className="text-surface-900">{inviteSentTo}</strong>. Open
+            it within 24 hours to finish creating your account. Only that inbox can use your invite.
+          </p>
+          <button
+            type="button"
+            className="mt-6 text-sm font-medium text-surface-700 underline underline-offset-2"
+            onClick={() => setInviteSentTo('')}
+          >
+            Use a different email
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (!showForm && !modeResolved) {
+    return (
+      <AuthShell>
+        <p role="status" aria-label="Loading" className="text-surface-500 text-sm">
+          Loading…
+        </p>
+      </AuthShell>
+    );
+  }
+
+  if (!showForm) {
+    return (
+      <AuthShell>
+        <SignupWaitlistGate role={role} onHaveInvite={() => setInviteRevealed(true)} />
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell>
       <div className="w-full max-w-md">
-        <div className="auth-form-frame rounded-3xl border border-surface-200/70 bg-white p-6 sm:p-8 lg:rounded-none lg:border-0 lg:p-0">
-          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5 tracking-tight">
+        <div className="auth-form-frame">
+          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5">
             Create your account
           </h1>
-          <p className="text-surface-500 text-sm mb-8">Join the private AI wait-state beta</p>
-          <p className="auth-mobile-note mb-6 text-xs leading-5 text-surface-500">
-            Private beta · no code, prompts, or terminal output collected.
+          <p className="text-surface-500 text-sm mb-8">
+            {signupMode === 'open'
+              ? 'Ateva is in private beta.'
+              : 'Use the email address your invite was sent to.'}
           </p>
 
           {/* Role toggle — Notion-style segmented control */}
@@ -333,6 +436,20 @@ export default function SignupPage() {
               aria-live="polite"
             >
               <p className="text-red-700 text-sm">{error}</p>
+              {signupsClosed && (
+                <button
+                  type="button"
+                  className="mt-2 text-sm font-medium text-red-800 underline underline-offset-2"
+                  onClick={() => {
+                    setError('');
+                    setSignupsClosed(false);
+                    setInviteRevealed(false);
+                    setSignupMode('waitlist');
+                  }}
+                >
+                  Join the waitlist instead
+                </button>
+              )}
             </div>
           )}
 
@@ -410,7 +527,7 @@ export default function SignupPage() {
                   type="text"
                   value={referrerCode}
                   onChange={(e) => setReferrerCode(e.target.value)}
-                  placeholder="Got an invite code?"
+                  placeholder="A friend’s referral code"
                   autoComplete="off"
 
                   className="w-full rounded-xl border border-surface-200 bg-surface-50 px-4 py-3 text-sm text-surface-900 transition-all placeholder:text-surface-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
@@ -435,14 +552,14 @@ export default function SignupPage() {
                   href="/terms"
                   className="text-brand-500 hover:text-brand-600 underline underline-offset-2"
                 >
-                  Terms of Service
+                  Terms of service
                 </Link>{' '}
                 and{' '}
                 <Link
                   href="/privacy"
                   className="text-brand-500 hover:text-brand-600 underline underline-offset-2"
                 >
-                  Privacy Policy
+                  Privacy policy
                 </Link>
                 .
               </span>
@@ -454,17 +571,15 @@ export default function SignupPage() {
               size="lg"
               isLoading={loading}
               disabled={loading || !ageConfirmed || !policyVersion}
-              className="w-full text-sm"
+              className="w-full text-sm disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {loading ? 'Creating account...' : 'Create account'}
+              {loading ? 'Creating account…' : 'Create account'}
             </Button>
           </form>
 
           <div className="flex items-center gap-3 my-6">
             <div className="flex-1 h-px bg-surface-200" />
-            <span className="text-surface-400 text-[11px] font-semibold uppercase tracking-wider">
-              or
-            </span>
+            <span className="text-surface-500 text-xs">or</span>
             <div className="flex-1 h-px bg-surface-200" />
           </div>
 
@@ -472,34 +587,9 @@ export default function SignupPage() {
           {googleEnabled ? (
             <div id="google-signup-btn" className="flex justify-center w-full min-h-[44px]" />
           ) : (
-            <button
-              disabled
-              type="button"
-              className="w-full flex items-center justify-center gap-3 bg-surface-50 border border-surface-200/60 text-surface-400 font-medium py-3 rounded-xl text-sm opacity-75 cursor-not-allowed"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
-                  fill="#4285F4"
-                />
-                <path
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  fill="#34A853"
-                />
-                <path
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                  fill="#FBBC05"
-                />
-                <path
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                  fill="#EA4335"
-                />
-              </svg>
-              <span>Continue with Google</span>
-              <span className="text-xs text-surface-300 font-normal">
-                Google sign-up is temporarily unavailable. Use email and password.
-              </span>
-            </button>
+            <p className="text-center text-sm text-surface-500">
+              Google sign-up is unavailable. Use your email and password.
+            </p>
           )}
 
           {process.env.NODE_ENV === 'development' && (
@@ -538,11 +628,6 @@ export default function SignupPage() {
             >
               Sign in
             </Link>
-          </p>
-
-          <p className="text-surface-400 text-[12px] text-center mt-6 leading-relaxed">
-            By creating an account, you agree to our Terms of Service and Privacy Policy. All ad
-            events are audited. We never read your code or prompts.
           </p>
         </div>
       </div>

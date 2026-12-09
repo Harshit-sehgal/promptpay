@@ -64,7 +64,7 @@ describe('AdminFencedPayoutAccountsPage', () => {
 
     // Owner, payout id, and forensic columns render.
     expect(await screen.findByText('developer@example.com')).toBeTruthy();
-    expect(screen.getByText('wise — wise-dest')).toBeTruthy();
+    expect(screen.getByText('wise, wise-dest')).toBeTruthy();
     expect(screen.getByText('payout-init-1')).toBeTruthy();
     expect(screen.getByText('USD')).toBeTruthy();
     // activeFraudFlags + reconciliationAttempts
@@ -76,7 +76,7 @@ describe('AdminFencedPayoutAccountsPage', () => {
 
     render(createElement(AdminFencedPayoutAccountsPage));
 
-    expect(await screen.findByText('No fenced payout accounts. All clear.')).toBeTruthy();
+    expect(await screen.findByText('No fenced payout accounts.')).toBeTruthy();
   });
 
   it('releases the fence with the correct POST payload and refreshes the list', async () => {

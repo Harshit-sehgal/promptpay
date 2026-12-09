@@ -8,6 +8,7 @@ export function StatCard({
   value,
   subtitle,
   icon,
+  className,
 }: {
   label: string;
   value: ReactNode;
@@ -15,9 +16,12 @@ export function StatCard({
   valueColor?: string;
   variant?: 'dark' | 'light';
   icon?: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="dash-panel app-stat-card">
+    <div
+      className={className ? `dash-panel app-stat-card ${className}` : 'dash-panel app-stat-card'}
+    >
       <div className="dash-stat">
         <div className="dash-stat__top">
           <p className="dash-stat__label">{label}</p>

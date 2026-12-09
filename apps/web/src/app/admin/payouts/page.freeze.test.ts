@@ -67,6 +67,8 @@ vi.mock('@/components', () => ({
 }));
 
 vi.mock('@/lib/format', () => ({
+  humanizeEnum: (value: string) =>
+    value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' '),
   formatCurrency: (amount: bigint | number, currency: string) => `${currency} ${amount}`,
   formatCurrencyBreakdown: () => 'USD 2500',
   formatRelativeTime: (date: string) => date,

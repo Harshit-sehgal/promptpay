@@ -15,7 +15,7 @@ const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 const TRANSIENT_UPSTREAM_MESSAGES = new Set(['Upstream API unavailable', 'Upstream API timed out']);
 
 const TRANSIENT_MESSAGE =
-  'We could not reach the server. This is usually temporary — please try again in a moment.';
+  'We could not reach the server. This is usually temporary, so try again in a moment.';
 
 export function getErrorMessage(error: unknown, fallback: string): string {
   const candidate = (error ?? {}) as {

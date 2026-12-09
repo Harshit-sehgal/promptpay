@@ -1,7 +1,8 @@
 import { type ReactNode } from 'react';
 import { Sidebar } from '@/components/sidebar';
+import type { RoleNavItem } from '@/lib/nav-access';
 
-type NavItem = { label: string; href: string; section?: string };
+type NavItem = RoleNavItem;
 
 /** The frame every dashboard shares: the palette-coloured rail and the main
     column. Layouts keep their own guards and providers around it. */

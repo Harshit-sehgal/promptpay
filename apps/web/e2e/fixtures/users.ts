@@ -10,6 +10,24 @@ import { generateTotp } from '@ateva/shared';
  * form. This keeps the tests realistic and avoids relying on development-only UI.
  */
 
+const lastTotpStep = new Map<string, number>();
+
+/**
+ * A TOTP code whose 30-second step has not been used yet. The API refuses a
+ * step it already accepted (replay protection) and accepts one step either side
+ * of now, so this moves to the next unused step and waits only when that is
+ * more than one step ahead.
+ */
+export async function freshTotp(secret: string): Promise<string> {
+  const currentStep = () => Math.floor(Date.now() / 30_000);
+  const step = Math.max((lastTotpStep.get(secret) ?? -Infinity) + 1, currentStep());
+  while (step > currentStep() + 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  lastTotpStep.set(secret, step);
+  return generateTotp(secret, {}, step * 30_000);
+}
+
 export interface TestUser {
   email: string;
   password: string;
@@ -148,7 +166,7 @@ export async function deleteTestUser(
     body: JSON.stringify({
       email: user.email,
       password: user.password,
-      ...(totpSecret ? { twoFactorToken: generateTotp(totpSecret) } : {}),
+      ...(totpSecret ? { twoFactorToken: await freshTotp(totpSecret) } : {}),
     }),
   });
   if (loginRes.status === 401) {
@@ -188,7 +206,7 @@ export async function deleteTestUser(
     const enableRes = await fetch(`${API_BASE_URL}/auth/2fa/enable`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ token: generateTotp(totpSecret) }),
+      body: JSON.stringify({ token: await freshTotp(totpSecret) }),
     });
     await requireOk(enableRes, 'E2E cleanup 2FA enable');
   }
@@ -199,7 +217,7 @@ export async function deleteTestUser(
   const stepUpRes = await fetch(`${API_BASE_URL}/auth/step-up`, {
     method: 'POST',
     headers: authHeaders,
-    body: JSON.stringify({ action: 'account:delete', token: generateTotp(totpSecret) }),
+    body: JSON.stringify({ action: 'account:delete', token: await freshTotp(totpSecret) }),
   });
   await requireOk(stepUpRes, 'E2E cleanup account-delete step-up');
   const stepUp = (await stepUpRes.json()) as StepUpResponse;

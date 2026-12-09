@@ -66,8 +66,8 @@ export function WaitlistDetailDialog({
           <Group title="Signup">
             <dl className="people-dl">
               <Field label="Email">{row.email}</Field>
-              <Field label="Company">{row.company || '-'}</Field>
-              <Field label="Country">{row.country || '-'}</Field>
+              <Field label="Company">{row.company || '–'}</Field>
+              <Field label="Country">{row.country || '–'}</Field>
               <Field label="Status">{humanize(row.status)}</Field>
               <Field label="Source">{humanize(row.source)}</Field>
               <Field label="Signed up">{formatDateTime(row.createdAt)}</Field>

@@ -47,6 +47,8 @@ vi.mock('@/components', () => ({
 }));
 
 vi.mock('@/lib/format', () => ({
+  humanizeEnum: (value: string) =>
+    value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' '),
   formatNumber: (n: number) => String(n),
   formatRelativeTime: (d: string) => String(d),
 }));

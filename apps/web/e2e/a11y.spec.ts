@@ -34,6 +34,7 @@ const PAGES = [
   '/contact',
   '/feedback',
   '/security',
+  '/desktop',
   '/status',
   '/faq',
   '/manifesto',
@@ -119,7 +120,7 @@ for (const path of PAGES) {
 }
 
 for (const { id } of PALETTES) {
-  for (const path of ['/', '/legal/data-retention', '/pricing']) {
+  for (const path of ['/', '/desktop', '/legal/data-retention', '/pricing']) {
     test(`every palette passes axe: ${id} on ${path}`, async ({ page }) => {
       await page.addInitScript(([key, palette]) => window.localStorage.setItem(key, palette), [
         PALETTE_STORAGE_KEY,

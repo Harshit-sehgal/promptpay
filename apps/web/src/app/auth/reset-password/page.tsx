@@ -38,7 +38,7 @@ function ResetPasswordForm() {
       setDone(true);
       setTimeout(() => router.push('/auth/login'), 2500);
     } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Password reset failed — the link may have expired'));
+      setError(getErrorMessage(err, 'We couldn’t reset your password. The link may have expired.'));
     } finally {
       setLoading(false);
     }
@@ -60,11 +60,9 @@ function ResetPasswordForm() {
 
   if (done) {
     return (
-      <div className="bg-surface-100 border border-surface-200 rounded-xl p-4">
-        <p className="text-surface-800 text-sm">
-          Password reset successfully. All sessions were signed out — redirecting you to sign in...
-        </p>
-      </div>
+      <p role="status" className="text-surface-800 text-sm leading-6">
+        Your password is reset and every session is signed out. Taking you to sign in…
+      </p>
     );
   }
 
@@ -134,7 +132,7 @@ function ResetPasswordForm() {
           disabled={loading}
           className="w-full text-sm"
         >
-          {loading ? 'Resetting...' : 'Reset password'}
+          {loading ? 'Resetting…' : 'Reset password'}
         </Button>
       </form>
     </>
@@ -145,20 +143,20 @@ export default function ResetPasswordPage() {
   return (
     <AuthShell>
       <div className="w-full max-w-md">
-        <div className="auth-form-frame rounded-3xl border border-surface-200/70 bg-white p-6 sm:p-8 lg:rounded-none lg:border-0 lg:p-0">
-          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5 tracking-tight">
+        <div className="auth-form-frame">
+          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5">
             Choose a new password
           </h1>
           <p className="text-surface-500 text-sm mb-8">Minimum 8 characters.</p>
 
-          <Suspense fallback={<p className="text-surface-500 text-sm">Loading...</p>}>
+          <Suspense fallback={<p className="text-surface-500 text-sm">Loading…</p>}>
             <ResetPasswordForm />
           </Suspense>
 
           <p className="text-surface-500 text-sm text-center mt-7">
             <Link
               href="/auth/login"
-              className="text-brand-500 hover:text-brand-600 font-medium transition-colors"
+              className="text-brand-500 underline underline-offset-2 hover:text-brand-600 font-medium transition-colors"
             >
               Back to sign in
             </Link>

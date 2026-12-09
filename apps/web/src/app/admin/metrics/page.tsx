@@ -6,7 +6,13 @@ import { LoadingSpinner } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { bigintRatioPercent, formatCurrency, formatNumber, formatPercent } from '@/lib/format';
+import {
+  bigintRatioPercent,
+  formatCurrency,
+  formatNumber,
+  formatPercent,
+  humanizeEnum,
+} from '@/lib/format';
 
 import { CURRENCY_POLICY } from '@ateva/shared';
 
@@ -73,11 +79,11 @@ function MiniBar({
 }) {
   const max = BigInt(maxValue) > 0n ? BigInt(maxValue) : 1n;
   return (
-    <div className="flex items-end gap-[2px] h-8">
+    <div className="flex h-full w-full items-end gap-[2px]">
       {values.map((v, i) => (
         <div
           key={i}
-          className={`w-[6px] rounded-t-sm bg-[var(--ink)] transition-all duration-200`}
+          className="min-w-0 flex-1 rounded-t-sm bg-[var(--ink)]"
           style={{
             height: `${Math.min(100, bigintRatioPercent(v, max, 2))}%`,
             minHeight: BigInt(v) > 0n ? '2px' : '0',
@@ -159,25 +165,29 @@ export default function AdminMetricsPage() {
     ? [
         {
           title: 'Daily impressions',
-          total: `${formatNumber(data.totals.impressions)} total`,
+          total: data.totals.impressions ? `${formatNumber(data.totals.impressions)} total` : '',
           values: data.daily.map((d) => d.impressions),
           max: maxImpressions,
         },
         {
           title: 'Daily signups',
-          total: `${formatNumber(data.totals.signups)} total`,
+          total: data.totals.signups ? `${formatNumber(data.totals.signups)} total` : '',
           values: data.daily.map((d) => d.signups),
           max: maxSignups,
         },
         {
           title: 'Daily earnings (estimated)',
-          total: formatCurrency(data.totals.estimatedRevenueMinor, reportingCurrency),
+          total: BigInt(data.totals.estimatedRevenueMinor)
+            ? formatCurrency(data.totals.estimatedRevenueMinor, reportingCurrency)
+            : '',
           values: data.daily.map((d) => d.estimatedRevenueMinor),
           max: maxRevenue,
         },
         {
           title: 'Daily advertiser spend',
-          total: formatCurrency(data.totals.advertiserSpendMinor, reportingCurrency),
+          total: BigInt(data.totals.advertiserSpendMinor)
+            ? formatCurrency(data.totals.advertiserSpendMinor, reportingCurrency)
+            : '',
           values: data.daily.map((d) => d.advertiserSpendMinor),
           max: maxSpend,
         },
@@ -186,16 +196,16 @@ export default function AdminMetricsPage() {
 
   return (
     <>
-      <PageHeader title="Operational metrics" />
+      <PageHeader title="Metrics" />
 
       {/* Period and currency selectors */}
       <div className="dash-bar flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-sm text-[var(--muted)]">Period:</span>
           {PERIOD_PRESETS.map((p) => (
             <button
               key={p.key}
               onClick={() => setSelectedDays(p.days)}
+              aria-pressed={selectedDays === p.days}
               className={`dash-btn dash-btn--sm ${
                 selectedDays === p.days ? 'dash-btn--primary' : 'dash-btn--secondary'
               }`}
@@ -205,7 +215,7 @@ export default function AdminMetricsPage() {
           ))}
           <span className="ml-2 text-xs text-[var(--muted)]">
             {data
-              ? `${formatDateShort(data.period.from)} – ${formatDateShort(data.period.to)}`
+              ? `${formatDateShort(data.period.from)} to ${formatDateShort(data.period.to)}`
               : ''}
           </span>
         </div>
@@ -260,17 +270,20 @@ export default function AdminMetricsPage() {
                 }
               />
             </Panel>
-            <Panel label="Billable %">
-              <Stat
-                label="Billable %"
-                value={
-                  data.totals.impressions > 0
-                    ? formatPercent(
-                        (data.totals.billableImpressions / data.totals.impressions) * 100,
-                      )
-                    : '—'
-                }
-              />
+            <Panel label="Billable share">
+              {data.totals.impressions > 0 ? (
+                <Stat
+                  label="Billable share"
+                  value={formatPercent(
+                    (data.totals.billableImpressions / data.totals.impressions) * 100,
+                  )}
+                />
+              ) : (
+                <div className="dash-stat">
+                  <p className="dash-stat__label">Billable share</p>
+                  <p className="text-sm text-[var(--muted)]">No impressions yet</p>
+                </div>
+              )}
             </Panel>
             <Panel label="Signups">
               <Stat
@@ -328,20 +341,26 @@ export default function AdminMetricsPage() {
                     }
                     action={<span className="text-xs text-[var(--muted)]">{chart.total}</span>}
                   />
-                  <div className="mb-2 flex h-20 items-end gap-1">
-                    <MiniBar values={chart.values} maxValue={chart.max} />
-                  </div>
-                  <div className="flex justify-between text-xs text-[var(--muted)]">
-                    <span>{formatDateShort(data.daily[0].date)}</span>
-                    <span>{formatDateShort(data.daily[data.daily.length - 1].date)}</span>
-                  </div>
+                  {chart.values.every((v) => BigInt(v) === 0n) ? (
+                    <p className="text-sm text-[var(--muted)]">No data yet.</p>
+                  ) : (
+                    <>
+                      <div className="mb-2 flex h-20 items-end gap-1">
+                        <MiniBar values={chart.values} maxValue={chart.max} />
+                      </div>
+                      <div className="flex justify-between text-xs text-[var(--muted)]">
+                        <span>{formatDateShort(data.daily[0].date)}</span>
+                        <span>{formatDateShort(data.daily[data.daily.length - 1].date)}</span>
+                      </div>
+                    </>
+                  )}
                 </Panel>
               ))}
             </div>
           )}
 
           {/* ── Bottom row: campaign distribution + active users + platform revenue ── */}
-          <div className="dash-grid dash-grid--3">
+          <div className="dash-grid dash-grid--3 items-start">
             {/* Campaign status distribution */}
             <Panel label="Campaigns by status">
               <PanelHeader title="Campaigns by status" />
@@ -367,7 +386,7 @@ export default function AdminMetricsPage() {
                         <span
                           className={`h-2 w-2 rounded-full bg-[var(--ink)] ${statusShade(s.status)}`}
                         />
-                        <span className="text-[var(--copy)] capitalize">{s.status}</span>
+                        <span className="text-[var(--copy)]">{humanizeEnum(s.status)}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="dash-mono text-[var(--ink)]">{formatNumber(s.count)}</span>
@@ -390,19 +409,9 @@ export default function AdminMetricsPage() {
                     { label: 'Admins', count: data.activeUsers.admins },
                   ] as const
                 ).map(({ label, count }) => (
-                  <div key={label}>
-                    <div className="mb-1 flex items-center justify-between text-sm">
-                      <span className="text-[var(--copy)]">{label}</span>
-                      <span className="dash-mono text-[var(--ink)]">{formatNumber(count)}</span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--hair)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--ink)] transition-all"
-                        style={{
-                          width: `${data.activeUsers.total > 0 ? (count / data.activeUsers.total) * 100 : 0}%`,
-                        }}
-                      />
-                    </div>
+                  <div key={label} className="flex items-center justify-between text-sm">
+                    <span className="text-[var(--copy)]">{label}</span>
+                    <span className="dash-mono text-[var(--ink)]">{formatNumber(count)}</span>
                   </div>
                 ))}
               </div>
@@ -482,7 +491,7 @@ export default function AdminMetricsPage() {
                   <tbody>
                     {data.daily.map((d) => (
                       <tr key={d.date}>
-                        <td className="font-medium">{formatDateShort(d.date)}</td>
+                        <td className="whitespace-nowrap font-medium">{formatDateShort(d.date)}</td>
                         <td className="dash-mono text-right">{formatNumber(d.impressions)}</td>
                         <td className="dash-mono text-right">
                           {formatNumber(d.billableImpressions)}

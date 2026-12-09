@@ -35,7 +35,10 @@ describe('HomeAction', () => {
     render(<HomeAction placement="close" />);
 
     expect(screen.getByRole('form', { name: 'Developer waitlist signup' })).toBeTruthy();
-    const account = screen.getByRole('link', { name: /create an account/i });
+    // Waitlist-only beta: account creation is offered to invited people only.
+    expect(screen.queryByRole('link', { name: /create an account/i })).toBeNull();
+    const account = screen.getByRole('link', { name: /create your account/i });
+    expect(screen.getByText(/have an invite\?/i)).toBeTruthy();
     expect(account.getAttribute('href')).toBe('/auth/signup?role=developer');
     expect(screen.queryByText('Free · private beta · VS Code')).toBeNull();
   });

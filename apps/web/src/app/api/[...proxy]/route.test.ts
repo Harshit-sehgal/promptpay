@@ -143,6 +143,121 @@ describe('proxy allowlist + response scrubbing (A-004, A-005, A-027)', () => {
     });
   });
 
+  it('passes a CSV download through with its filename', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response('campaign_name\n"Spring"', {
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': 'attachment; filename="campaign-report.csv"',
+          },
+        }),
+      ),
+    );
+
+    const res = await GET(makeReq('/api/advertiser/reports/export?format=csv'));
+
+    expect(res.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+    expect(res.headers.get('content-disposition')).toBe(
+      'attachment; filename="campaign-report.csv"',
+    );
+    expect(await res.text()).toContain('Spring');
+  });
+
+  it('never serves an upstream text body as an HTML page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response('<script>alert(1)</script>', { headers: { 'content-type': 'text/html' } }),
+        ),
+    );
+
+    const res = await GET(makeReq('/api/advertiser/reports/export?format=csv'));
+
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('gives up on a hung API instead of hanging the dashboard', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) =>
+              init.signal?.addEventListener('abort', () =>
+                reject(new DOMException('aborted', 'AbortError')),
+              ),
+            ),
+        ),
+      );
+      const pending = GET(makeReq('/api/developer/dashboard'));
+      await vi.advanceTimersByTimeAsync(16_000);
+      const res = await pending;
+      expect(res.status).toBe(504);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['GET', '/api/advertiser/reports/export?format=csv'],
+    ['GET', '/api/admin/people/export?kind=users'],
+    ['POST', '/api/developer/export-data'],
+    ['POST', '/api/advertiser/export-data'],
+  ])('lets a slow export %s %s run past 15 s, up to 2 minutes', async (method, path) => {
+    vi.useFakeTimers();
+    try {
+      let aborted = false;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) =>
+              init.signal?.addEventListener('abort', () => {
+                aborted = true;
+                reject(new DOMException('aborted', 'AbortError'));
+              }),
+            ),
+        ),
+      );
+      const pending = method === 'GET' ? GET(makeReq(path)) : POST(makeReq(path, { body: '{}' }));
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(110_000);
+      expect((await pending).status).toBe(504);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers 502 when the API cannot be reached, like the auth handlers', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+
+    const res = await GET(makeReq('/api/developer/dashboard'));
+
+    expect(res.status).toBe(502);
+  });
+
+  it('keeps the upstream status when its JSON body is empty', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response('', { status: 401, headers: { 'content-type': 'application/json' } }),
+        ),
+    );
+
+    const res = await GET(makeReq('/api/developer/dashboard'));
+
+    expect(res.status).toBe(401);
+  });
+
   it('rejects paths outside the allowlist with 403', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

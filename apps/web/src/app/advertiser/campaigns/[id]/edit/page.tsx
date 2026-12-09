@@ -9,6 +9,7 @@ import { advertiserApi, campaignApi } from '@/lib/api/services';
 
 import { campaignMinimumBudgetMinor, minorToMajorInputValue } from '@ateva/shared';
 
+import { campaignCategoryLabel } from '../../campaign-categories';
 import { campaignMoneyInputPolicy, parseCampaignAmountMinor } from '../../campaign-money';
 import {
   FREQUENCY_CAPS,
@@ -299,7 +300,7 @@ export default function EditCampaignPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
-                placeholder="My developer tool campaign"
+                placeholder="Campaign name"
                 autoComplete="off"
                 className="w-full"
               />
@@ -319,8 +320,7 @@ export default function EditCampaignPage() {
                   ))}
                 </select>
                 <p className="mt-1 text-xs text-[var(--muted)]">
-                  Must match a funded deposit balance. Campaigns activate and spend in their own
-                  currency.
+                  Spend comes from the deposit balance in this currency.
                 </p>
               </div>
             )}
@@ -364,7 +364,7 @@ export default function EditCampaignPage() {
               </div>
               <div>
                 <label className="mb-1.5 block">Category</label>
-                <input value={category.replace('_', ' ')} disabled className="w-full" />
+                <input value={campaignCategoryLabel(category)} disabled className="w-full" />
               </div>
             </div>
 
@@ -419,7 +419,7 @@ export default function EditCampaignPage() {
                 onChange={(e) => setHeadline(e.target.value)}
                 required
                 maxLength={50}
-                placeholder="Short, attention-grabbing headline"
+                placeholder="What you are offering, in a few words"
                 className="w-full"
               />
               <p className="mt-1 text-xs text-[var(--muted)]">{headline.length}/50 characters</p>
@@ -433,7 +433,7 @@ export default function EditCampaignPage() {
                 required
                 maxLength={80}
                 rows={2}
-                placeholder="Up to 80 characters, shown during wait states"
+                placeholder="One sentence shown on the card"
                 className="w-full"
               />
               <p className="mt-1 text-xs text-[var(--muted)]">{message.length}/80 characters</p>
@@ -467,13 +467,21 @@ export default function EditCampaignPage() {
             <div className="rounded-xl border border-[var(--hair)] bg-[var(--page)] p-4">
               <p className="dash-eyebrow mb-2">Preview</p>
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-[var(--ink)]">{headline || 'Headline'}</p>
-                  <p className="text-sm text-[var(--copy)]">{message || 'Ad message text'}</p>
-                </div>
-                <span className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-xs font-medium text-[var(--on-ink)]">
-                  {ctaText || 'Learn more'}
-                </span>
+                {headline || message ? (
+                  <>
+                    <div>
+                      <p className="text-sm font-medium text-[var(--ink)]">
+                        {headline || 'Headline'}
+                      </p>
+                      <p className="text-sm text-[var(--copy)]">{message || 'Ad message text'}</p>
+                    </div>
+                    <span className="text-xs font-medium text-[var(--focal)]">
+                      {ctaText || 'Learn more'}
+                    </span>
+                  </>
+                ) : (
+                  <p className="text-sm text-[var(--muted)]">Your ad appears here as you type.</p>
+                )}
               </div>
             </div>
           </div>
@@ -483,17 +491,21 @@ export default function EditCampaignPage() {
         <Panel>
           <PanelHeader title="Targeting" />
           <div>
-            <label className="mb-1.5 block">Country targeting (comma-separated ISO codes)</label>
+            <label htmlFor="edit-target-countries" className="mb-1.5 block">
+              Countries
+            </label>
             <input
+              id="edit-target-countries"
+              aria-describedby="edit-target-countries-hint"
               type="text"
               value={targetCountries}
               onChange={(e) => setTargetCountries(e.target.value)}
-              placeholder="US, GB, DE (leave empty to keep current targeting)"
+              placeholder="US, GB, DE"
               className="w-full"
             />
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              Empty = leave current targeting unchanged. Use 2-letter ISO codes (US, GB, DE, IN,
-              etc.)
+            <p id="edit-target-countries-hint" className="mt-1 text-xs text-[var(--muted)]">
+              Two-letter country codes, separated by commas. Leave empty to keep the current
+              countries.
             </p>
           </div>
         </Panel>
@@ -504,11 +516,7 @@ export default function EditCampaignPage() {
             disabled={submitting}
             className="dash-btn dash-btn--primary dash-btn--lg"
           >
-            {submitting
-              ? 'Saving...'
-              : status === 'rejected'
-                ? 'Update & resubmit'
-                : 'Save & submit'}
+            {submitting ? 'Saving…' : status === 'rejected' ? 'Update & resubmit' : 'Save & submit'}
           </button>
           {submitting && <LoadingSpinner size="sm" />}
         </div>

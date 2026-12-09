@@ -34,9 +34,7 @@ test.describe('Advertiser billing — Dodo deposit rail (content gate)', () => {
     await expect(page.getByText('Deposit funds').first()).toBeVisible({ timeout: 15_000 });
     // Content gate: the rail is Dodo Payments, not the inactive Stripe rail.
     await expect(page.getByText('Dodo Payments', { exact: false }).first()).toBeVisible();
-    await expect(
-      page.getByText('Add funds to your account via Dodo Payments').first(),
-    ).toBeVisible();
+    await expect(page.getByText('Add funds through Dodo Payments').first()).toBeVisible();
   });
 
   test('fails closed with no processor configured (no redirect to a checkout URL)', async ({
@@ -50,7 +48,7 @@ test.describe('Advertiser billing — Dodo deposit rail (content gate)', () => {
     await expect(preset).toBeVisible();
     await preset.click();
 
-    const depositButton = page.getByRole('button', { name: /via Dodo Payments/ });
+    const depositButton = page.getByRole('button', { name: /^Deposit / });
     await expect(depositButton).toBeEnabled();
     await depositButton.click();
 

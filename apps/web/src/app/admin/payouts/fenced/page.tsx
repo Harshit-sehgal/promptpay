@@ -131,7 +131,7 @@ export default function AdminFencedPayoutAccountsPage() {
     <>
       <PageHeader
         title="Fenced payout accounts"
-        lede="Payout accounts locked by an in-flight provider-initiation fence. Release only after the referenced payout reaches a terminal state (paid / failed / rejected / cancelled)."
+        lede="These payout accounts are locked while a payout is in flight. Release one only once its payout is paid, failed, rejected or cancelled."
       />
 
       {error && (
@@ -144,9 +144,7 @@ export default function AdminFencedPayoutAccountsPage() {
 
       {!loading && accounts.length === 0 ? (
         <Panel label="No fenced accounts">
-          <p className="py-6 text-center text-sm text-[var(--muted)]">
-            No fenced payout accounts. All clear.
-          </p>
+          <p className="text-sm text-[var(--muted)]">No fenced payout accounts.</p>
         </Panel>
       ) : (
         !loading && (
@@ -180,17 +178,17 @@ export default function AdminFencedPayoutAccountsPage() {
                           <div className="text-sm text-[var(--ink)]">
                             {a.user?.email ?? a.user?.id ?? a.userId}
                           </div>
-                          <div className="dash-mono mt-0.5 text-xs text-[var(--muted)]">
-                            {a.provider} — {a.destination}
+                          <div className="dash-code mt-0.5 text-xs text-[var(--muted)]">
+                            {a.provider}, {a.destination}
                           </div>
                           {a.isFrozen && <Pill tone="bad">frozen</Pill>}
                         </td>
-                        <td className="dash-mono text-xs">{a.initiationPayoutId ?? '—'}</td>
+                        <td className="dash-code text-xs">{a.initiationPayoutId ?? 'None'}</td>
                         <td className="text-xs">{a.currency}</td>
                         <td className="dash-mono text-sm text-[var(--ink)]">
                           {a.ledgerAllocations
                             ? formatCurrency(a.ledgerAllocations.totalMinor, a.currency)
-                            : '—'}
+                            : 'None'}
                         </td>
                         <td className="text-sm">
                           {a.activeFraudFlags > 0 ? (
@@ -211,17 +209,17 @@ export default function AdminFencedPayoutAccountsPage() {
                               </div>
                             </>
                           ) : (
-                            '—'
+                            'None'
                           )}
                         </td>
                         <td className="text-xs">{a.reconciliationAttempts}</td>
                         <td className="text-xs text-[var(--muted)]">
                           {a.lastReconciliationAt
                             ? formatRelativeTime(a.lastReconciliationAt)
-                            : '—'}
+                            : 'Never'}
                         </td>
                         <td className="text-xs text-[var(--muted)]">
-                          {a.escalatedAt ? formatRelativeTime(a.escalatedAt) : '—'}
+                          {a.escalatedAt ? formatRelativeTime(a.escalatedAt) : 'Not escalated'}
                         </td>
                         <td className="text-right">
                           <button
@@ -230,7 +228,7 @@ export default function AdminFencedPayoutAccountsPage() {
                             disabled={processing === a.id}
                             className="dash-btn dash-btn--primary dash-btn--sm"
                           >
-                            {processing === a.id ? 'Working...' : 'Release fence'}
+                            {processing === a.id ? 'Working…' : 'Release fence'}
                           </button>
                         </td>
                       </tr>
@@ -293,9 +291,9 @@ export default function AdminFencedPayoutAccountsPage() {
               Release payout-account fence
             </h3>
             <p className="mb-1 text-sm text-[var(--copy)]">
-              {releaseFor.provider} — {releaseFor.destination}
+              {releaseFor.provider}, {releaseFor.destination}
             </p>
-            <p className="dash-mono mb-4 text-xs text-[var(--muted)]">
+            <p className="dash-code mb-4 text-xs text-[var(--muted)]">
               {releaseFor.id}
               {releaseFor.initiationPayoutId && <> · payout {releaseFor.initiationPayoutId}</>}
             </p>
@@ -325,7 +323,7 @@ export default function AdminFencedPayoutAccountsPage() {
                   value={providerTxId}
                   onChange={(e) => setProviderTxId(e.target.value)}
                   maxLength={255}
-                  placeholder="txn_..."
+                  placeholder="txn_…"
                   className="w-full px-4 py-3"
                 />
               </div>
@@ -377,7 +375,7 @@ export default function AdminFencedPayoutAccountsPage() {
                 disabled={reason.trim().length < MIN_REASON_LENGTH || processing === releaseFor.id}
                 className="dash-btn dash-btn--primary dash-btn--md"
               >
-                {processing === releaseFor.id ? 'Working...' : 'Confirm release'}
+                {processing === releaseFor.id ? 'Working…' : 'Confirm release'}
               </button>
             </div>
           </>

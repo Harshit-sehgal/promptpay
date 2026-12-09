@@ -5,7 +5,7 @@ import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { formatRelativeTime } from '@/lib/format';
+import { formatRelativeTime, humanizeEnum } from '@/lib/format';
 
 import { useToast } from '@ateva/ui';
 
@@ -125,7 +125,7 @@ export default function AdminDevicesPage() {
     <>
       <PageHeader
         title="Device recovery"
-        lede="Find a developer device and issue a one-time recovery token for a lost per-device event secret."
+        lede="Find a developer device and issue a one-time recovery token if its event secret is lost."
       />
 
       {error && (
@@ -150,23 +150,25 @@ export default function AdminDevicesPage() {
           <PanelHeader
             title="Registered devices"
             action={
-              <span className="text-xs whitespace-nowrap text-[var(--muted)]">
-                {deviceTotal} total
-              </span>
+              deviceTotal > 0 ? (
+                <span className="text-xs whitespace-nowrap text-[var(--muted)]">
+                  {deviceTotal} total
+                </span>
+              ) : undefined
             }
           />
           <p className="mb-5 text-xs text-[var(--muted)]">
-            Search by user email, user id, device id, fingerprint, platform, or tool type.
+            Search by user email, user ID, device ID, fingerprint, platform, or tool type.
           </p>
 
           <form onSubmit={handleSearch} className="mb-5 flex flex-col gap-3 sm:flex-row">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search devices..."
-              className="flex-1 px-4 py-3"
+              placeholder="Search devices…"
+              className="flex-1 px-4 py-2 text-sm"
             />
-            <button type="submit" className="dash-btn dash-btn--primary dash-btn--md">
+            <button type="submit" className="dash-btn dash-btn--primary dash-btn--sm">
               Search
             </button>
           </form>
@@ -176,9 +178,7 @@ export default function AdminDevicesPage() {
               <LoadingSpinner />
             </div>
           ) : devices.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--hair)] p-8 text-center">
-              <p className="text-sm text-[var(--muted)]">No devices found.</p>
-            </div>
+            <p className="text-sm text-[var(--muted)]">No devices found.</p>
           ) : (
             <div className="dash-rows -mx-[22px]">
               {devices.map((device) => (
@@ -190,12 +190,14 @@ export default function AdminDevicesPage() {
                         <p className="truncate text-sm font-medium text-[var(--ink)]">
                           {device.user.email ?? device.user.name ?? device.userId}
                         </p>
-                        <span className="text-xs text-[var(--muted)]">{device.user.status}</span>
+                        <span className="text-xs text-[var(--muted)]">
+                          {humanizeEnum(device.user.status)}
+                        </span>
                       </div>
-                      <p className="dash-mono mt-2 text-xs break-all text-[var(--muted)]">
+                      <p className="dash-code mt-2 text-xs break-all text-[var(--muted)]">
                         Device: {device.id}
                       </p>
-                      <p className="dash-mono mt-1 text-xs break-all text-[var(--muted)]">
+                      <p className="dash-code mt-1 text-xs break-all text-[var(--muted)]">
                         User: {device.userId}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--copy)]">
@@ -277,8 +279,7 @@ export default function AdminDevicesPage() {
                 value={deviceId}
                 onChange={(e) => setDeviceId(e.target.value)}
                 required
-                placeholder="device uuid"
-                className="w-full px-4 py-3"
+                className="w-full px-4 py-2 text-sm"
               />
             </div>
             <div>
@@ -290,8 +291,7 @@ export default function AdminDevicesPage() {
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}
                 required
-                placeholder="user uuid"
-                className="w-full px-4 py-3"
+                className="w-full px-4 py-2 text-sm"
               />
             </div>
             <div>
@@ -304,7 +304,7 @@ export default function AdminDevicesPage() {
                 onChange={(e) => setReason(e.target.value)}
                 required
                 placeholder="e.g. lost device, support ticket #123"
-                className="w-full px-4 py-3"
+                className="w-full px-4 py-2 text-sm"
               />
             </div>
             <div>
@@ -318,15 +318,15 @@ export default function AdminDevicesPage() {
                 max={60}
                 value={expiresInMinutes}
                 onChange={(e) => setExpiresInMinutes(Number(e.target.value))}
-                className="w-full px-4 py-3"
+                className="w-full px-4 py-2 text-sm"
               />
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="dash-btn dash-btn--primary dash-btn--md"
+              className="dash-btn dash-btn--primary dash-btn--sm"
             >
-              {busy ? 'Issuing...' : 'Issue recovery token'}
+              {busy ? 'Issuing…' : 'Issue recovery token'}
             </button>
           </form>
         </Panel>

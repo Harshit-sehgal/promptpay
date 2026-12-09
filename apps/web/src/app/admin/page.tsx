@@ -1,9 +1,8 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { LoadingSpinner } from '@/components';
-import { Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
+import { ActionLink, Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
 import { formatCurrencyBreakdown, formatNumber } from '@/lib/format';
@@ -18,7 +17,6 @@ interface AdminOverview {
 }
 
 export default function AdminDashboard() {
-  const router = useRouter();
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +46,7 @@ export default function AdminDashboard() {
 
   return (
     <>
-      <PageHeader title="Platform overview" />
+      <PageHeader title="Overview" />
 
       {loading && (
         <div className="flex items-center justify-center">
@@ -100,18 +98,25 @@ export default function AdminDashboard() {
               {[
                 {
                   title: 'Campaign approvals',
-                  detail: 'Pending review by admin',
+                  detail: 'Campaigns waiting for review',
                   href: '/admin/campaigns',
                 },
-                { title: 'Payout requests', detail: 'Awaiting approval', href: '/admin/payouts' },
+                {
+                  title: 'Payout requests',
+                  detail: 'Requests waiting for approval',
+                  href: '/admin/payouts',
+                },
                 {
                   title: 'Recovery debt',
-                  detail: 'Paid-fraud debt not netted from future earnings',
+                  detail: 'Paid fraud not yet recovered from later earnings',
                   href: '/admin/recovery-debt',
                 },
                 {
                   title: 'Fraud flags',
-                  detail: 'Suspicious activity detected',
+                  detail:
+                    data.openFraudFlags === 0
+                      ? 'No open flags'
+                      : `${formatNumber(data.openFraudFlags)} open`,
                   href: '/admin/fraud',
                 },
               ].map((item) => (
@@ -120,30 +125,25 @@ export default function AdminDashboard() {
                     <p className="text-[15px] font-medium text-[var(--ink)]">{item.title}</p>
                     <p className="mt-0.5 text-[13px] text-[var(--muted)]">{item.detail}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => router.push(item.href)}
-                    className="dash-btn dash-btn--secondary dash-btn--sm"
-                  >
-                    Review
-                  </button>
+                  <ActionLink href={item.href} variant="text">
+                    Open
+                  </ActionLink>
                 </div>
               ))}
             </div>
           </Panel>
 
-          <Panel label="Platform revenue">
-            <PanelHeader title="Platform revenue" />
+          <Panel label="Paid out">
+            <PanelHeader title="Paid out" />
             <div className="dash-grid dash-grid--3">
-              <Stat label="Total payouts" value={formatCurrencyBreakdown(payoutTotals)} />
               <Stat
-                label="Payout currencies"
-                value={payoutCurrencies.length > 0 ? payoutCurrencies.join(', ') : 'USD'}
+                label="Total paid to developers"
+                value={formatCurrencyBreakdown(payoutTotals)}
+                detail="Grouped by the currency each earning was paid in"
               />
-              <div className="dash-stat">
-                <p className="dash-stat__label">Currency notes</p>
-                <p className="dash-stat__detail">Grouped by paid earnings ledger currency.</p>
-              </div>
+              {payoutCurrencies.length > 0 && (
+                <Stat label="Currencies" value={payoutCurrencies.join(', ')} />
+              )}
             </div>
           </Panel>
         </>

@@ -41,26 +41,29 @@ describe('Hero', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
 
-  it('server-renders 0:05 with the sponsor card showing', () => {
+  it('server-renders 0:05', () => {
     const html = renderToString(<Hero />);
     const doc = new DOMParser().parseFromString(html, 'text/html');
 
     expect(doc.querySelector('.home-clock')?.textContent).toBe('0:05');
-    expect(doc.querySelector('.hero-card')?.classList.contains('is-visible')).toBe(true);
-    expect(doc.querySelector('.hero-card')?.getAttribute('aria-hidden')).toBe('false');
+  });
+
+  it('keeps the backdrop decorative', () => {
+    const { container } = render(<Hero />);
+
+    expect(container.querySelector('.hero-backdrop')?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('server-renders the closing timer at 0:07', () => {
     expect(renderToString(<CloseSection />)).toContain('0:07');
   });
 
-  it('hides the sponsor card from assistive tech while it is not shown', () => {
+  it('holds at 0:12 when the wait ends', () => {
     const { container } = render(<Hero />);
     act(() => {
       vi.advanceTimersByTime(7000);
     });
     expect(clockText(container)).toBe('0:12');
-    expect(container.querySelector('.hero-card')?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('ticks once a second after mount', () => {

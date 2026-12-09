@@ -81,7 +81,7 @@ describe('CookieConsent version handling', () => {
     vi.mocked(api.get).mockRejectedValue(new Error('Unavailable'));
 
     render(createElement(CookieConsent));
-    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue with essential cookies' }));
 
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Cookie consent' })).toBeNull(),
@@ -95,13 +95,19 @@ describe('CookieConsent version handling', () => {
 
     render(createElement(CookieConsent));
 
-    expect(await screen.findByText('Cookie preferences are temporarily unavailable.')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'Analytics can’t be turned on right now, so only essential cookies are in use.',
+        { exact: false },
+      ),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
-    // Accepting needs the policy version to record; declining enables nothing.
-    expect((screen.getByRole('button', { name: 'Accept' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    const decline = screen.getByRole('button', { name: 'Decline' }) as HTMLButtonElement;
+    // Accepting needs the policy version to record, so the only choice offered
+    // is the one that enables nothing.
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+    const decline = screen.getByRole('button', {
+      name: 'Continue with essential cookies',
+    }) as HTMLButtonElement;
     expect(decline.disabled).toBe(false);
 
     fireEvent.click(decline);
@@ -116,6 +122,43 @@ describe('CookieConsent version handling', () => {
     cleanup();
     render(createElement(CookieConsent));
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('dialog', { name: 'Cookie consent' })).toBeNull();
+  });
+
+  it('can be declined while the required version is still loading', async () => {
+    vi.mocked(api.get).mockReturnValue(new Promise(() => {}) as never);
+
+    render(createElement(CookieConsent));
+    // The banner opens on the settings event even before the version arrives.
+    window.dispatchEvent(new Event('wl:open-cookie-settings'));
+
+    const decline = (await screen.findByRole('button', { name: 'Decline' })) as HTMLButtonElement;
+    expect(decline.disabled).toBe(false);
+    fireEvent.click(decline);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Cookie consent' })).toBeNull(),
+    );
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('stays closed after a decline made while the version was loading', async () => {
+    let resolveVersion!: (value: { data: { marketing_cookies: string } }) => void;
+    vi.mocked(api.get).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveVersion = resolve;
+      }) as never,
+    );
+
+    render(createElement(CookieConsent));
+    window.dispatchEvent(new Event('wl:open-cookie-settings'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Cookie consent' })).toBeNull(),
+    );
+
+    resolveVersion({ data: { marketing_cookies: 'v2' } });
+    await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByRole('dialog', { name: 'Cookie consent' })).toBeNull();
   });
 

@@ -1,70 +1,98 @@
-import { type ColorField, ColorFields } from '@/components/motion/color-fields';
+import { Check, Clock3, Hourglass, Sparkle } from 'lucide-react';
 import { Reveal } from '@/components/motion/reveal';
 
-const FIELDS: ColorField[] = [
-  { color: 4, size: 460, x: '10%', y: '120px', speed: -0.1 },
-  { color: 2, size: 400, x: 'calc(95% - 400px)', y: '220px', speed: 0.06 },
+const STEPS = [
+  { icon: Hourglass, time: '0:00', text: 'You hand your agent a task and wait.' },
+  { icon: Sparkle, time: '0:01', text: 'One labelled card appears. Close it any time.' },
+  { icon: Check, time: '0:12', text: 'Your agent finishes. The card is gone.' },
 ];
 
-const TASK = (
-  <>
-    <b>claude</b> › fix the flaky checkout test
-    <br />
-  </>
-);
+const AGENT_STEPS = [
+  { text: 'Reading files', done: true },
+  { text: 'Running tests', done: true },
+  { text: 'Writing a fix', done: false },
+];
+
+const SENT = ['A wait started', 'Which tool it was', 'The card was shown', 'For how long'];
 
 export function WaitTimeline() {
   return (
     <section id="how-it-works" className="home-section">
-      <ColorFields fields={FIELDS} />
       <div className="home-inner">
-        <div className="moments-head">
-          <Reveal as="h2">
-            One wait, start
-            <br />
-            to finish.
-          </Reveal>
-          <Reveal as="p" className="home-lede" delayIndex={1}>
-            The card only exists while your agent works. Nothing shows up while you type or read
-            code.
-          </Reveal>
+        <div className="section-head">
+          <span className="section-pill">How it works</span>
+          <Reveal as="h2">One wait, start to finish.</Reveal>
         </div>
-        <div className="moments">
-          <Reveal className="moment glass" delayIndex={0}>
-            <div className="moment__time">
-              <span className="home-clock">0:00</span>
+
+        <ol className="steps">
+          {STEPS.map(({ icon: Icon, time, text }) => (
+            <li key={time}>
+              <Icon aria-hidden="true" />
+              <span className="steps__time">{time}</span>
+              <p>{text}</p>
+            </li>
+          ))}
+        </ol>
+
+        <Reveal className="showcase">
+          <div className="showcase__float showcase__float--left" aria-hidden="true">
+            0:01
+          </div>
+          <div className="showcase__float showcase__float--right" aria-hidden="true">
+            <Check strokeWidth={3} />
+          </div>
+          {/* An illustration of one wait in an editor, not a live product view. */}
+          <div
+            className="app"
+            role="img"
+            aria-label="An editor during one wait: the agent's progress, the timer, the sponsored card and what Ateva records."
+          >
+            <div className="app__side">
+              <p className="app__brand">ateva</p>
+              <p className="app__label">Session</p>
+              <p className="app__item is-active">Current wait</p>
+              <p className="app__item">Privacy</p>
+              <p className="app__item">Settings</p>
             </div>
-            <div className="moment__window">
-              {TASK}
-              Working…
-            </div>
-            <p>You hand your agent a task and wait.</p>
-          </Reveal>
-          <Reveal className="moment glass" delayIndex={1}>
-            <div className="moment__time">
-              <span className="home-clock">0:01</span>
-            </div>
-            <div className="moment__window">
-              {TASK}
-              Running tests…
-              <div className="home-card moment__card">
-                <strong>Tidewater CI</strong>
-                2,000 free build minutes
+            <div className="app__main">
+              <p className="app__hello">
+                <span>Your agent is</span> working
+              </p>
+              <div className="app__grid">
+                <div className="app__panel app__panel--todo">
+                  <p className="app__panel-title">fix the flaky checkout test</p>
+                  {AGENT_STEPS.map((step) => (
+                    <p key={step.text} className={`app__check${step.done ? ' is-done' : ''}`}>
+                      <span>{step.done && <Check strokeWidth={3} />}</span>
+                      {step.text}
+                    </p>
+                  ))}
+                </div>
+                <div className="app__panel app__panel--timer">
+                  <p className="app__panel-title">
+                    <Clock3 /> Wait
+                  </p>
+                  <p className="app__time">0:09</p>
+                </div>
+                <div className="app__panel app__panel--sent">
+                  <p className="app__panel-title">Sent to Ateva</p>
+                  <ul>
+                    {SENT.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="app__panel app__panel--ad">
+                  <p className="app__panel-title">Sponsored</p>
+                  <div className="app__ad">
+                    <strong>Tidewater CI</strong>
+                    2,000 free build minutes a month for open-source repos.
+                  </div>
+                </div>
               </div>
             </div>
-            <p>One labelled card appears. Close it any time.</p>
-          </Reveal>
-          <Reveal className="moment glass" delayIndex={2}>
-            <div className="moment__time">
-              <span className="home-clock">0:12</span>
-            </div>
-            <div className="moment__window">
-              {TASK}
-              <span className="moment__ok">✓</span> Done. 3 files changed.
-            </div>
-            <p>Your agent finishes. The card is gone.</p>
-          </Reveal>
-        </div>
+          </div>
+        </Reveal>
       </div>
     </section>
   );

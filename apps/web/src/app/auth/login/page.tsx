@@ -110,6 +110,13 @@ async function handleGoogleCredential(
   }
 }
 
+/** The API's answer to a right password on a 2FA account with no code yet. */
+function isTwoFactorChallenge(err: unknown): boolean {
+  const data = (err as { response?: { status?: number; data?: { twoFactorRequired?: unknown } } })
+    ?.response;
+  return data?.status === 401 && data.data?.twoFactorRequired === true;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { login, googleLogin, refreshUser } = useAuth();
@@ -123,6 +130,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [googleClientId, setGoogleClientId] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  // Signups are invite-only unless the server says otherwise (fail closed).
+  const [signupOpen, setSignupOpen] = useState(false);
   const [googleLinkFailure, setGoogleLinkFailure] = useState<{
     message: string;
     settingsPath: string | null;
@@ -171,6 +180,7 @@ export default function LoginPage() {
         const res = await fetch('/api/auth/config');
         if (res.ok) {
           const data = await res.json();
+          if (data?.signupMode === 'open') setSignupOpen(true);
           if (data.googleClientId) {
             setGoogleClientId(data.googleClientId);
             setGoogleEnabled(true);
@@ -222,7 +232,7 @@ export default function LoginPage() {
                 if (googleEmail) setEmail(googleEmail);
                 setPendingGoogleCredential(response.credential);
                 setError(
-                  'You already have a password account for this email. Enter your password below to link Google — after this, one tap signs you in.',
+                  'You already have a password account for this email. Enter your password below to link Google. After that, one tap signs you in.',
                 );
               } else {
                 setError(errorMsg.error);
@@ -243,9 +253,10 @@ export default function LoginPage() {
             theme: 'outline',
             size: 'large',
             text: 'continue_with',
-            shape: 'rectangular',
-            width: 320,
-            logo_alignment: 'left',
+            shape: 'pill',
+            // Google caps the rendered width at 400px; fill the form column up to that.
+            width: Math.min(400, btn.clientWidth || 320),
+            logo_alignment: 'center',
           });
         }
       }
@@ -307,7 +318,16 @@ export default function LoginPage() {
       }
       router.push(postLoginPath(user.role));
     } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Login failed'));
+      // The password was right and the account has 2FA: say what is needed in
+      // plain words and put the cursor where the code goes, so Enter resubmits.
+      if (isTwoFactorChallenge(err)) {
+        setError('Enter the 6-digit code from your authenticator app, or a backup code.');
+        document.getElementById('login-two-factor')?.focus();
+        return;
+      }
+      setError(
+        getErrorMessage(err, 'Sign-in failed. Check your email and password and try again.'),
+      );
     } finally {
       setLoading(false);
     }
@@ -316,13 +336,12 @@ export default function LoginPage() {
   return (
     <AuthShell>
       <div className="w-full max-w-md">
-        <div className="auth-form-frame rounded-3xl border border-surface-200/70 bg-white p-6 sm:p-8 lg:rounded-none lg:border-0 lg:p-0">
-          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-1.5 tracking-tight">
-            Welcome back
+        <div className="auth-form-frame">
+          <h1 className="font-serif text-[26px] font-normal text-surface-950 mb-8">
+            Sign in to Ateva
           </h1>
-          <p className="text-surface-500 text-sm mb-8">Sign in to your account</p>
           <p className="auth-mobile-note mb-6 text-xs leading-5 text-surface-500">
-            Private beta · no code, prompts, or terminal output collected.
+            Private beta. Rewards are off.
           </p>
 
           {accountDeleted && (
@@ -395,7 +414,7 @@ export default function LoginPage() {
                 </label>
                 <Link
                   href="/auth/forgot-password"
-                  className="text-brand-500 underline underline-offset-2 hover:text-brand-600 text-xs font-medium transition-colors"
+                  className="text-brand-500 underline underline-offset-2 hover:text-brand-600 text-sm font-medium transition-colors"
                 >
                   Forgot password?
                 </Link>
@@ -417,14 +436,13 @@ export default function LoginPage() {
                 htmlFor="login-two-factor"
                 className="text-surface-700 text-sm font-medium mb-1.5 block"
               >
-                2FA or backup code
+                Two-factor code (if enabled)
               </label>
               <input
                 id="login-two-factor"
                 type="text"
                 value={twoFactorInput}
                 onChange={(e) => setTwoFactorInput(normalizeTwoFactorInput(e.target.value))}
-                placeholder="Optional"
                 inputMode="text"
                 autoComplete="one-time-code"
                 autoCapitalize="characters"
@@ -442,15 +460,13 @@ export default function LoginPage() {
               disabled={loading}
               className="w-full text-sm"
             >
-              {loading ? 'Signing in...' : 'Sign in'}
+              {loading ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
 
           <div className="flex items-center gap-3 my-6">
             <div className="flex-1 h-px bg-surface-200" />
-            <span className="text-surface-400 text-[11px] font-semibold uppercase tracking-wider">
-              or
-            </span>
+            <span className="text-surface-500 text-xs">or</span>
             <div className="flex-1 h-px bg-surface-200" />
           </div>
 
@@ -462,17 +478,9 @@ export default function LoginPage() {
               data-auto_select="false"
             />
           ) : (
-            <button
-              disabled
-              type="button"
-              className="w-full flex items-center justify-center gap-3 bg-surface-50 border border-surface-200/60 text-surface-400 font-medium py-3 rounded-xl text-sm opacity-75 cursor-not-allowed"
-            >
-              <GoogleG size={18} />
-              <span>Continue with Google</span>
-              <span className="text-xs text-surface-300 font-normal">
-                Google sign-in is temporarily unavailable. Use email and password.
-              </span>
-            </button>
+            <p className="text-center text-sm text-surface-500">
+              Google sign-in is unavailable. Use your email and password.
+            </p>
           )}
 
           {process.env.NODE_ENV === 'development' && (
@@ -492,7 +500,7 @@ export default function LoginPage() {
               href="/auth/signup"
               className="text-brand-500 underline underline-offset-2 hover:text-brand-600 font-medium transition-colors"
             >
-              Sign up
+              {signupOpen ? 'Create an account' : 'Join the waitlist'}
             </Link>
           </p>
         </div>

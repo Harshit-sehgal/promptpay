@@ -42,6 +42,7 @@ describe('SiteHeader', () => {
       ['How it works', '/#how-it-works'],
       ['Privacy', '/#privacy'],
       ['Sponsors', '/#sponsors'],
+      ['Desktop', '/desktop'],
     ]);
     expect(screen.getByRole('button', { name: /^Background/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Join waitlist' }).getAttribute('href')).toBe(
@@ -49,7 +50,7 @@ describe('SiteHeader', () => {
     );
   });
 
-  it('renders the fixed colour-field backdrop on every page but the homepage', () => {
+  it('renders the dotted page backdrop on every page but the homepage', () => {
     const { container, unmount } = render(<SiteHeader />);
     expect(container.querySelector('.page-backdrop')).toBeNull();
     unmount();
@@ -58,7 +59,6 @@ describe('SiteHeader', () => {
     const { container: pricing } = render(<SiteHeader />);
     const backdrop = pricing.querySelector('.page-backdrop');
     expect(backdrop?.getAttribute('aria-hidden')).toBe('true');
-    expect(backdrop?.querySelectorAll('.color-field')).toHaveLength(3);
   });
 
   it('has no mobile menu: narrow screens just hide the text links', () => {

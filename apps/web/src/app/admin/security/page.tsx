@@ -7,6 +7,7 @@ import { TwoFactorEnrolment } from '@/components/two-factor-enrolment';
 import { ADMIN_MFA_RELOGIN_REQUIRED_KEY } from '@/lib/admin-mfa';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useAuth } from '@/lib/auth-context';
+import { readLocal, removeLocal, writeLocal } from '@/lib/safe-storage';
 
 /**
  * Admin account security (A-099).
@@ -28,13 +29,13 @@ export default function AdminSecurityPage() {
 
   useEffect(() => setEnabled(user?.twoFactorEnabled === true), [user?.twoFactorEnabled]);
   useEffect(() => {
-    setNeedsRelogin(localStorage.getItem(ADMIN_MFA_RELOGIN_REQUIRED_KEY) === '1');
+    setNeedsRelogin(readLocal(ADMIN_MFA_RELOGIN_REQUIRED_KEY) === '1');
   }, []);
 
   const handleSecurityChange = (nextEnabled: boolean) => {
     setEnabled(nextEnabled);
     if (!nextEnabled) {
-      localStorage.removeItem(ADMIN_MFA_RELOGIN_REQUIRED_KEY);
+      removeLocal(ADMIN_MFA_RELOGIN_REQUIRED_KEY);
       setNeedsRelogin(false);
     }
     void refreshUser().catch(() => {
@@ -44,7 +45,7 @@ export default function AdminSecurityPage() {
   };
 
   const requireFreshLogin = () => {
-    localStorage.setItem(ADMIN_MFA_RELOGIN_REQUIRED_KEY, '1');
+    writeLocal(ADMIN_MFA_RELOGIN_REQUIRED_KEY, '1');
     setNeedsRelogin(true);
   };
 
@@ -65,14 +66,7 @@ export default function AdminSecurityPage() {
     <>
       <PageHeader
         title="Account security"
-        lede={
-          <>
-            Two-factor authentication is <strong className="text-[var(--ink)]">required</strong> for
-            administrator actions in production. Until it is enabled, every write (approving a
-            campaign, changing a platform switch, verifying or processing a payout) is rejected with
-            &ldquo;Recent two-factor authentication is required&rdquo;.
-          </>
-        }
+        lede="In production, admin changes need recent two-factor authentication. Without it, they are rejected."
       />
 
       {(!enabled || needsRelogin) && (
@@ -87,8 +81,8 @@ export default function AdminSecurityPage() {
         >
           {!enabled ? (
             <p>
-              Enrol an authenticator below. Re-authentication is also required periodically (default
-              10 minutes) before sensitive actions.
+              Set up an authenticator below. Re-authentication is also required periodically before
+              sensitive actions.
             </p>
           ) : (
             <>

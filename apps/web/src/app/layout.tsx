@@ -33,23 +33,23 @@ const geistMono = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_WEB_URL ?? 'https://ateva.vercel.app'),
-  title: 'Ateva — delivery verification for AI-agent apps',
+  title: 'Ateva: a clearly labelled sponsored card while your AI coding agent works',
   description:
-    'Ateva gives integrated AI-agent apps a clearly labelled sponsor surface during eligible waits and verifies delivery. Private beta; rewards and campaign billing remain disabled.',
+    'Ateva shows one small, clearly labelled sponsored card while your AI coding agent works, and nothing while you type or read code. Private beta; rewards and campaign billing remain disabled.',
   keywords: ['AI wait time', 'developer ads', 'privacy-first ads'],
   openGraph: {
     type: 'website',
     siteName: 'Ateva',
-    title: 'Ateva — delivery verification for AI-agent apps',
+    title: 'Ateva: a clearly labelled sponsored card while your AI coding agent works',
     description:
-      'Clearly labelled sponsor surfaces for eligible waits, with delivery verification and a narrow privacy boundary. Rewards and campaign billing remain disabled in beta.',
+      'Ateva shows one small, clearly labelled sponsored card while your AI coding agent works, and nothing while you type or read code. Private beta; rewards and campaign billing remain disabled.',
     url: '/',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Ateva — delivery verification for AI-agent apps',
+    title: 'Ateva: a clearly labelled sponsored card while your AI coding agent works',
     description:
-      'Clearly labelled sponsor surfaces for eligible waits, with delivery verification and a narrow privacy boundary. Rewards and campaign billing remain disabled in beta.',
+      'Ateva shows one small, clearly labelled sponsored card while your AI coding agent works, and nothing while you type or read code. Private beta; rewards and campaign billing remain disabled.',
   },
   icons: {
     icon: '/favicon.svg',

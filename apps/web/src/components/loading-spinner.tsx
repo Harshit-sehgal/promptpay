@@ -9,8 +9,8 @@ export function LoadingSpinner({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
     size === 'sm'
       ? 'Loading content'
       : size === 'lg'
-        ? 'Loading page, please wait...'
-        : 'Loading data, please wait...';
+        ? 'Loading page, please wait…'
+        : 'Loading data, please wait…';
 
   return (
     <div

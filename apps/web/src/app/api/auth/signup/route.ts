@@ -34,6 +34,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Waitlist beta: the API mailed an invited inbox a link instead of
+    // creating the account. No tokens exist yet, so set no cookies.
+    if (signupRes.status === 202) {
+      return applyRateLimitIdentity(
+        NextResponse.json(signupData ?? {}, { status: 202 }),
+        identity,
+        req.headers,
+      );
+    }
+
     const { accessToken, refreshToken, user } = signupData as {
       accessToken: string;
       refreshToken: string;

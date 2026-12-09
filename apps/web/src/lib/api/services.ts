@@ -112,6 +112,12 @@ export const advertiserApi = {
     api.get('/advertiser/campaigns', { params }),
   getCampaign: (id: string) => api.get(`/advertiser/campaigns/${id}`),
   getReports: (params?: Record<string, unknown>) => api.get('/advertiser/reports', { params }),
+  /** The CSV as a Blob, through the client so an expired session refreshes. */
+  exportReportsCsv: (params: Record<string, string>) =>
+    api.get<Blob>('/advertiser/reports/export', {
+      params: { ...params, format: 'csv' },
+      responseType: 'blob',
+    }),
   createDepositSession: (amountMinor: bigint | number, currency?: string) =>
     api.post('/advertiser/deposit-session', { amountMinor, currency }),
 };
@@ -303,9 +309,12 @@ export const campaignApi = {
     api.post(`/campaigns/${id}/creatives`, data).then((r) => ok(CreativeResponse.parse(r.data))),
   setCountryTargeting: (id: string, data: { countryCode: string; include: boolean }[]) =>
     api.post(`/campaigns/${id}/targeting/countries`, data),
-  approveCreative: (creativeId: string) => api.post(`/campaigns/creatives/${creativeId}/approve`),
-  rejectCreative: (creativeId: string, reason: string) =>
-    api.post(`/campaigns/creatives/${creativeId}/reject`, { reason }),
+  // `reviewedUpdatedAt` is the version the admin looked at; the API refuses
+  // the decision with 409 if the advertiser has edited the creative since.
+  approveCreative: (creativeId: string, reviewedUpdatedAt?: string) =>
+    api.post(`/campaigns/creatives/${creativeId}/approve`, { reviewedUpdatedAt }),
+  rejectCreative: (creativeId: string, reason: string, reviewedUpdatedAt?: string) =>
+    api.post(`/campaigns/creatives/${creativeId}/reject`, { reason, reviewedUpdatedAt }),
   updateCreative: (
     creativeId: string,
     data: {

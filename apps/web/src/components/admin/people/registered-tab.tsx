@@ -5,7 +5,7 @@ import { Notice, Pill } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi, type PeopleUsersParams } from '@/lib/api/services';
 import type { CsvColumn } from '@/lib/csv';
-import { formatRelativeTime } from '@/lib/format';
+import { formatRelativeTime, humanizeEnum } from '@/lib/format';
 
 import { DebouncedInput, formatDay, Pager, SelectFilter, userStatusTone } from './controls';
 import { ExportButton } from './export-button';
@@ -31,7 +31,7 @@ const STATUS_OPTIONS = [
 ];
 
 const VERIFIED_OPTIONS = [
-  { value: '', label: 'Any' },
+  { value: '', label: 'All' },
   { value: 'email', label: 'Email verified' },
   { value: 'unverified', label: 'Not verified' },
 ];
@@ -45,7 +45,7 @@ export function verifiedLabel(row: PersonRow): string {
     row.googleVerified && 'Google',
     row.githubVerified && 'GitHub',
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : 'None';
+  return parts.length > 0 ? parts.join(', ') : 'None';
 }
 
 const EXPORT_COLUMNS: CsvColumn<PersonRow>[] = [
@@ -157,7 +157,7 @@ export function RegisteredTab({
           label="Country"
           value={query.country}
           onCommit={(country) => onQuery({ country })}
-          placeholder="IN"
+          placeholder="Any"
           maxLength={2}
           transform={upper}
           accept={isCountryCode}
@@ -233,11 +233,11 @@ export function RegisteredTab({
                       </p>
                       <TagChips tags={row.tags ?? []} />
                     </td>
-                    <td className="capitalize">{row.role.replace(/_/g, ' ')}</td>
+                    <td>{humanizeEnum(row.role)}</td>
                     <td>
-                      <Pill tone={userStatusTone(row.status)}>{row.status.replace(/_/g, ' ')}</Pill>
+                      <Pill tone={userStatusTone(row.status)}>{humanizeEnum(row.status)}</Pill>
                     </td>
-                    <td>{row.country || '-'}</td>
+                    <td>{row.country || '–'}</td>
                     <td className="whitespace-nowrap">{verifiedLabel(row)}</td>
                     <td>{row.twoFactorEnabled ? 'On' : 'Off'}</td>
                     <td className="tabular-nums">{row.deviceCount}</td>
@@ -250,10 +250,10 @@ export function RegisteredTab({
                           {formatRelativeTime(row.lastSeenAt)}
                         </time>
                       ) : (
-                        '-'
+                        '–'
                       )}
                     </td>
-                    <td className="text-xs whitespace-nowrap">
+                    <td className="whitespace-nowrap">
                       <time dateTime={row.createdAt}>{formatDay(row.createdAt)}</time>
                     </td>
                   </tr>

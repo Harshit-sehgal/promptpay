@@ -3,8 +3,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
-import { useToast } from '@ateva/ui';
-
 /**
  * Waitlist signup form. The advertiser variant (default) lives on
  * `/advertisers` (LAUNCH_PLAN Phase 2 step 11); the developer variant asks only
@@ -26,7 +24,7 @@ const COPY: Record<Audience, { form: string; consent: string; button: string; se
     consent:
       'I agree to receive email updates about Ateva advertiser availability. I can opt out at any time.',
     button: 'Join the advertiser waitlist',
-    sent: 'You\u2019re on the advertiser waitlist. We\u2019ll email you when billing opens and founding sponsors are invited.',
+    sent: 'You\u2019re on the advertiser waitlist. We\u2019ll email you before advertising opens.',
   },
   developer: {
     form: 'Developer waitlist signup',
@@ -39,7 +37,6 @@ const COPY: Record<Audience, { form: string; consent: string; button: string; se
 export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audience }) {
   const copy = COPY[audience];
   const isDeveloper = audience === 'developer';
-  const { success, error: showError } = useToast();
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
   const [country, setCountry] = useState('');
@@ -68,20 +65,20 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email,
-          company: company || undefined,
-          country: country || undefined,
+          company: company.trim() || undefined,
+          // People type "us" as often as "US"; the API wants the code itself.
+          country: country.trim().toUpperCase() || undefined,
           consent,
           ...(isDeveloper ? { audience } : {}),
           ...(website ? { website } : {}),
         }),
       });
       if (!res.ok) throw new Error('waitlist submit failed');
+      // One quiet confirmation in place of the form; no toast on top of it.
       setSent(true);
-      success("You're on the waitlist!");
     } catch {
       setSent(false);
       setFailed(true);
-      showError('We could not add you just now. Please try again later.');
     } finally {
       setSubmitting(false);
     }
@@ -95,7 +92,18 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
         tabIndex={-1}
         className="bg-green-50 border border-green-200 rounded-2xl p-6 text-green-700 text-sm"
       >
-        {copy.sent}
+        <p>{copy.sent}</p>
+        <p className="mt-2 text-surface-700">
+          We’ll write to <strong className="font-medium text-surface-900">{email.trim()}</strong>.{' '}
+          {/* Forgiveness: a typo is fixed in place, with the draft kept. */}
+          <button
+            type="button"
+            onClick={() => setSent(false)}
+            className="font-medium underline underline-offset-2"
+          >
+            Change email
+          </button>
+        </p>
       </div>
     );
   }
@@ -114,6 +122,7 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
           onChange={(e) => setEmail(e.target.value)}
           placeholder={isDeveloper ? 'you@example.com' : 'you@company.com'}
           autoComplete="email"
+          spellCheck={false}
           className="w-full rounded-xl border border-surface-200 bg-white px-4 py-3 text-sm text-surface-900 transition-all placeholder:text-surface-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
         />
       </div>
@@ -155,7 +164,7 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
               className="w-full rounded-xl border border-surface-200 bg-white px-4 py-3 text-sm text-surface-900 transition-all placeholder:text-surface-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
             />
             <p id="wl-country-hint" className="text-surface-400 text-xs mt-1">
-              Two-letter ISO code.
+              Two letters, for example US.
             </p>
           </div>
         </div>
@@ -191,7 +200,9 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
         type="submit"
         variant="brand"
         size="lg"
-        disabled={!email.trim() || !consent || submitting}
+        // Left enabled: the browser's required-field check then says what is
+        // missing, where a greyed-out button would not say why.
+        disabled={submitting}
         isLoading={submitting}
         className="w-full rounded-xl text-sm"
       >

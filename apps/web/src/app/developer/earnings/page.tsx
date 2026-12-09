@@ -3,10 +3,10 @@
 import type { AxiosResponse } from 'axios';
 import { useEffect, useState } from 'react';
 import { LoadingSpinner, StatusBadge } from '@/components';
-import { Notice, PageHeader, Panel, Stat } from '@/components/dash';
+import { Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { ledgerApi } from '@/lib/api/services';
-import { formatCurrency, formatCurrencyBreakdown, formatRelativeTime } from '@/lib/format';
+import { formatCurrency, formatCurrencyBreakdown, formatDate } from '@/lib/format';
 
 interface EarningsEntry {
   id: string;
@@ -43,7 +43,10 @@ export default function DevEarningsPage() {
         AxiosResponse<EarningsResponse>
       >
     )
-      .then((res) => setData(res.data))
+      .then((res) => {
+        setData(res.data);
+        setError(null);
+      })
       .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load earnings')))
       .finally(() => setLoading(false));
   }, [page, statusFilter]);
@@ -59,47 +62,44 @@ export default function DevEarningsPage() {
     <>
       <PageHeader
         title="Earnings ledger"
-        lede="Every earning entry with status and availability date"
+        lede="Every earning, with its status and the date it becomes available."
       />
 
       {/* Status summary */}
       <div className="dash-grid dash-grid--4">
-        <Panel label="Shown estimated">
+        <Panel label="Estimated">
           <Stat
-            label="Shown estimated"
+            label="Estimated"
             value={formatCurrencyBreakdown(totalsByStatus.estimated || {})}
-            detail="Pending hold period"
+            detail="Recorded but not confirmed"
           />
         </Panel>
-        <Panel label="Shown pending">
+        <Panel label="Pending">
           <Stat
-            label="Shown pending"
+            label="Pending"
             value={formatCurrencyBreakdown(totalsByStatus.pending || {})}
-            detail="Awaiting confirmation"
+            detail="In review or hold window"
           />
         </Panel>
-        <Panel label="Shown confirmed">
+        <Panel label="Confirmed">
           <Stat
-            label="Shown confirmed"
+            label="Confirmed"
             value={formatCurrencyBreakdown(totalsByStatus.confirmed || {})}
-            detail="Available for payout"
+            detail="Eligible for payout allocation"
           />
         </Panel>
-        <Panel label="Shown held">
+        <Panel label="Held">
           <Stat
-            label="Shown held"
+            label="Held"
             value={formatCurrencyBreakdown(totalsByStatus.held || {})}
-            detail="Under review"
+            detail="Temporarily blocked for review"
           />
         </Panel>
       </div>
-      <p className="-mt-3 text-xs text-[var(--muted)]">
-        Status totals reflect the current page of ledger entries.
-      </p>
+      <p className="-mt-3 text-[13px] text-[var(--muted)]">Totals for the entries on this page.</p>
 
       {/* Filter */}
       <div className="dash-bar flex flex-wrap items-center gap-2">
-        <span className="mr-1.5 text-sm font-medium text-[var(--muted)]">Filter:</span>
         {['', 'estimated', 'pending', 'confirmed', 'held', 'paid', 'reversed'].map((status) => (
           <button
             key={status || 'all'}
@@ -107,6 +107,7 @@ export default function DevEarningsPage() {
               setStatusFilter(status);
               setPage(1);
             }}
+            aria-pressed={statusFilter === status}
             className={`dash-btn dash-btn--sm ${
               statusFilter === status ? 'dash-btn--primary' : 'dash-btn--secondary'
             }`}
@@ -131,9 +132,12 @@ export default function DevEarningsPage() {
       {data && (
         <Panel label="Earnings ledger" flush>
           {data.entries.length === 0 ? (
-            <div className="py-16 text-center text-sm text-[var(--muted)]">
-              No earnings yet. Install the Ateva VS Code extension to start tracking wait states.
-            </div>
+            <>
+              <PanelHeader title="Ledger" />
+              <p className="px-6 py-10 text-center text-sm text-balance text-[var(--muted)]">
+                Nothing earned yet. Entries appear here once rewards launch.
+              </p>
+            </>
           ) : (
             <div
               className="overflow-x-auto"
@@ -154,7 +158,7 @@ export default function DevEarningsPage() {
                 <tbody>
                   {data.entries.map((entry) => (
                     <tr key={entry.id}>
-                      <td>{formatRelativeTime(entry.createdAt)}</td>
+                      <td>{formatDate(entry.createdAt)}</td>
                       <td className="font-medium text-[var(--ink)]">
                         {entry.description || `${entry.entryType} entry`}
                       </td>
@@ -165,7 +169,7 @@ export default function DevEarningsPage() {
                         {formatCurrency(entry.amountMinor, entry.currency)}
                       </td>
                       <td className="text-right text-xs">
-                        {entry.availableAt ? formatRelativeTime(entry.availableAt) : '—'}
+                        {entry.availableAt ? formatDate(entry.availableAt) : 'Not scheduled'}
                       </td>
                     </tr>
                   ))}

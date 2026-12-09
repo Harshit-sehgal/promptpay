@@ -46,7 +46,7 @@ export function ExportButton<Row>({
         type="button"
         onClick={run}
         disabled={busy}
-        className="dash-btn dash-btn--secondary dash-btn--sm"
+        className="dash-btn dash-btn--secondary dash-btn--sm h-9"
       >
         {busy ? 'Exporting' : 'Export CSV'}
       </button>

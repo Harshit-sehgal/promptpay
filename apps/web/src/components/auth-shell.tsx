@@ -20,44 +20,26 @@ export function AuthShell({ children }: { children: ReactNode }) {
             aria-label="Ateva home"
             className="relative inline-flex w-fit items-center gap-2.5 rounded-full"
           >
-            <span className="auth-shell__mark grid h-9 w-9 place-items-center rounded-full">
-              <BrandMark size={17} />
+            <span className="auth-shell__mark grid h-9 w-9 place-items-center rounded-[10px]">
+              <BrandMark size={21} />
             </span>
-            <span className="text-[15px] font-semibold tracking-[-0.02em]">Ateva</span>
+            <span className="brand-wordmark">ateva</span>
           </Link>
 
           <div className="relative my-14">
-            <p className="auth-shell__quiet font-mono text-[11px] font-medium uppercase tracking-[0.15em]">
-              Account access
-            </p>
-            <p className="mt-5 max-w-md text-balance font-serif text-[52px] font-normal leading-[1.02] tracking-[-0.03em]">
-              A clear path into your Ateva workspace.
+            <p className="max-w-md text-balance font-serif text-[44px] font-normal leading-[1.08] tracking-[-0.03em]">
+              One small, labelled card while your agent works.
             </p>
 
-            <div className="auth-shell__aside-artifact mt-10 border-t pt-5">
-              <div className="flex items-baseline justify-between gap-4">
-                <p className="auth-shell__quiet font-mono text-[11px] uppercase tracking-[0.14em]">
-                  Privacy boundary
-                </p>
-                <span className="auth-shell__quiet text-[11px]">Explicit opt-in</span>
-              </div>
-              <p className="mt-4 max-w-sm font-serif text-2xl font-normal leading-tight">
-                Your work is never used as product data.
-              </p>
-              <div className="auth-shell__quiet mt-5 grid gap-2 border-t pt-4 font-mono text-[11px] uppercase tracking-[0.12em]">
-                <span>No source code</span>
-                <span>No prompts</span>
-                <span>No terminal output</span>
-              </div>
-            </div>
+            <p className="auth-shell__quiet mt-6 max-w-sm text-sm leading-6">
+              No source code, prompts or terminal output leave your machine.
+            </p>
           </div>
 
-          <p className="auth-shell__quiet relative font-mono text-[11px] uppercase tracking-[0.14em]">
-            Private beta · rewards disabled
-          </p>
+          <p className="auth-shell__quiet relative text-sm">Private beta. Rewards are off.</p>
         </aside>
 
-        <div className="auth-shell__content relative flex min-h-[640px] flex-col items-center justify-center p-5 sm:p-10 lg:p-14">
+        <div className="auth-shell__content relative flex min-h-[640px] flex-col items-center justify-start p-5 sm:p-10 lg:p-14">
           <div className="auth-shell__toolbar">
             <PalettePicker />
           </div>
@@ -66,10 +48,10 @@ export function AuthShell({ children }: { children: ReactNode }) {
             aria-label="Ateva home"
             className="auth-shell__mobile-brand mb-8 inline-flex items-center gap-2.5 rounded-full lg:hidden"
           >
-            <span className="auth-shell__mark grid h-9 w-9 place-items-center rounded-full">
-              <BrandMark size={17} />
+            <span className="auth-shell__mark grid h-9 w-9 place-items-center rounded-[10px]">
+              <BrandMark size={21} />
             </span>
-            <span className="text-[15px] font-semibold tracking-[-0.02em]">Ateva</span>
+            <span className="brand-wordmark">ateva</span>
           </Link>
           <div className="w-full">{children}</div>
           <nav aria-label="Account support links" className="auth-shell__legal">

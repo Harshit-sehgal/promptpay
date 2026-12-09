@@ -1,17 +1,16 @@
 'use client';
 
+import { Menu, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/lib/auth-context';
+import { canOpen, type RoleNavItem } from '@/lib/nav-access';
 
 import { LogoutButton } from './logout-button';
 import { PalettePicker } from './palette-picker';
 
-interface NavItem {
-  label: string;
-  href: string;
-  section?: string;
-}
+type NavItem = RoleNavItem;
 
 interface SidebarProps {
   /** The workspace name shown beside the wordmark ("Developer", "Admin"). */
@@ -31,11 +30,13 @@ interface SidebarProps {
    toggle. */
 export function Sidebar({
   brand = 'Ateva',
-  navItems,
+  navItems: allNavItems,
   backHref = '/',
   backLabel = 'Back to home',
 }: SidebarProps) {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const navItems = allNavItems.filter((item) => canOpen(item, user?.role));
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -68,7 +69,11 @@ export function Sidebar({
           aria-label={mobileOpen ? 'Close workspace navigation' : 'Open workspace navigation'}
           onClick={() => setMobileOpen((open) => !open)}
         >
-          <span aria-hidden="true">{mobileOpen ? '×' : '≡'}</span>
+          {mobileOpen ? (
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Menu size={18} strokeWidth={1.75} aria-hidden="true" />
+          )}
         </button>
       </div>
       <nav id="app-sidebar-navigation" aria-label="Workspace navigation" className="dash-rail__nav">

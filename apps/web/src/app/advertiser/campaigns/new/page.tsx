@@ -9,6 +9,7 @@ import { advertiserApi, campaignApi } from '@/lib/api/services';
 
 import { campaignMinimumBudgetMinor } from '@ateva/shared';
 
+import { campaignCategoryLabel } from '../campaign-categories';
 import { campaignMoneyInputPolicy, parseCampaignAmountMinor } from '../campaign-money';
 
 const BID_TYPES = ['cpm', 'cpc'] as const;
@@ -208,7 +209,7 @@ export default function NewCampaignPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
-                placeholder="My developer tool campaign"
+                placeholder="Campaign name"
                 autoComplete="off"
                 className="w-full"
               />
@@ -231,8 +232,7 @@ export default function NewCampaignPage() {
                 ))}
               </select>
               <p className="mt-1 text-xs text-[var(--muted)]">
-                Campaigns activate and spend in their own currency, so pick a funded deposit
-                balance.
+                Spend comes from the deposit balance in this currency.
               </p>
             </div>
 
@@ -296,7 +296,7 @@ export default function NewCampaignPage() {
                   className="w-full"
                 />
                 <p className="mt-1 text-xs text-[var(--muted)]">
-                  {moneyPolicy.minimumBudgetLabel} – {moneyPolicy.maximumBudgetLabel}
+                  {moneyPolicy.minimumBudgetLabel} to {moneyPolicy.maximumBudgetLabel}
                 </p>
               </div>
               <div>
@@ -312,7 +312,7 @@ export default function NewCampaignPage() {
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
-                      {c.replace('_', ' ')}
+                      {campaignCategoryLabel(c)}
                     </option>
                   ))}
                 </select>
@@ -356,7 +356,7 @@ export default function NewCampaignPage() {
                 onChange={(e) => setHeadline(e.target.value)}
                 required
                 maxLength={50}
-                placeholder="Short, attention-grabbing headline"
+                placeholder="What you are offering, in a few words"
                 className="w-full"
               />
               <p className="mt-1 text-xs text-[var(--muted)]">{headline.length}/50 characters</p>
@@ -375,7 +375,7 @@ export default function NewCampaignPage() {
                 required
                 maxLength={80}
                 rows={2}
-                placeholder="Up to 80 characters, shown during wait states"
+                placeholder="One sentence shown on the card"
                 className="w-full"
               />
               <p className="mt-1 text-xs text-[var(--muted)]">{message.length}/80 characters</p>
@@ -418,13 +418,21 @@ export default function NewCampaignPage() {
             <div className="rounded-xl border border-[var(--hair)] bg-[var(--page)] p-4">
               <p className="dash-eyebrow mb-2">Preview</p>
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-[var(--ink)]">{headline || 'Headline'}</p>
-                  <p className="text-sm text-[var(--copy)]">{message || 'Ad message text'}</p>
-                </div>
-                <span className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-xs font-medium text-[var(--on-ink)]">
-                  {ctaText || 'Learn more'}
-                </span>
+                {headline || message ? (
+                  <>
+                    <div>
+                      <p className="text-sm font-medium text-[var(--ink)]">
+                        {headline || 'Headline'}
+                      </p>
+                      <p className="text-sm text-[var(--copy)]">{message || 'Ad message text'}</p>
+                    </div>
+                    <span className="text-xs font-medium text-[var(--focal)]">
+                      {ctaText || 'Learn more'}
+                    </span>
+                  </>
+                ) : (
+                  <p className="text-sm text-[var(--muted)]">Your ad appears here as you type.</p>
+                )}
               </div>
             </div>
           </div>
@@ -435,20 +443,20 @@ export default function NewCampaignPage() {
           <PanelHeader title="Targeting" />
           <div>
             <label htmlFor="campaign-target-countries" className="mb-1.5 block">
-              Country targeting (comma-separated ISO codes)
+              Countries
             </label>
             <input
               id="campaign-target-countries"
               data-testid="campaign-target-countries-input"
-              aria-label="Country targeting (comma-separated ISO codes)"
+              aria-describedby="campaign-target-countries-hint"
               type="text"
               value={targetCountries}
               onChange={(e) => setTargetCountries(e.target.value)}
-              placeholder="US, GB, DE (leave empty for all)"
+              placeholder="US, GB, DE"
               className="w-full"
             />
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              Empty = worldwide. Use 2-letter ISO codes (US, GB, DE, IN, etc.)
+            <p id="campaign-target-countries-hint" className="mt-1 text-xs text-[var(--muted)]">
+              Two-letter country codes, separated by commas. Leave empty to run worldwide.
             </p>
           </div>
         </Panel>
@@ -459,7 +467,7 @@ export default function NewCampaignPage() {
             disabled={submitting}
             className="dash-btn dash-btn--primary dash-btn--lg"
           >
-            {submitting ? 'Creating...' : 'Create & submit campaign'}
+            {submitting ? 'Submitting…' : 'Submit for review'}
           </button>
           {submitting && <LoadingSpinner size="sm" />}
         </div>

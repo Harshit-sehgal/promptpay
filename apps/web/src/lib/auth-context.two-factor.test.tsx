@@ -76,6 +76,48 @@ describe('AuthProvider two-factor proof mapping', () => {
     expect(localStorage.getItem(ADMIN_MFA_RELOGIN_REQUIRED_KEY)).toBeNull();
   });
 
+  it('still signs in when the browser refuses local storage', async () => {
+    const blocked = () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
+    const onResult = vi.fn();
+    function LoginProbe() {
+      const { login, user } = useAuth();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              login('admin@example.com', 'password').then(
+                () => onResult('ok'),
+                (err: Error) => onResult(err.message),
+              )
+            }
+          >
+            Sign in
+          </button>
+          <span>{user ? 'signed in' : 'signed out'}</span>
+        </>
+      );
+    }
+    try {
+      render(
+        <AuthProvider>
+          <LoginProbe />
+        </AuthProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      await waitFor(() => expect(onResult).toHaveBeenCalled());
+      expect(onResult).toHaveBeenCalledWith('ok');
+      expect(screen.getByText('signed in')).toBeTruthy();
+    } finally {
+      setItem.mockRestore();
+      removeItem.mockRestore();
+    }
+  });
+
   it('sends a six-digit TOTP on Google login', async () => {
     render(
       <AuthProvider>
@@ -110,5 +152,63 @@ describe('AuthProvider two-factor proof mapping', () => {
         twoFactorBackupCode: 'PQRS-TUVW-XYZ2',
       }),
     );
+  });
+});
+
+function SignupHarness({ onResult }: { onResult: (r: unknown) => void }) {
+  const { signup } = useAuth();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        signup({ email: 'friend@example.com', password: 'password123', role: 'developer' }).then(
+          (u) => onResult({ ok: u }),
+          (e) => onResult({ err: e }),
+        )
+      }
+    >
+      Sign up
+    </button>
+  );
+}
+
+describe('AuthProvider signup while invites are proven by email', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    vi.mocked(api.get).mockRejectedValue(new Error('signed out'));
+  });
+  afterEach(() => cleanup());
+
+  it('turns a mailed invite link into InviteEmailSentError and signs nobody in', async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      data: { inviteEmailSent: true, code: 'INVITE_EMAIL_SENT', message: 'Check your inbox.' },
+    } as never);
+    const onResult = vi.fn();
+    render(
+      <AuthProvider>
+        <SignupHarness onResult={onResult} />
+      </AuthProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    await waitFor(() => expect(onResult).toHaveBeenCalled());
+    const { err } = onResult.mock.calls[0][0] as { err: { name: string; message: string } };
+    expect(err.name).toBe('InviteEmailSentError');
+    expect(err.message).toBe('Check your inbox.');
+    expect(localStorage.getItem('lastDashboard')).toBeNull();
+  });
+
+  it('refuses a success response that carries no account', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+    const onResult = vi.fn();
+    render(
+      <AuthProvider>
+        <SignupHarness onResult={onResult} />
+      </AuthProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    await waitFor(() => expect(onResult).toHaveBeenCalled());
+    const { err } = onResult.mock.calls[0][0] as { err: Error };
+    expect(err.message).toMatch(/no account/);
   });
 });

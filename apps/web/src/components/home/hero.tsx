@@ -1,18 +1,11 @@
 'use client';
 
-import { type CSSProperties, Fragment, useEffect, useState } from 'react';
-import { type ColorField, ColorFields } from '@/components/motion/color-fields';
+import { Check, Code2, MessageSquare, SquareTerminal, Timer } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BrandMark } from '@/components/brand-mark';
 
 import { clockFrame, SSR_CLOSE_SECOND, SSR_HERO_SECOND } from './clock';
 import { HomeAction } from './home-action';
-
-const HERO_FIELDS: ColorField[] = [
-  { color: 1, size: 520, x: 'calc(100% - 440px)', y: '40px', speed: -0.12 },
-  { color: 3, size: 380, x: 'calc(100% - 680px)', y: '280px', speed: 0.08 },
-  { color: 2, size: 300, x: '-100px', y: '-60px', speed: -0.05 },
-];
-
-const HEADLINE_WORDS = ['Your', 'agent', 'has', 'been', 'working', 'for'];
 
 /* Returns a tick that starts at `startAt` (what the server rendered) and
    advances once a second after mount. It stops while the tab is hidden and
@@ -55,60 +48,83 @@ function ClockChip({ label }: { label: string }) {
   );
 }
 
-const word = (index: number) => ({ '--w': index }) as CSSProperties;
-
 export function Hero() {
   const frame = clockFrame(useClock(SSR_HERO_SECOND));
 
   return (
     <section className="home-hero">
-      <ColorFields fields={HERO_FIELDS} />
-      <div className="home-inner hero-grid">
-        <div>
+      <div className="hero-canvas">
+        {/* The objects around the headline repeat what the sections below say,
+            so they stay out of the accessibility tree. */}
+        <div className="hero-backdrop" aria-hidden="true">
+          <div className="hero-note">
+            <span className="hero-note__pin" />
+            Nothing you type is sent. Not your prompts, not your code.
+          </div>
+          <div className="hero-tile hero-tile--check">
+            <Check strokeWidth={3} />
+          </div>
+
+          <div className="hero-folder hero-folder--sponsor">
+            {/* Inside the folder so it stays on the folder's corner at every width. */}
+            <div className="hero-tile hero-tile--timer">
+              <Timer />
+            </div>
+            <p className="hero-folder__title">Sponsored</p>
+            <div className="hero-ad">
+              <strong>Tidewater CI</strong>
+              2,000 free build minutes a month for open-source repos.
+              <span className="hero-ad__time">
+                <Timer /> on screen 5.2s
+              </span>
+            </div>
+          </div>
+
+          <div className="hero-folder hero-folder--agent">
+            <p className="hero-folder__title">Your agent</p>
+            <div className="hero-row">
+              <span className="hero-row__badge">›</span>
+              fix the flaky checkout test
+            </div>
+            <div className="hero-row hero-row--status">
+              <span className={`hero-row__badge${frame.done ? ' is-done' : ''}`}>
+                {frame.done ? '✓' : '…'}
+              </span>
+              {frame.status}
+            </div>
+          </div>
+
+          <div className="hero-folder hero-folder--never">
+            <p className="hero-folder__title">Never sent</p>
+            <div className="hero-icons">
+              <span>
+                <MessageSquare />
+              </span>
+              <span>
+                <Code2 />
+              </span>
+              <span>
+                <SquareTerminal />
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="hero-copy">
+          <span className="hero-mark" aria-hidden="true">
+            <BrandMark size={52} />
+          </span>
           <h1 className="hero-title">
-            {HEADLINE_WORDS.map((text, index) => (
-              <Fragment key={text}>
-                <span className="hero-word" style={word(index)}>
-                  {text}
-                </span>{' '}
-              </Fragment>
-            ))}
-            <span className="hero-word" style={word(HEADLINE_WORDS.length)}>
-              <ClockChip label={frame.label} />
-            </span>
-            <span className="hero-word" style={word(HEADLINE_WORDS.length + 1)}>
-              .
-            </span>
+            Your agent has been working <span className="hero-title__quiet">for</span>{' '}
+            <ClockChip label={frame.label} />
+            <span className="hero-title__quiet">.</span>
           </h1>
-          <p className="home-lede hero-lede">
-            That wait is where Ateva shows one small sponsored card. Nothing you type is sent.
+          <p className="hero-lede">
+            Ateva shows one small, clearly labelled sponsored card while your AI coding agent works,
+            and nothing while you type or read code.
           </p>
           <div className="hero-actions">
             <HomeAction placement="hero" />
-          </div>
-        </div>
-        <div className="hero-stage">
-          <div className="agent glass">
-            <b>claude</b> › fix the flaky checkout test
-            <br />
-            <span className={frame.done ? 'agent-status is-done' : 'agent-status'} aria-live="off">
-              {frame.status}
-            </span>
-          </div>
-          <div
-            className={
-              frame.cardVisible
-                ? 'home-card hero-card glass is-visible'
-                : 'home-card hero-card glass'
-            }
-            aria-hidden={!frame.cardVisible}
-          >
-            <strong>Tidewater CI</strong>
-            2,000 free build minutes a month for open-source repos.
-            <div className="home-card__row">
-              <span>Sponsored — wait state detected</span>
-              <span aria-hidden="true">✕</span>
-            </div>
           </div>
         </div>
       </div>

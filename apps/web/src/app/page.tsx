@@ -1,4 +1,6 @@
+import '@/components/home/home.css';
 import { CloseSection } from '@/components/home/close-section';
+import { DesktopSection } from '@/components/home/desktop-section';
 import { Hero } from '@/components/home/hero';
 import { HomeHeader } from '@/components/home/home-header';
 import { PrivacyLedger } from '@/components/home/privacy-ledger';
@@ -13,6 +15,7 @@ export default function HomePage() {
         <Hero />
         <WaitTimeline />
         <PrivacyLedger />
+        <DesktopSection />
         <SponsorsSection />
         <CloseSection />
       </main>

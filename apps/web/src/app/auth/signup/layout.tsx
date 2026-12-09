@@ -9,8 +9,9 @@ import type { Metadata } from 'next';
  * bookmark and shared link read the same string.
  */
 export const metadata: Metadata = {
-  title: 'Create an account — Ateva',
-  description: 'Create a Ateva account to start verifying AI wait states.',
+  title: 'Join the waitlist - Ateva',
+  description:
+    'Ateva beta access is invite-only. Join the waitlist, or create your account with an invite.',
   // Defence in depth alongside robots.ts: this surface must never be indexed.
   robots: { index: false, follow: false },
 };

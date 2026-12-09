@@ -7,8 +7,8 @@ import { getDashboardPath } from '@/lib/auth-routing';
 
 /* The homepage's primary action. Signed-in visitors go to their dashboard. The
    server render and signed-out visitors get the developer waitlist: the hero
-   links down to it, and the close placement holds the form itself, with account
-   signup one link below for people who want to try the beta now. */
+   links down to it, and the close placement holds the form itself. The beta is
+   invite-only, so account signup sits one link below for invited people. */
 export function HomeAction({ placement }: { placement: 'hero' | 'close' }) {
   const { isAuthenticated, user } = useAuth();
   const signedIn = isAuthenticated && user;
@@ -25,9 +25,8 @@ export function HomeAction({ placement }: { placement: 'hero' | 'close' }) {
     return (
       <div className="close-waitlist">
         <WaitlistSignup audience="developer" />
-        <p className="close-waitlist__alt">
-          Want to try the beta now?{' '}
-          <Link href="/auth/signup?role=developer">Create an account</Link>
+        <p className="close-waitlist__alt mt-4 text-sm text-surface-500">
+          Have an invite? <Link href="/auth/signup?role=developer">Create your account</Link>
         </p>
       </div>
     );

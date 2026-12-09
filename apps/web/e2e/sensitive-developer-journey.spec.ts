@@ -1,10 +1,9 @@
 import { expect, Page, test } from '@playwright/test';
 
-import { generateTotp } from '@ateva/shared';
-
 import {
   assertTestUserCannotLogin,
   deleteTestUser,
+  freshTotp,
   makeTestUser,
   TestUser,
 } from './fixtures/users';
@@ -85,7 +84,7 @@ async function completeStepUp(page: Page, secret: string, expectedAction: RegExp
   });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(expectedAction);
-  await dialog.getByLabel('Two-factor authentication code').fill(generateTotp(secret));
+  await dialog.getByLabel('Two-factor authentication code').fill(await freshTotp(secret));
   await dialog.getByRole('button', { name: 'Confirm' }).click();
   await expect(dialog).toBeHidden();
 }
@@ -141,7 +140,7 @@ test.describe('production sensitive developer journey', () => {
     totpSecret = (await manualKey.textContent())?.trim();
     expect(totpSecret, '2FA setup must expose the manual enrollment secret').toBeTruthy();
 
-    await twoFactor.getByLabel('Authentication code').fill(generateTotp(totpSecret!));
+    await twoFactor.getByLabel('Authentication code').fill(await freshTotp(totpSecret!));
     const enableResponse = page.waitForResponse((response) =>
       isWebResponse(response, '/api/auth/2fa/enable', 'POST'),
     );
@@ -162,7 +161,7 @@ test.describe('production sensitive developer journey', () => {
 
     await page.getByLabel('Email').fill(user.email);
     await page.getByLabel('Password').fill(user.password);
-    await page.getByLabel('2FA or backup code').fill(loginBackupCode!);
+    await page.getByLabel('Two-factor code (if enabled)').fill(loginBackupCode!);
     const loginResponse = page.waitForResponse((response) =>
       isWebResponse(response, '/api/auth/login', 'POST'),
     );

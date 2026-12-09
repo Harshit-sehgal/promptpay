@@ -1,0 +1,405 @@
+/* The desktop widget demo, drawn with the prototype's own system greys and
+   controls (demos/desktop-widget/index.html) so it looks like the product.
+   It follows the site's light and dark mode (html.dark). The tint is the
+   site's AA-safe Apple blue: white on the prototype's #007aff is under 4.5:1. */
+
+.tray-demo {
+  --tw-bg: #f2f2f7;
+  --tw-group: #ffffff;
+  --tw-label: #1d1d1f;
+  --tw-secondary: #6e6e73;
+  --tw-tertiary: #aeaeb2;
+  --tw-separator: #e5e5ea;
+  --tw-fill: #e9e9ee;
+  --tw-fill-hover: #dedee4;
+  --tw-tint: #0071e3;
+  --tw-green: #248a3d;
+  --tw-toast: #1d1d1f;
+  --tw-on-toast: #f5f5f7;
+  display: grid;
+  gap: 20px;
+  justify-items: center;
+  color: var(--tw-label);
+  font-family: var(--sys-text);
+}
+
+html.dark .tray-demo {
+  --tw-bg: #1c1c1e;
+  --tw-group: #2c2c2e;
+  --tw-label: #f5f5f7;
+  --tw-secondary: #98989d;
+  --tw-tertiary: #636366;
+  --tw-separator: #3a3a3c;
+  --tw-fill: #3a3a3c;
+  --tw-fill-hover: #48484a;
+  --tw-green: #30d158;
+  --tw-toast: #f5f5f7;
+  --tw-on-toast: #1d1d1f;
+}
+
+/* globals.css sets html.dark * { border-color }, which outranks a single
+   class: restate the demo’s own border colours above it. */
+html.dark .tray-demo .tray-window,
+html.dark .tray-demo .tray-list li + li {
+  border-color: var(--tw-separator);
+}
+
+html.dark .tray-demo .tray-check {
+  border-color: var(--tw-secondary);
+}
+
+html.dark .tray-demo .tray-check:checked {
+  border-color: var(--tw-tint);
+}
+
+/* The window: a solid panel with a hairline and one short shadow. */
+.tray-window {
+  position: relative;
+  display: flex;
+  width: min(320px, 100%);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--tw-separator);
+  border-radius: 12px;
+  background: var(--tw-bg);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.08),
+    0 12px 32px -16px rgb(0 0 0 / 0.3);
+  font-size: 13px;
+  line-height: 1.38;
+  text-align: left;
+}
+
+.tray-window__bar {
+  padding: 8px 12px 4px;
+}
+
+.tray-window__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tray-window__title span {
+  font-weight: 400;
+  color: var(--tw-secondary);
+}
+
+.tray-window__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 8px 8px;
+}
+
+.tray-group {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--tw-group);
+}
+
+.tray-demo h3 {
+  margin: 0;
+  color: var(--tw-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tray-head {
+  display: flex;
+  min-height: 22px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tray-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tray-row--form {
+  margin-top: 6px;
+}
+
+.tray-hero {
+  flex: 1;
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.tray-btn {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tw-fill);
+  color: var(--tw-label);
+  font: inherit;
+  font-weight: 500;
+}
+
+.tray-demo button {
+  touch-action: manipulation;
+}
+
+.tray-btn:not(:disabled):hover {
+  background: var(--tw-fill-hover);
+}
+
+.tray-btn:disabled {
+  opacity: 0.5;
+}
+
+.tray-btn--primary {
+  background: var(--tw-tint);
+  color: #ffffff;
+}
+
+.tray-btn--primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--tw-tint) 88%, #000);
+}
+
+.tray-demo :focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--tw-tint) 50%, transparent);
+  outline-offset: 1px;
+}
+
+/* Segmented control for the timer length */
+.tray-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--tw-fill);
+}
+
+.tray-seg button {
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  /* Label colour, as in macOS: the raised segment marks the choice, and
+     secondary grey on the fill is under 4.5:1. */
+  color: var(--tw-label);
+  font: inherit;
+  font-size: 12px;
+}
+
+.tray-seg button[aria-pressed='true'] {
+  background: var(--tw-group);
+  color: var(--tw-label);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.tray-seg button:disabled {
+  opacity: 0.5;
+}
+
+/* To-do, Reminders style */
+.tray-demo input[type='text'] {
+  min-width: 0;
+  height: 28px;
+  flex: 1;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tw-fill);
+  color: var(--tw-label);
+  font: inherit;
+}
+
+.tray-demo input[type='text']::placeholder {
+  color: var(--tw-secondary);
+}
+
+.tray-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tray-list li {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 10px;
+}
+
+.tray-list li + li {
+  border-top: 1px solid var(--tw-separator);
+}
+
+.tray-list__text {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.tray-list li.is-done .tray-list__text {
+  color: var(--tw-secondary);
+}
+
+.tray-check {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  place-items: center;
+  margin: 0;
+  /* Secondary, not tertiary: the ring must read as a control (3:1) in dark. */
+  border: 1.5px solid var(--tw-secondary);
+  border-radius: 50%;
+  appearance: none;
+}
+
+.tray-check:checked {
+  border-color: var(--tw-tint);
+  background: var(--tw-tint);
+}
+
+.tray-check:checked::after {
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.tray-del {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--tw-secondary);
+  font-size: 15px;
+}
+
+.tray-del:hover {
+  background: var(--tw-fill);
+  color: var(--tw-label);
+}
+
+.tray-none {
+  margin: 0;
+  padding: 8px 0 2px;
+  color: var(--tw-secondary);
+  font-size: 12px;
+}
+
+/* Undo, in place of a confirmation dialog */
+.tray-toast:empty {
+  display: none;
+}
+
+.tray-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 8px 6px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 8px;
+  background: var(--tw-toast);
+  color: var(--tw-on-toast);
+  font-size: 12px;
+}
+
+.tray-toast span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tray-toast button {
+  flex: none;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+
+/* Sponsor: set apart and labelled, never dressed as a tool */
+.tray-sponsor {
+  margin: 0 8px 8px;
+}
+
+.tray-sponsor p {
+  margin: 1px 0 0;
+  color: var(--tw-secondary);
+  font-size: 12px;
+}
+
+.tray-sponsor .tray-sponsor__tag {
+  margin: 0;
+  font-size: 11px;
+}
+
+.tray-sponsor strong {
+  display: block;
+  margin-top: 1px;
+  font-weight: 600;
+}
+
+/* Below the window: what the view rule is doing right now */
+.tray-meter {
+  display: grid;
+  width: min(420px, 100%);
+  gap: 10px;
+  justify-items: start;
+  font-size: 14px;
+  text-align: left;
+}
+
+.tray-meter p {
+  margin: 0;
+}
+
+.tray-meter__row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.tray-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tw-tertiary);
+}
+
+.tray-dot.is-here {
+  background: var(--tw-green);
+}
+
+.tray-meter__detail,
+.tray-meter__note {
+  color: var(--copy);
+}
+
+.tray-meter__count strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.tray-meter__note {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tray-demo * {
+    transition: none !important;
+  }
+}
