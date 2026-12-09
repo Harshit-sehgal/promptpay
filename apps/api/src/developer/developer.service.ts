@@ -13,6 +13,8 @@ import { LedgerStatus, PayoutStatus, primaryCurrency } from '@ateva/shared';
 import { AuditService } from '../audit/audit.service';
 import { GoogleTokenVerifier } from '../auth/strategies/google-token-verifier';
 import { eraseAccountIdentity } from '../common/utils/account-erasure';
+import { buildDateRangeFilter } from '../common/utils/date-range';
+import { parseEnumQuery } from '../common/utils/enum-query';
 import { buildCappedExportMeta, splitCappedRows } from '../common/utils/export-metadata';
 import { PrismaService } from '../config/prisma.service';
 import { EmailQueueService } from '../email/email-queue.service';
@@ -66,6 +68,9 @@ export class DeveloperService {
   ) {}
 
   async getDashboard(userId: string) {
+    // Recompute first, as getTrust does, so the dashboard and the trust page
+    // never show two different scores, and the hold reads the fresh level.
+    const score = await this.fraud.computeTrustScore(userId);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { trustLevel: true, status: true, role: true },
@@ -73,7 +78,6 @@ export class DeveloperService {
     if (!user) throw new NotFoundException('User not found');
     if (user.role !== 'developer') throw new ForbiddenException('Not a developer account');
     const earnings = await this.getEarningsSummary(userId);
-    const trustScore = await this.prisma.trustScore.findUnique({ where: { userId } });
     const settings = await this.ensureSettings(userId);
     const isHeld =
       user.trustLevel === 'new' || user.trustLevel === 'restricted' || user.trustLevel === 'banned';
@@ -85,7 +89,7 @@ export class DeveloperService {
         reason: isHeld ? `Account trust level: ${user.trustLevel}` : undefined,
       },
       settings,
-      trustScore: trustScore?.score ?? 40,
+      trustScore: score,
     };
   }
 
@@ -224,13 +228,9 @@ export class DeveloperService {
     params: { status?: string; from?: string; to?: string; page?: number; limit?: number },
   ) {
     const where: Prisma.EarningsLedgerWhereInput = { userId };
-    if (params.status) where.status = params.status as LedgerStatus;
-    if (params.from || params.to) {
-      where.createdAt = {
-        ...(params.from ? { gte: new Date(params.from) } : {}),
-        ...(params.to ? { lte: new Date(params.to) } : {}),
-      };
-    }
+    const status = parseEnumQuery(params.status, Object.values(LedgerStatus), 'status');
+    if (status) where.status = status;
+    if (params.from || params.to) where.createdAt = buildDateRangeFilter(params.from, params.to);
     const page = params.page ?? 1;
     const limit = params.limit ?? 20;
     const [entries, total] = await Promise.all([
@@ -452,12 +452,17 @@ export class DeveloperService {
           maxPoints: 20,
           detail: 'Successful payouts increase account maturity.',
         },
+        // A deduction, not earned points: the score is the baseline plus the
+        // rows above minus this, so the rows add up to the score.
         {
           key: 'fraud_record',
-          label: 'Fraud record',
-          points: Math.max(0, 20 - fraudPenaltyPts),
-          maxPoints: 20,
-          detail: `${fraudPenaltyPts} point${fraudPenaltyPts === 1 ? '' : 's'} deducted from active flags.`,
+          label: 'Fraud deductions',
+          points: -fraudPenaltyPts,
+          maxPoints: 0,
+          detail:
+            fraudPenaltyPts > 0
+              ? 'Deducted for open fraud flags.'
+              : 'Nothing deducted. No open fraud flags.',
         },
       ],
       openFlags: openFlags.map((flag) => ({

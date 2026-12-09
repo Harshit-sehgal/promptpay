@@ -22,7 +22,7 @@ export class SignUpDto {
 
   @ApiProperty()
   @IsEnum(SIGNUP_ALLOWED_ROLES, {
-    message: 'Role must be developer or advertiser — privileged roles cannot be self-assigned',
+    message: 'Role must be developer or advertiser. Privileged roles cannot be self-assigned.',
   })
   role!: UserRole;
 
@@ -63,4 +63,16 @@ export class SignUpDto {
   @IsString()
   @MaxLength(40)
   policyVersion?: string;
+
+  /**
+   * Proof that the person owns an invited inbox during the waitlist beta: the
+   * signed link the API mailed to that address. Without it an invited email
+   * gets the link mailed instead of an account (so knowing an invited address
+   * is not enough to claim the invite).
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  inviteToken?: string;
 }

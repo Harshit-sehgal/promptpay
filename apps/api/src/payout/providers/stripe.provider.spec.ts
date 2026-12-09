@@ -43,6 +43,7 @@ function makeMockStripe(status = 'paid'): MockStripe {
           currency: 'usd',
           payment_intent: 'pi_1',
           customer: 'cus_1',
+          payment_status: 'paid',
         }),
       },
     },
@@ -157,7 +158,25 @@ describe('StripeProvider (deposit) enabled paths', () => {
       currency: 'usd',
       paymentIntentId: 'pi_1',
       stripeCustomerId: 'cus_1',
+      paid: true,
     });
+  });
+
+  it('reports an unpaid completed checkout as not paid', async () => {
+    const provider = new StripeProvider(makeConfig());
+    const mock = makeMockStripe();
+    mock.checkout.sessions.retrieve.mockResolvedValueOnce({
+      id: 'cs_1',
+      metadata: { advertiserId: 'adv-1' },
+      amount_total: 1000,
+      currency: 'usd',
+      payment_intent: 'pi_1',
+      customer: 'cus_1',
+      payment_status: 'unpaid',
+    });
+    injectStripe(provider, mock);
+
+    expect((await provider.handleCheckoutComplete('cs_1')).paid).toBe(false);
   });
 
   it('maps refund details, preferring the explicit payment_intent id', async () => {

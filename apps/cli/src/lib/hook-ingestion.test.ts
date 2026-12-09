@@ -119,17 +119,29 @@ describe('hook ingestion normalization', () => {
     vi.unstubAllEnvs();
   });
 
-  it('rejects Codex at the generic normalization boundary while native support is disabled', () => {
+  it('keeps two Codex tool calls in one turn apart and maps Interrupt to a cancel', () => {
+    const tool = (callId: string) =>
+      normalizeHookEvent({
+        provider: 'codex_cli',
+        providerEvent: 'PreToolUse',
+        input: { session_id: 's', turn_id: 'turn-1', event_id: callId, toolFamily: 'shell' },
+        installationId: INSTALLATION_ID,
+        deviceId: DEVICE_ID,
+        identifierSecret: 'device-secret',
+        environmentKind: 'test',
+      });
+    expect(tool('call-1')?.idempotencyKey).not.toBe(tool('call-2')?.idempotencyKey);
+    expect(tool('call-1')?.idempotencyKey).toBe(tool('call-1')?.idempotencyKey);
     expect(
       normalizeHookEvent({
         provider: 'codex_cli',
-        providerEvent: 'SessionStart',
-        input: { session_id: 'provider-session-1' },
+        providerEvent: 'Interrupt',
+        input: { session_id: 's', turn_id: 'turn-1' },
         installationId: INSTALLATION_ID,
         deviceId: DEVICE_ID,
         environmentKind: 'test',
-      }),
-    ).toBeNull();
+      })?.eventType,
+    ).toBe('turn.cancelled');
   });
 
   it('replays the same sanitized hook with the same event identity without a device secret', () => {
@@ -153,6 +165,42 @@ describe('hook ingestion normalization', () => {
     });
     expect(second?.eventId).toBe(first?.eventId);
     expect(second?.idempotencyKey).toBe(first?.idempotencyKey);
+  });
+
+  describe('events without a provider id or timestamp (Claude Code Stop, UserPromptSubmit)', () => {
+    const normalizeAt = (iso: string, input: Record<string, unknown> = { session_id: 's-1' }) =>
+      normalizeHookEvent({
+        provider: 'claude_code',
+        providerEvent: 'Stop',
+        input,
+        installationId: INSTALLATION_ID,
+        deviceId: DEVICE_ID,
+        identifierSecret: SECRET,
+        environmentKind: 'test',
+        environmentId: 'test-run',
+        now: new Date(iso),
+      });
+
+    it('gives each turn of one session its own identity', () => {
+      const first = normalizeAt('2026-08-04T12:00:00.000Z');
+      const second = normalizeAt('2026-08-04T12:00:42.000Z');
+      expect(first?.eventId).toBeDefined();
+      expect(second?.eventId).not.toBe(first?.eventId);
+      expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
+    });
+
+    it('still collapses a double fire of the same event within one second', () => {
+      const first = normalizeAt('2026-08-04T12:00:00.100Z');
+      const second = normalizeAt('2026-08-04T12:00:00.900Z');
+      expect(second?.eventId).toBe(first?.eventId);
+    });
+
+    it('keeps provider-supplied identity authoritative over arrival time', () => {
+      const withId = { session_id: 's-1', event_id: 'provider-event-9' };
+      const first = normalizeAt('2026-08-04T12:00:00.000Z', withId);
+      const retried = normalizeAt('2026-08-04T12:05:00.000Z', withId);
+      expect(retried?.eventId).toBe(first?.eventId);
+    });
   });
 
   it('rejects unsupported providers, events, bad identities, and invalid input', () => {

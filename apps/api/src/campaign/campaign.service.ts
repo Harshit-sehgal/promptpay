@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -159,6 +160,22 @@ export class CampaignService {
     });
   }
 
+  /** Compare-and-set a review decision against the creative as it was read. */
+  private async applyReviewDecision(
+    creative: { id: string; status: string; updatedAt?: Date },
+    data: { status: 'approved' | 'rejected'; rejectionReason: string | null },
+  ): Promise<void> {
+    const written = await this.prisma.adCreative.updateMany({
+      where: {
+        id: creative.id,
+        status: creative.status as CreativeStatus,
+        ...(creative.updatedAt ? { updatedAt: creative.updatedAt } : {}),
+      },
+      data,
+    });
+    if (written.count === 0) throw new ConflictException(CREATIVE_CHANGED);
+  }
+
   async getCreatives(campaignId: string, actor?: ServiceActor) {
     await this.assertCampaignOwnership(campaignId, actor);
     return this.prisma.adCreative.findMany({
@@ -171,9 +188,10 @@ export class CampaignService {
   // ── Creative Approval ──
 
   /** Approve a creative for serving — only admin or system should call this */
-  async approveCreative(creativeId: string) {
+  async approveCreative(creativeId: string, reviewedUpdatedAt?: Date) {
     const creative = await this.prisma.adCreative.findUnique({ where: { id: creativeId } });
     if (!creative) throw new NotFoundException('Creative not found');
+    assertReviewedVersion(creative.updatedAt, reviewedUpdatedAt);
     // P2.2.1 — fail-closed approval. A creative may be approved only from
     // `pending_review` or directly from `draft` (a freshly created creative
     // approved without an explicit review step, as the e2e suite exercises);
@@ -182,10 +200,12 @@ export class CampaignService {
       validateCreativeTransition(creative.status as CreativeStatus, 'approved');
     }
 
-    const updated = await this.prisma.adCreative.update({
-      where: { id: creativeId },
-      data: { status: 'approved', rejectionReason: null },
-    });
+    // Write only if the creative is still the version just checked. An
+    // advertiser edit resets it to `draft` with new content, and `draft →
+    // approved` is allowed, so an unguarded write here approved content
+    // nobody reviewed.
+    await this.applyReviewDecision(creative, { status: 'approved', rejectionReason: null });
+    const updated = { ...creative, status: 'approved' as const, rejectionReason: null };
 
     // Check if the campaign is 'approved' and now has at least one approved creative and has budget remaining
     // If so, auto-activate the campaign so it can serve ads
@@ -221,9 +241,10 @@ export class CampaignService {
   }
 
   /** Reject a creative with a reason */
-  async rejectCreative(creativeId: string, reason: string) {
+  async rejectCreative(creativeId: string, reason: string, reviewedUpdatedAt?: Date) {
     const creative = await this.prisma.adCreative.findUnique({ where: { id: creativeId } });
     if (!creative) throw new NotFoundException('Creative not found');
+    assertReviewedVersion(creative.updatedAt, reviewedUpdatedAt);
 
     // A reviewer-supplied reason is required so the rejection is auditable and
     // advertiser-visible. Without this guard a creative could be rejected with
@@ -237,10 +258,8 @@ export class CampaignService {
       validateCreativeTransition(creative.status as CreativeStatus, 'rejected');
     }
 
-    const rejected = await this.prisma.adCreative.update({
-      where: { id: creativeId },
-      data: { status: 'rejected', rejectionReason: reason },
-    });
+    await this.applyReviewDecision(creative, { status: 'rejected', rejectionReason: reason });
+    const rejected = { ...creative, status: 'rejected' as const, rejectionReason: reason };
 
     // Strict audit is provided by the controller interceptor with the real
     // reviewer identity; no duplicate service-level row.
@@ -386,4 +405,13 @@ export class CampaignService {
   private getAdvertiserBalance(advertiserId: string, currency: string): Promise<bigint> {
     return getAdvertiserBalance(this.prisma, advertiserId, currency);
   }
+}
+
+const CREATIVE_CHANGED =
+  'This creative changed after you opened it. Reload to review the current version.';
+
+/** A reviewer who names the version they saw must be deciding on that version. */
+function assertReviewedVersion(current: Date | undefined, reviewed: Date | undefined): void {
+  if (!reviewed || !current) return;
+  if (current.getTime() !== reviewed.getTime()) throw new ConflictException(CREATIVE_CHANGED);
 }

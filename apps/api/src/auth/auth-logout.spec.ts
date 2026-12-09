@@ -55,6 +55,11 @@ describe.skipIf(noDatabase)('Auth logout contracts (P0.3)', () => {
         sendPasswordChanged: vi.fn(),
       } as unknown as EmailQueueService,
       { log: vi.fn(), logStrict: vi.fn() } as unknown as AuditService,
+      {
+        assertCanCreateAccount: vi.fn().mockResolvedValue(undefined),
+        markOnboarded: vi.fn().mockResolvedValue(undefined),
+        getMode: vi.fn().mockResolvedValue('open'),
+      } as any,
     );
     strategy = new JwtStrategy(config, prisma);
 

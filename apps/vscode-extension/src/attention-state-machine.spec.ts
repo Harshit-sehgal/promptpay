@@ -196,6 +196,10 @@ describe('AttentionStateMachine (WL-051)', () => {
     next.setSurfaceVisible(true);
     expect(next.isOwner()).toBe(true);
     expect(next.getState()).toBe('foreground_visible');
+    // The stale owner must not still claim attention alongside the new one.
+    expect(crashed.isOwner()).toBe(false);
+    crashed.heartbeat();
+    expect(crashed.getState()).toBe('foreground_not_visible');
     crashed.dispose();
     next.dispose();
   });
@@ -305,5 +309,27 @@ describe('AttentionStateMachine (WL-051)', () => {
     expect(third.getState()).toBe('foreground_visible');
     first.dispose();
     third.dispose();
+  });
+
+  it('keeps a live owner that heartbeats past the lease length', () => {
+    const installationId = `installation-${randomUUID()}`;
+    let now = 1_000;
+    const make = (ownerId: string) =>
+      new AttentionStateMachine({ installationId, ownerId, now: () => now, leaseMs: 60_000 });
+    const owner = make('window-a');
+    owner.setWindowFocused(true);
+    owner.setSurfaceVisible(true);
+    now += 50_000;
+    owner.heartbeat();
+    now += 50_000; // 100 s after the first claim, 50 s after the heartbeat
+
+    const other = make('window-b');
+    other.setWindowFocused(true);
+    other.setSurfaceVisible(true);
+
+    expect(owner.isOwner()).toBe(true);
+    expect(other.isOwner()).toBe(false);
+    owner.dispose();
+    other.dispose();
   });
 });

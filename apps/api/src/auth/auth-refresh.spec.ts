@@ -57,6 +57,11 @@ describe.skipIf(noDatabase)('Auth refresh / JWT rotation (P1 #15)', () => {
         sendPasswordChanged: vi.fn(),
       } as unknown as EmailQueueService,
       { log: vi.fn(), logStrict: vi.fn() } as unknown as AuditService,
+      {
+        assertCanCreateAccount: vi.fn().mockResolvedValue(undefined),
+        markOnboarded: vi.fn().mockResolvedValue(undefined),
+        getMode: vi.fn().mockResolvedValue('open'),
+      } as any,
     );
     strategy = new JwtStrategy(config, prisma);
 

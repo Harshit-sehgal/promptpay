@@ -55,7 +55,7 @@ export class PrismaExceptionFilter implements ExceptionFilter<Prisma.PrismaClien
       case 'P2038':
         return {
           status: HttpStatus.SERVICE_UNAVAILABLE,
-          message: 'Database contention — please retry',
+          message: 'The database is busy. Try again in a moment.',
         };
       default:
         return {

@@ -33,6 +33,29 @@ describe('EmailService CTA link safety', () => {
     );
   });
 
+  it('tells someone who did not sign up to reclaim the address, not to ignore it', () => {
+    const msg = service().buildEmailVerification('u@example.com', 'tok-123') as unknown as {
+      text: string;
+      html: string;
+    };
+    for (const body of [msg.text, msg.html]) {
+      expect(body).toMatch(/Do not verify it/);
+      expect(body).not.toMatch(/ignore this email/i);
+    }
+    expect(msg.text).toContain('https://www.ateva.test/auth/forgot-password');
+  });
+
+  it('mails an invited inbox a signup link that says no account exists yet', () => {
+    const msg = (
+      service() as unknown as {
+        buildSignupInvite: (to: string, token: string) => { text: string; html: string };
+      }
+    ).buildSignupInvite('u@example.com', 'inv+tok');
+    expect(msg.html).toContain('https://www.ateva.test/auth/signup?invite=inv%2Btok');
+    expect(msg.text).toContain('https://www.ateva.test/auth/signup?invite=inv%2Btok');
+    expect(msg.text).toMatch(/No account exists yet/);
+  });
+
   it('refuses a javascript: href', () => {
     // The attack the raw interpolation allowed: a builder passing a URL whose
     // scheme executes when the recipient clicks it.

@@ -14,7 +14,7 @@ vi.mock('./credentials', async () => {
   };
 });
 
-import { ApiClient, resolveApiBaseUrl } from './api-client';
+import { ApiClient, resolveApiBaseUrl, waitlistUrl } from './api-client';
 import { Credentials } from './credentials';
 
 const creds: Credentials = {
@@ -257,5 +257,44 @@ describe('ApiClient currency totals', () => {
     expect(result.heldEarningsByCurrency).toEqual({ USD: 25n, EUR: 75n });
     expect(result.availableForPayoutByCurrency).toEqual({ USD: 2500n, EUR: 125n });
     expect(result.lifetimeEarningsByCurrency).toEqual({ USD: 1000n, EUR: 4000n });
+  });
+});
+
+describe('signup mode and waitlist link', () => {
+  it.each([
+    [{ signupMode: 'open' }, 'open'],
+    [{ signupMode: 'waitlist' }, 'waitlist'],
+    [{ signupMode: 'OPEN' }, 'waitlist'],
+    [{}, 'waitlist'],
+    [null, 'waitlist'],
+  ])('reads %j as %s', async (config, mode) => {
+    const client = new ApiClient(null);
+    const request = stubRaw(client, config);
+    await expect(client.getSignupMode()).resolves.toBe(mode);
+    expect(request).toHaveBeenCalledWith('GET', '/auth/config');
+  });
+
+  it('reads a failed config request as waitlist, never as open', async () => {
+    const client = new ApiClient(null);
+    (client as unknown as { raw: () => Promise<never> }).raw = () =>
+      Promise.reject(Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }));
+    await expect(client.getSignupMode()).resolves.toBe('waitlist');
+  });
+
+  it('builds the waitlist link from the API origin', () => {
+    expect(waitlistUrl('https://ateva.vercel.app/api/v1')).toBe(
+      'https://ateva.vercel.app/#waitlist',
+    );
+  });
+
+  it('points a local API at the local web app, not the API port', () => {
+    expect(waitlistUrl('http://localhost:4002/api/v1', {})).toBe('http://localhost:3000/#waitlist');
+    expect(
+      waitlistUrl('http://127.0.0.1:4002/api/v1', { WEB_BASE_URL: 'http://localhost:3100' }),
+    ).toBe('http://localhost:3100/#waitlist');
+  });
+
+  it('falls back to the production waitlist for an unparseable API URL', () => {
+    expect(waitlistUrl('not a url')).toBe('https://ateva.vercel.app/#waitlist');
   });
 });

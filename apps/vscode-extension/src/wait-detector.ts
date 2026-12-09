@@ -106,6 +106,7 @@ export class WaitStateDetector {
    *  programmatic insertion (AI inline completion) does NOT terminate the
    *  wait; multiple edits in quick succession (real user typing) do. */
   private editsDuringWait = 0;
+  private lastWaitEditTime = 0;
   /** Disabled signal sources (P1.17 / P1.18). */
   private getDisabledSources: () => readonly string[] = () => [];
   /** Suppression predicate (P1.18 false-positive cooldown). */
@@ -113,7 +114,8 @@ export class WaitStateDetector {
 
   // ── Task monitoring ──
   private activeTaskCount = 0;
-  private taskWaitStart = 0;
+  /** The wait a task started, so only that wait is ended by the task end. */
+  private taskWaitId = '';
 
   // ── Terminal activity detection ──
   // We track when terminals are opened/closed and watch for AI tool names
@@ -157,6 +159,9 @@ export class WaitStateDetector {
         // increments a counter; when it reaches the burst threshold we
         // end the wait. The counter decays after a short window so
         // scattered single insertions don't accumulate.
+        const now = Date.now();
+        if (now - this.lastWaitEditTime > EDIT_BURST_WINDOW_MS) this.editsDuringWait = 0;
+        this.lastWaitEditTime = now;
         this.editsDuringWait++;
         if (this.editsDuringWait >= 3) {
           this.endWait();
@@ -171,12 +176,11 @@ export class WaitStateDetector {
     const windowListener = vscode.window.onDidChangeWindowState((state) => {
       this.windowFocused = state.focused;
       if (state.focused) {
-        // User came back — reset inactivity baseline
+        // User came back — reset the inactivity baseline and restart the
+        // loop: a check that ran while unfocused returned without
+        // rescheduling, which stopped inactivity detection until the next edit.
         this.lastEditTime = Date.now();
-        // If we were in a wait, check if still waiting
-        if (this.inWait) {
-          this.scheduleInactivityCheck();
-        }
+        if (!this.inWait) this.scheduleInactivityCheck();
       }
     });
     this.disposables.push(windowListener);
@@ -185,18 +189,18 @@ export class WaitStateDetector {
     const taskStartListener = vscode.tasks.onDidStartTask((_e) => {
       this.activeTaskCount++;
       if (this.activeTaskCount === 1 && !this.inWait) {
-        this.enterWait('task');
-        this.taskWaitStart = Date.now();
+        this.taskWaitId = this.enterWait('task');
       }
     });
     const taskEndListener = vscode.tasks.onDidEndTask((_e) => {
       this.activeTaskCount = Math.max(0, this.activeTaskCount - 1);
-      if (this.activeTaskCount === 0 && this.inWait && this.taskWaitStart > 0) {
-        this.taskWaitStart = 0;
-        // A task start always enters a wait, so its matching task end must
-        // always leave it. Filtering short waits here left `inWait` stuck and
-        // prevented every later task/manual wait from starting.
-        this.endWait();
+      if (this.activeTaskCount === 0 && this.taskWaitId) {
+        // End only the wait this task started. A task start always enters a
+        // wait, so its end must leave it (or `inWait` stays stuck), but if
+        // that wait already ended, a later wait is not the task's to close.
+        const id = this.taskWaitId;
+        this.taskWaitId = '';
+        if (this.inWait && this.waitStateId === id) this.endWait();
       }
     });
     this.disposables.push(taskStartListener, taskEndListener);
@@ -215,13 +219,13 @@ export class WaitStateDetector {
       // — otherwise terminal-only work (builds, logs, shells) would wrongly
       // trigger ads. This ties the terminal signal to a real coding context.
       if (!this.inWait && this.windowFocused && vscode.window.activeTextEditor) {
-        this.enterWait('terminal');
+        const id = this.enterWait('terminal');
         // Short wait — terminal activity bursts are brief. Tracked so the
-        // timer cannot fire after the detector is disposed.
+        // timer cannot fire after the detector is disposed, and it ends only
+        // the terminal wait, never a wait that started after it.
+        if (this.burstTimer) clearTimeout(this.burstTimer);
         this.burstTimer = setTimeout(() => {
-          if (this.inWait && this.waitStart > 0) {
-            this.endWait();
-          }
+          if (this.inWait && this.waitStateId === id) this.endWait();
         }, 3_000);
       }
     });
@@ -424,6 +428,9 @@ export class WaitStateDetector {
     }
   }
 }
+
+/** Edits further apart than this are scattered insertions, not typing. */
+const EDIT_BURST_WINDOW_MS = 1_500;
 
 function generateWaitStateId(): string {
   return `ws_${crypto.randomUUID()}`;

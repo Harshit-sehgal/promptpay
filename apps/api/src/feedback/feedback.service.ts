@@ -22,7 +22,7 @@ export class FeedbackService {
 
   async submitFeedback(
     dto: CreateFeedbackDto,
-    meta: { ip?: string; userAgent?: string; userId?: string | null },
+    meta: { ip?: string; userAgent?: string; userId?: string | null; role?: string },
   ) {
     // Honeypot: a filled `company` field means an automated submitter.
     if (dto.company && dto.company.trim().length > 0) {
@@ -41,7 +41,7 @@ export class FeedbackService {
 
     await this.audit.logStrict({
       actorId: meta.userId ?? 'anonymous',
-      actorRole: meta.userId ? 'developer' : 'anonymous',
+      actorRole: meta.userId ? (meta.role ?? 'unknown') : 'anonymous',
       action: 'feedback_submitted',
       targetType: 'feedback',
       targetId: 'feedback',

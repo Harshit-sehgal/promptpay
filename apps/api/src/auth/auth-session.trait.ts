@@ -225,14 +225,28 @@ export class AuthSessionTrait {
       passwordHash?: unknown;
       twoFactorSecret?: unknown;
     },
-  >(user: T): Omit<T, 'passwordHash' | 'twoFactorSecret' | 'googleId' | 'githubId'> {
+  >(
+    user: T,
+  ): Omit<
+    T,
+    | 'passwordHash'
+    | 'twoFactorSecret'
+    | 'twoFactorBackupCodeHashes'
+    | 'twoFactorLastTotpStep'
+    | 'googleId'
+    | 'githubId'
+  > {
     const {
       passwordHash: _passwordHash,
       twoFactorSecret: _twoFactorSecret,
+      twoFactorBackupCodeHashes: _twoFactorBackupCodeHashes,
+      twoFactorLastTotpStep: _twoFactorLastTotpStep,
       googleId: _googleId,
       githubId: _githubId,
       ...safe
     } = user as T & {
+      twoFactorBackupCodeHashes?: unknown;
+      twoFactorLastTotpStep?: unknown;
       googleId?: unknown;
       githubId?: unknown;
     };

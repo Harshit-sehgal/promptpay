@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 
 import { CreativeResponse } from '@ateva/shared';
 
@@ -16,6 +16,7 @@ function makeService() {
       count: vi.fn().mockResolvedValue(0),
       findUnique: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn((callback: (tx: any) => unknown) => callback(prisma)),
@@ -189,23 +190,50 @@ describe('CampaignService creative URL policy', () => {
       campaignId: 'camp-1',
       status: 'pending_review',
     });
-    ctx.prisma.adCreative.update.mockImplementation(
-      async (args: { data: Record<string, unknown> }) => ({
-        id: 'creative-1',
-        ...args.data,
-      }),
-    );
-
     const reason = 'Headline overstates performance claims with unverified stats';
     const updated = await ctx.service.rejectCreative('creative-1', reason);
 
-    expect(ctx.prisma.adCreative.update).toHaveBeenCalledWith({
-      where: { id: 'creative-1' },
+    expect(ctx.prisma.adCreative.updateMany).toHaveBeenCalledWith({
+      where: { id: 'creative-1', status: 'pending_review' },
       data: { status: 'rejected', rejectionReason: reason },
     });
     expect(updated.rejectionReason).toBe(reason);
     expect(ctx.audit.log).not.toHaveBeenCalled();
     expect(ctx.audit.logStrict).not.toHaveBeenCalled();
+  });
+
+  it('refuses to approve a creative edited after the reviewer opened it', async () => {
+    const reviewed = new Date('2026-12-08T10:00:00Z');
+    ctx.prisma.adCreative.findUnique.mockResolvedValue({
+      id: 'creative-1',
+      campaignId: 'camp-1',
+      status: 'draft', // the advertiser's edit reset it, with new content
+      updatedAt: new Date('2026-12-08T10:05:00Z'),
+    });
+
+    await expect(ctx.service.approveCreative('creative-1', reviewed)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(ctx.prisma.adCreative.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a decision when the creative changes between the read and the write', async () => {
+    const updatedAt = new Date('2026-12-08T10:00:00Z');
+    ctx.prisma.adCreative.findUnique.mockResolvedValue({
+      id: 'creative-1',
+      campaignId: 'camp-1',
+      status: 'pending_review',
+      updatedAt,
+    });
+    ctx.prisma.adCreative.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(ctx.service.approveCreative('creative-1', updatedAt)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(ctx.prisma.adCreative.updateMany).toHaveBeenCalledWith({
+      where: { id: 'creative-1', status: 'pending_review', updatedAt },
+      data: { status: 'approved', rejectionReason: null },
+    });
   });
 
   it('rejects a creative rejection with an empty reason (A-045)', async () => {

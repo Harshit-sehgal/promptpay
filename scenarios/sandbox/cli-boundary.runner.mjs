@@ -9,7 +9,7 @@ import {
   getSpoolPaths,
   readSpoolStatus,
 } from '../../apps/cli/dist/lib/agent-spool.js';
-import { getCodexCapabilityStatus } from '../../apps/cli/dist/lib/codex-adapter.js';
+import { adaptCodexHook, getCodexCapabilityStatus } from '../../apps/cli/dist/lib/codex-adapter.js';
 import { createGenericWrapperEvent } from '../../apps/cli/dist/lib/generic-wrapper-adapter.js';
 import { HookConfigManager } from '../../apps/cli/dist/lib/hook-config.js';
 import { normalizeHookEvent, readHookInputJson, resolveEventType } from '../../apps/cli/dist/lib/hook-ingestion.js';
@@ -78,9 +78,19 @@ try {
       executable: '/usr/bin/true',
     });
     const installed = manager.install('codex');
-    if (capability.supported || capability.trustStatus !== 'unverified' || installed.status !== 'degraded' || installed.changed)
-      throw new Error('Codex native integration did not remain trust-gated');
-    process.stdout.write(`${JSON.stringify([event('integration.unverified', { provider: capability.provider, trustRequired: true })])}\n`);
+    // Codex runs user hooks only after the user trusts them in /hooks, so the
+    // install must say so, and events Ateva does not subscribe to (or newer
+    // events a later Codex adds) must still be rejected, not guessed at.
+    if (
+      !capability.supported ||
+      capability.trustStatus !== 'user_trust_required' ||
+      installed.status !== 'active' ||
+      !installed.note?.includes('/hooks') ||
+      adaptCodexHook('PreCompact', { session_id: 's' }) !== null ||
+      adaptCodexHook('SessionStart', '[]') !== null
+    )
+      throw new Error('Codex native integration is not trust-gated and bounded');
+    process.stdout.write(`${JSON.stringify([event('integration.trust_required', { provider: capability.provider, trustRequired: true })])}\n`);
   } else if (caseName === 'wrapper-fallback') {
     const wrapper = createGenericWrapperEvent({
       installationId,

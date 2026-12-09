@@ -82,6 +82,11 @@ describe('AuthService behavioral composition', () => {
           log: vi.fn().mockResolvedValue(undefined),
           logStrict: vi.fn().mockResolvedValue(undefined),
         } as any,
+        {
+          assertCanCreateAccount: vi.fn().mockResolvedValue(undefined),
+          markOnboarded: vi.fn().mockResolvedValue(undefined),
+          getMode: vi.fn().mockResolvedValue('open'),
+        } as any,
       ),
       jwt,
     };

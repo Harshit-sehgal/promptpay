@@ -13,6 +13,7 @@ import { AuthPasswordTrait } from './auth-password.trait';
 import { AuthSessionTrait } from './auth-session.trait';
 import { AuthTotpTrait } from './auth-totp.trait';
 import { normalizePem } from './jwt-keys';
+import { SignupGateService } from './signup-gate.service';
 import { GoogleTokenVerifier } from './strategies/google-token-verifier';
 
 @Injectable()
@@ -39,6 +40,7 @@ export class AuthService {
     public fraud: FraudService,
     public email: EmailQueueService,
     public audit: AuditService,
+    public signupGate: SignupGateService,
   ) {
     // Brand the config strings as `StringValue` so they satisfy jsonwebtoken's
     // `expiresIn` type. The defaults ('15m', '30d') and any runtime

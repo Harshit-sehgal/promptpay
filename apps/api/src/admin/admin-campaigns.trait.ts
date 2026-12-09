@@ -35,7 +35,12 @@ export class AdminCampaignsTrait {
     return { items, total, page, limit };
   }
 
-  async approveCampaign(campaignId: string, reviewerId: string, reason?: string) {
+  async approveCampaign(
+    campaignId: string,
+    reviewerId: string,
+    reason?: string,
+    reviewerRole = 'admin',
+  ) {
     const campaign = await this.prisma.campaign.findUnique({
       where: { id: campaignId },
       include: { creatives: true },
@@ -115,7 +120,7 @@ export class AdminCampaignsTrait {
     void this.audit
       .log({
         actorId: reviewerId,
-        actorRole: 'admin',
+        actorRole: reviewerRole,
         action: 'approve_campaign',
         targetType: 'campaign',
         targetId: campaignId,
@@ -138,7 +143,12 @@ export class AdminCampaignsTrait {
     };
   }
 
-  async rejectCampaign(campaignId: string, reviewerId: string, reason: string) {
+  async rejectCampaign(
+    campaignId: string,
+    reviewerId: string,
+    reason: string,
+    reviewerRole = 'admin',
+  ) {
     const campaign = await this.prisma.campaign.findUnique({ where: { id: campaignId } });
     if (!campaign || campaign.status !== 'submitted') {
       throw new BadRequestException('Campaign must be in submitted status to reject');
@@ -163,7 +173,7 @@ export class AdminCampaignsTrait {
     void this.audit
       .log({
         actorId: reviewerId,
-        actorRole: 'admin',
+        actorRole: reviewerRole,
         action: 'reject_campaign',
         targetType: 'campaign',
         targetId: campaignId,

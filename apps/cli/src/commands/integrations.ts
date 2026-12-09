@@ -164,6 +164,7 @@ function printResult(action: string, result: IntegrationStatusResult): void {
     console.log(chalk.dim(`  state: ${result.status}`));
   }
   if (result.reason) console.log(chalk.yellow(`  reason: ${result.reason}`));
+  if (result.note) console.log(chalk.cyan(`  next: ${result.note}`));
   if (result.missingEvents.length > 0) {
     console.log(chalk.yellow(`  missing events: ${result.missingEvents.join(', ')}`));
   }

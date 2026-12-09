@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   signup: vi.fn(),
   getRequiredConsentVersions: vi.fn(),
+  getSignupMode: vi.fn(),
   getCredentials: vi.fn(),
   setCredentials: vi.fn(),
   prompt: vi.fn(),
@@ -16,8 +17,10 @@ vi.mock('../lib/api-client', () => ({
       login: mocks.login,
       signup: mocks.signup,
       getRequiredConsentVersions: mocks.getRequiredConsentVersions,
+      getSignupMode: mocks.getSignupMode,
     };
   }),
+  waitlistUrl: () => 'https://ateva.test/#waitlist',
 }));
 
 vi.mock('../lib/credentials', () => ({
@@ -137,6 +140,7 @@ describe('runAuth signup consent versions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getCredentials.mockReturnValue(null);
+    mocks.getSignupMode.mockResolvedValue('open');
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     exitSpy = vi
@@ -230,5 +234,108 @@ describe('runAuth signup consent versions', () => {
       userId: 'user_123',
       role: 'developer',
     });
+  });
+});
+
+describe('runAuth signup while the beta is waitlist-only', () => {
+  let exitSpy: { mockRestore: () => void };
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+
+  const fullSignupAnswers = ['CLI User', 'password-1', 'password-1', '1', '', 'y', 'y'];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getCredentials.mockReturnValue(null);
+    mocks.getSignupMode.mockResolvedValue('waitlist');
+    mocks.getRequiredConsentVersions.mockResolvedValue({ terms_of_service: '2026-07-09' });
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    exitSpy = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((code?: string | number | null | undefined) => {
+        throw new Error(`process.exit:${code ?? ''}`);
+      });
+  });
+
+  afterEach(() => {
+    logSpy.mockRestore();
+    errorSpy.mockRestore();
+    exitSpy.mockRestore();
+  });
+
+  const printed = (spy: ReturnType<typeof vi.spyOn>) =>
+    spy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+
+  it('stops before asking for a password when the person has no invite', async () => {
+    mocks.prompt.mockResolvedValueOnce('');
+
+    await runAuth({ email: 'dev@example.com', signup: true });
+
+    expect(mocks.prompt).toHaveBeenCalledTimes(1);
+    expect(mocks.signup).not.toHaveBeenCalled();
+    expect(mocks.setCredentials).not.toHaveBeenCalled();
+    expect(printed(logSpy)).toContain('https://ateva.test/#waitlist');
+    expect(printed(logSpy)).toMatch(/invite-only/);
+  });
+
+  it('lets an invited person continue to the normal signup', async () => {
+    mocks.prompt.mockResolvedValueOnce('y');
+    for (const answer of fullSignupAnswers) mocks.prompt.mockResolvedValueOnce(answer);
+    mocks.signup.mockResolvedValueOnce({
+      accessToken: 'a',
+      refreshToken: 'r',
+      user: { id: 'user_1', role: 'developer', referralCode: null },
+    });
+
+    await runAuth({ email: 'dev@example.com', signup: true });
+
+    expect(mocks.signup).toHaveBeenCalledTimes(1);
+    expect(mocks.setCredentials).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores nothing and points to the inbox when the API mails an invite link', async () => {
+    mocks.prompt.mockResolvedValueOnce('y');
+    for (const answer of fullSignupAnswers) mocks.prompt.mockResolvedValueOnce(answer);
+    mocks.signup.mockResolvedValueOnce({
+      inviteEmailSent: true,
+      code: 'INVITE_EMAIL_SENT',
+      message: 'Check your inbox.',
+    });
+
+    await runAuth({ email: 'dev@example.com', signup: true });
+
+    expect(mocks.setCredentials).not.toHaveBeenCalled();
+    expect(printed(logSpy)).toContain('We emailed a link to dev@example.com');
+    expect(printed(logSpy)).toContain('ateva auth --email dev@example.com');
+    expect(printed(logSpy)).not.toMatch(/Account created/);
+  });
+
+  it('points to the waitlist when the API refuses an uninvited email', async () => {
+    mocks.prompt.mockResolvedValueOnce('y');
+    for (const answer of fullSignupAnswers) mocks.prompt.mockResolvedValueOnce(answer);
+    mocks.signup.mockRejectedValueOnce({
+      status: 403,
+      code: 'SIGNUPS_CLOSED',
+      message: 'Ateva is invite-only right now. Join the waitlist.',
+    });
+
+    await expect(runAuth({ email: 'dev@example.com', signup: true })).rejects.toThrow(
+      'process.exit:1',
+    );
+    expect(mocks.setCredentials).not.toHaveBeenCalled();
+    expect(printed(errorSpy)).toContain('invite-only');
+    expect(printed(errorSpy)).toContain('https://ateva.test/#waitlist');
+  });
+
+  it('does not mention the waitlist for an unrelated signup failure', async () => {
+    mocks.getSignupMode.mockResolvedValue('open');
+    for (const answer of fullSignupAnswers) mocks.prompt.mockResolvedValueOnce(answer);
+    mocks.signup.mockRejectedValueOnce({ status: 409, message: 'Email already registered' });
+
+    await expect(runAuth({ email: 'dev@example.com', signup: true })).rejects.toThrow(
+      'process.exit:1',
+    );
+    expect(printed(errorSpy)).not.toContain('#waitlist');
   });
 });

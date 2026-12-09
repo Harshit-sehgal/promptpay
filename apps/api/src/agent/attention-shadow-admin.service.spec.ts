@@ -77,7 +77,7 @@ describe('attention shadow admin controls', () => {
     const prisma = {
       attentionPricingPolicy: {
         findUnique: vi.fn().mockResolvedValue({ id: 'policy-1', version: 2, status: 'shadow' }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const result = await new AttentionShadowAdminService(prisma as never).freezePolicy(
@@ -86,29 +86,56 @@ describe('attention shadow admin controls', () => {
       'bad shadow fixture',
     );
     expect(result).toEqual({ status: 'frozen', version: 2, financialSideEffects: false });
-    expect(prisma.attentionPricingPolicy.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: 'revoked' }) }),
+    expect(prisma.attentionPricingPolicy.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'policy-1', status: 'shadow' },
+        data: expect.objectContaining({ status: 'revoked' }),
+      }),
     );
+  });
+
+  it('refuses to freeze a policy whose status changed after it was read', async () => {
+    const prisma = {
+      attentionPricingPolicy: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'policy-1', version: 2, status: 'shadow' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    await expect(
+      new AttentionShadowAdminService(prisma as never).freezePolicy(2, 'operator-1', 'x'),
+    ).rejects.toThrow('changed while it was being frozen');
+  });
+
+  it('refuses to freeze a model whose status changed after it was read', async () => {
+    const prisma = {
+      attentionModelArtifact: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'model-1', status: 'shadow' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    await expect(
+      new AttentionShadowAdminService(prisma as never).freezeModel('model-1', 'v1', 'operator-1'),
+    ).rejects.toThrow('changed while it was being frozen');
   });
 
   it('does not allow a canary policy to be changed by the shadow control', async () => {
     const prisma = {
       attentionPricingPolicy: {
         findUnique: vi.fn().mockResolvedValue({ id: 'policy-1', version: 3, status: 'canary' }),
-        update: vi.fn(),
+        updateMany: vi.fn(),
       },
     };
     await expect(
       new AttentionShadowAdminService(prisma as never).freezePolicy(3, 'operator-1'),
     ).rejects.toThrow('Wave 6');
-    expect(prisma.attentionPricingPolicy.update).not.toHaveBeenCalled();
+    expect(prisma.attentionPricingPolicy.updateMany).not.toHaveBeenCalled();
   });
 
   it('freezes candidate models explicitly without providing activation', async () => {
     const prisma = {
       attentionModelArtifact: {
         findUnique: vi.fn().mockResolvedValue({ id: 'model-1', status: 'shadow' }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const result = await new AttentionShadowAdminService(prisma as never).freezeModel(

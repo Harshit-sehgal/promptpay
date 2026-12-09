@@ -1,6 +1,10 @@
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
-import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 
@@ -11,12 +15,17 @@ import { AuditService } from '../audit/audit.service';
 import { isActiveAccountStatus } from '../common/utils/account-status';
 import { privacyPseudonym } from '../common/utils/privacy-hash';
 import { PrismaService } from '../config/prisma.service';
-import { audienceIncludes, TokenPayload } from './auth.constants';
+import { audienceIncludes, SignupInvitePayload, TokenPayload } from './auth.constants';
 import { AuthEmailTrait } from './auth-email.trait';
 import { AuthSessionTrait } from './auth-session.trait';
 import { AuthTotpTrait } from './auth-totp.trait';
 import { GoogleOAuthDto, LoginDto, SignUpDto } from './dto';
 import { normalizeAuthEmail } from './email-normalization';
+import {
+  INVITE_EMAIL_SENT_CODE,
+  INVITE_TOKEN_INVALID_CODE,
+  type SignupGateService,
+} from './signup-gate.service';
 import { GoogleTokenVerifier } from './strategies/google-token-verifier';
 
 // Cost-matched dummy hash for unknown/social-only/inactive accounts. Performing
@@ -30,12 +39,17 @@ export class AuthCoreTrait {
   declare config: ConfigService;
   declare googleVerifier: GoogleTokenVerifier;
   declare audit: AuditService;
+  declare signupGate: SignupGateService;
   declare jwtSecret: string;
   declare publicKey: string;
 
   /** ── Sign Up ── */
   async signUp(dto: SignUpDto) {
     const email = normalizeAuthEmail(dto.email);
+    // Waitlist-only beta: refuse account creation before any other check, so a
+    // closed gate answers identically for known and unknown emails (no
+    // existence oracle beyond what invited people can already see).
+    const admission = await this.signupGate.assertCanCreateAccount(email);
     // A-034: every self-service account creation must prove the user accepted
     // the required age/terms/privacy consent. Refuse creation otherwise so the
     // acceptance is auditable per user and policy version.
@@ -52,12 +66,20 @@ export class AuthCoreTrait {
     // loser always sees a clean 409 instead of a 500.
     const existing = await this.findUserByAuthEmail(email);
     if (existing) throw new ConflictException('Email already registered');
+    // Waitlist beta: an invite belongs to an inbox, and a password signup alone
+    // proves nothing about owning it. Until the signup carries the signed link
+    // we mailed to that inbox, mail the link instead of creating the account,
+    // so knowing an invited address is not enough to claim the invite.
+    const inboxProven = dto.inviteToken
+      ? await this.verifySignupInvite(dto.inviteToken, email, admission === 'invited')
+      : false;
+    if (admission === 'invited' && !inboxProven) {
+      return this.mailSignupInvite(email);
+    }
     const passwordHash = await bcrypt.hash(dto.password, 12);
-    const referralCode = await this.generateReferralCode();
-    const { user } = await this.prisma.$transaction(async (tx) => {
-      let createdUser;
-      let candidateReferralCode = referralCode;
-      for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { user } = await this.withReferralCodeRetry((referralCode) =>
+      this.prisma.$transaction(async (tx) => {
+        let createdUser;
         try {
           createdUser = await tx.user.create({
             data: {
@@ -66,81 +88,130 @@ export class AuthCoreTrait {
               name: dto.name,
               role: dto.role,
               country: dto.country,
-              referralCode: candidateReferralCode,
+              referralCode,
+              ...(inboxProven ? { emailVerified: true } : {}),
             },
           });
-          break;
         } catch (err: unknown) {
-          if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') {
-            throw err;
-          }
-          if (uniqueViolationIncludes(err, 'email')) {
+          if (isUniqueViolationOn(err, 'email')) {
             throw new ConflictException('Email already registered');
-          }
-          if (uniqueViolationIncludes(err, 'referral')) {
-            candidateReferralCode = randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
-            continue;
           }
           throw err;
         }
-      }
-      if (!createdUser) throw new ConflictException('Could not allocate a unique referral code');
-      // Developer onboarding: create settings + trust score
-      if (dto.role === UserRole.DEVELOPER) {
-        await tx.userSettings.create({ data: { userId: createdUser.id } });
-        await tx.trustScore.create({ data: { userId: createdUser.id } });
-      }
-      // Advertiser onboarding: create advertiser profile stub
-      if (dto.role === UserRole.ADVERTISER) {
-        await tx.advertiser.create({
-          data: {
-            userId: createdUser.id,
-            companyName: dto.name || DEFAULT_COMPANY_NAME,
-            billingEmail: email,
-          },
-        });
-      }
-      // Handle referral if provided
-      if (dto.referrerCode) {
-        const normalizedReferrerCode = dto.referrerCode.trim().toUpperCase();
-        const referrer = await tx.user.findUnique({
-          where: { referralCode: normalizedReferrerCode },
-        });
-        if (referrer) {
-          await tx.referral.create({
+        // Developer onboarding: create settings + trust score
+        if (dto.role === UserRole.DEVELOPER) {
+          await tx.userSettings.create({ data: { userId: createdUser.id } });
+          await tx.trustScore.create({ data: { userId: createdUser.id } });
+        }
+        // Advertiser onboarding: create advertiser profile stub
+        if (dto.role === UserRole.ADVERTISER) {
+          await tx.advertiser.create({
             data: {
-              referrerId: referrer.id,
-              referredId: createdUser.id,
-              code: `ref_${createdUser.id.slice(0, 8)}_${Date.now()}`,
+              userId: createdUser.id,
+              companyName: dto.name || DEFAULT_COMPANY_NAME,
+              billingEmail: email,
             },
           });
         }
-      }
-      const consentRows = await this.createSignupConsentRecords(
-        tx,
-        createdUser,
-        'signup',
-        signupConsentVersions,
-      );
-      await this.audit.logStrict(
-        {
-          actorId: createdUser.id,
-          actorRole: createdUser.role,
-          action: 'signup',
-          targetType: 'user',
-          targetId: createdUser.id,
-          afterSnap: { role: createdUser.role },
-        },
-        tx,
-      );
-      await this.logSignupConsents(createdUser, consentRows, 'signup', tx);
-      return { user: createdUser, consentRows };
-    });
+        // Handle referral if provided
+        if (dto.referrerCode) {
+          const normalizedReferrerCode = dto.referrerCode.trim().toUpperCase();
+          const referrer = await tx.user.findUnique({
+            where: { referralCode: normalizedReferrerCode },
+          });
+          if (referrer) {
+            await tx.referral.create({
+              data: {
+                referrerId: referrer.id,
+                referredId: createdUser.id,
+                code: `ref_${createdUser.id.slice(0, 8)}_${Date.now()}`,
+              },
+            });
+          }
+        }
+        const consentRows = await this.createSignupConsentRecords(
+          tx,
+          createdUser,
+          'signup',
+          signupConsentVersions,
+        );
+        await this.audit.logStrict(
+          {
+            actorId: createdUser.id,
+            actorRole: createdUser.role,
+            action: 'signup',
+            targetType: 'user',
+            targetId: createdUser.id,
+            afterSnap: { role: createdUser.role },
+          },
+          tx,
+        );
+        await this.logSignupConsents(createdUser, consentRows, 'signup', tx);
+        return { user: createdUser, consentRows };
+      }),
+    );
+    if (inboxProven) await this.signupGate.markOnboarded(email);
     const tokens = await this.generateTokenPair(user.id, user.role);
     return {
       user: this.sanitizeUser(user),
       ...tokens,
     };
+  }
+
+  /**
+   * Mail an invited inbox the signed link that finishes its signup. No account
+   * is created here. In dev/test the token is also returned (like email
+   * verification) so automated suites can follow the link.
+   */
+  private async mailSignupInvite(email: string) {
+    const token = await this.jwt.signAsync(
+      {
+        email,
+        action: 'signup-invite',
+        iss: this.config.get<string>('JWT_ISSUER', 'ateva'),
+        aud: 'signup-invite',
+      },
+      { algorithm: 'RS256', expiresIn: '24h' },
+    );
+    const result = await this.email.sendSignupInvite(email, token);
+    if (!result.delivered) {
+      throw new ServiceUnavailableException(
+        'We could not email your invite link right now. Please try again shortly.',
+      );
+    }
+    const nodeEnv = this.config.get<string>('NODE_ENV');
+    const expose = nodeEnv === 'development' || nodeEnv === 'test';
+    return {
+      inviteEmailSent: true as const,
+      code: INVITE_EMAIL_SENT_CODE,
+      message: 'Check your inbox: we emailed you a link to finish creating your account.',
+      ...(expose ? { inviteToken: token } : {}),
+    };
+  }
+
+  /**
+   * Whether `token` is a live invite link for exactly this email. With
+   * `strict`, a bad token is an error the client can act on (ask for a fresh
+   * link); otherwise it is ignored and the signup proceeds unverified.
+   */
+  private async verifySignupInvite(token: string, email: string, strict: boolean) {
+    try {
+      const payload = await this.jwt.verifyAsync<SignupInvitePayload>(token, {
+        algorithms: ['RS256'],
+        issuer: this.config.get<string>('JWT_ISSUER', 'ateva'),
+        audience: 'signup-invite',
+      });
+      if (payload.action === 'signup-invite' && payload.email === email) return true;
+    } catch {
+      // fall through
+    }
+    if (!strict) return false;
+    throw new BadRequestException({
+      statusCode: 400,
+      code: INVITE_TOKEN_INVALID_CODE,
+      message:
+        'This invite link is invalid, expired, or for a different email. Sign up again with your invited email to get a fresh link.',
+    });
   }
 
   /** ── Login ── */
@@ -239,17 +310,18 @@ export class AuthCoreTrait {
     // A-034: a brand-new Google account is still a self-service signup, so the
     // client must have collected age/terms consent first. Existing Google
     // users (matched by googleId above) keep their original acceptance.
+    // Waitlist-only beta: only this new-account branch is gated, so existing
+    // Google users above still sign in.
+    await this.signupGate.assertCanCreateAccount(email);
     if (!dto.ageConfirmed || !dto.termsAccepted) {
       throw new BadRequestException(
         'You must confirm you are 18+ and accept the Terms and Privacy Policy to sign up',
       );
     }
     const signupConsentVersions = this.resolveSignupConsentVersions(dto.policyVersion);
-    const referralCode = await this.generateReferralCode();
-    const googleSignup = await this.prisma.$transaction(async (tx) => {
-      let createdUser;
-      let candidateReferralCode = referralCode;
-      for (let attempt = 0; attempt < 5; attempt += 1) {
+    const googleSignup = await this.withReferralCodeRetry((referralCode) =>
+      this.prisma.$transaction(async (tx) => {
+        let createdUser;
         try {
           createdUser = await tx.user.create({
             data: {
@@ -259,61 +331,53 @@ export class AuthCoreTrait {
               role,
               googleVerified: true,
               emailVerified: true,
-              referralCode: candidateReferralCode,
+              referralCode,
             },
           });
-          break;
         } catch (err: unknown) {
-          if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') {
-            throw err;
-          }
-          if (uniqueViolationIncludes(err, 'email') || uniqueViolationIncludes(err, 'google')) {
+          if (isUniqueViolationOn(err, 'email') || isUniqueViolationOn(err, 'google')) {
             throw new ConflictException('Account already exists');
-          }
-          if (uniqueViolationIncludes(err, 'referral')) {
-            candidateReferralCode = randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
-            continue;
           }
           throw err;
         }
-      }
-      if (!createdUser) throw new ConflictException('Could not allocate a unique referral code');
-      // Developer onboarding: create settings + trust score
-      if (role === UserRole.DEVELOPER) {
-        await tx.userSettings.create({ data: { userId: createdUser.id } });
-        await tx.trustScore.create({ data: { userId: createdUser.id } });
-      }
-      // Advertiser onboarding: create advertiser profile stub
-      if (role === UserRole.ADVERTISER) {
-        await tx.advertiser.create({
-          data: {
-            userId: createdUser.id,
-            companyName: name || DEFAULT_COMPANY_NAME,
-            billingEmail: email,
+        // Developer onboarding: create settings + trust score
+        if (role === UserRole.DEVELOPER) {
+          await tx.userSettings.create({ data: { userId: createdUser.id } });
+          await tx.trustScore.create({ data: { userId: createdUser.id } });
+        }
+        // Advertiser onboarding: create advertiser profile stub
+        if (role === UserRole.ADVERTISER) {
+          await tx.advertiser.create({
+            data: {
+              userId: createdUser.id,
+              companyName: name || DEFAULT_COMPANY_NAME,
+              billingEmail: email,
+            },
+          });
+        }
+        const consentRows = await this.createSignupConsentRecords(
+          tx,
+          createdUser,
+          'google_signup',
+          signupConsentVersions,
+        );
+        await this.audit.logStrict(
+          {
+            actorId: createdUser.id,
+            actorRole: createdUser.role,
+            action: 'google_signup',
+            targetType: 'user',
+            targetId: createdUser.id,
+            afterSnap: { role: createdUser.role, googleVerified: true },
           },
-        });
-      }
-      const consentRows = await this.createSignupConsentRecords(
-        tx,
-        createdUser,
-        'google_signup',
-        signupConsentVersions,
-      );
-      await this.audit.logStrict(
-        {
-          actorId: createdUser.id,
-          actorRole: createdUser.role,
-          action: 'google_signup',
-          targetType: 'user',
-          targetId: createdUser.id,
-          afterSnap: { role: createdUser.role, googleVerified: true },
-        },
-        tx,
-      );
-      await this.logSignupConsents(createdUser, consentRows, 'google_signup', tx);
-      return { user: createdUser, consentRows };
-    });
+          tx,
+        );
+        await this.logSignupConsents(createdUser, consentRows, 'google_signup', tx);
+        return { user: createdUser, consentRows };
+      }),
+    );
     user = googleSignup.user;
+    await this.signupGate.markOnboarded(email);
     const tokens = await this.generateTokenPair(user.id, user.role);
     return { user: this.sanitizeUser(user), ...tokens };
   }
@@ -428,10 +492,14 @@ export class AuthCoreTrait {
     });
     if ('tokens' in outcome) return outcome.tokens;
     if (outcome.error === 'reuse') {
-      throw new UnauthorizedException('Token reuse detected — family sessions revoked');
+      throw new UnauthorizedException(
+        'Token reuse detected. Every session in this sign-in was revoked.',
+      );
     }
     if (outcome.error === 'hash') {
-      throw new UnauthorizedException('Token hash mismatch — family sessions revoked');
+      throw new UnauthorizedException(
+        'Token hash mismatch. Every session in this sign-in was revoked.',
+      );
     }
     throw new UnauthorizedException('Invalid refresh session');
   }
@@ -493,6 +561,22 @@ export class AuthCoreTrait {
     return { ...safeUser, hasPassword: Boolean(_passwordHash) };
   }
 
+  /**
+   * Run `create` with a fresh referral code, retrying on a referral-code
+   * collision. Each attempt must be its own transaction: Postgres aborts a
+   * transaction after a failed statement, so retrying inside it cannot work.
+   */
+  private async withReferralCodeRetry<T>(create: (referralCode: string) => Promise<T>): Promise<T> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        return await create(await this.generateReferralCode());
+      } catch (err: unknown) {
+        if (!isUniqueViolationOn(err, 'referral')) throw err;
+      }
+    }
+    throw new ConflictException('Could not allocate a unique referral code');
+  }
+
   getGoogleClientId() {
     return this.config.get<string>('GOOGLE_CLIENT_ID', '');
   }
@@ -510,11 +594,32 @@ export class AuthCoreTrait {
 }
 export interface AuthCoreTrait extends AuthTotpTrait, AuthSessionTrait, AuthEmailTrait {}
 
-function uniqueViolationIncludes(
+function isUniqueViolationOn(err: unknown, field: string): boolean {
+  return (
+    err instanceof Prisma.PrismaClientKnownRequestError &&
+    err.code === 'P2002' &&
+    uniqueViolationIncludes(err, field)
+  );
+}
+
+/**
+ * Whether a P2002 names `field`. Prisma reports the violated columns in
+ * `meta.target` with the classic engine, but with the pg driver adapter
+ * (Prisma 7) `meta.target` is absent and the columns live under
+ * `meta.driverAdapterError.cause.constraint.fields`. Reading only `target`
+ * turned every concurrent duplicate signup into a 500 instead of a 409.
+ */
+export function uniqueViolationIncludes(
   error: Prisma.PrismaClientKnownRequestError,
   field: string,
 ): boolean {
-  return JSON.stringify(error.meta?.target ?? '')
-    .toLowerCase()
-    .includes(field.toLowerCase());
+  const meta = (error.meta ?? {}) as {
+    target?: unknown;
+    driverAdapterError?: {
+      cause?: { constraint?: { fields?: unknown; index?: unknown }; originalMessage?: unknown };
+    };
+  };
+  const cause = meta.driverAdapterError?.cause;
+  const evidence = [meta.target, cause?.constraint?.fields, cause?.constraint?.index];
+  return JSON.stringify(evidence).toLowerCase().includes(field.toLowerCase());
 }

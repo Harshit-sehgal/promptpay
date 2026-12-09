@@ -13,7 +13,7 @@ export class GoogleOAuthDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsEnum(SIGNUP_ALLOWED_ROLES, {
-    message: 'Role must be developer or advertiser — privileged roles cannot be self-assigned',
+    message: 'Role must be developer or advertiser. Privileged roles cannot be self-assigned.',
   })
   role?: UserRole;
 

@@ -36,6 +36,9 @@ export const RUNTIME_CONFIG_KEYS = {
   BLOCKED_EXTENSION_VERSIONS: { scope: 'extension', target: 'versions.blocked' },
   EXTENSION_MIN_VERSION: { scope: 'extension', target: 'min_version' },
   DETECTOR_VERSION: { scope: 'detector', target: '1.0.0' },
+  // Private beta is waitlist-only. New accounts need this switch on, or a
+  // waitlist row marked `invited`. Never default it to true.
+  AUTH_SIGNUPS_OPEN: { scope: 'auth', target: 'signups.open' },
 } as const satisfies Record<string, RuntimeConfigKey>;
 
 const RUNTIME_CONFIG_INVALIDATION_CHANNEL = 'ateva:runtime-config:invalidate';
@@ -205,6 +208,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     enabled: boolean,
     actorId: string,
     reason?: string,
+    actorRole = 'admin',
   ): Promise<Prisma.SystemSettingGetPayload<{}>> {
     const upserted = await this.prisma.systemSetting.upsert({
       where: { scope_target: { scope: key.scope, target: key.target } },
@@ -221,7 +225,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     await this.publishInvalidation(key.scope, key.target);
     await this.audit.log({
       actorId,
-      actorRole: 'admin',
+      actorRole,
       action: 'update_system_setting',
       targetType: 'system_setting',
       targetId: `${key.scope}.${key.target}`,
@@ -247,6 +251,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     values: string[],
     actorId: string,
     reason?: string,
+    actorRole = 'admin',
   ): Promise<Prisma.SystemSettingGetPayload<{}>> {
     const upserted = await this.prisma.systemSetting.upsert({
       where: { scope_target: { scope: key.scope, target: key.target } },
@@ -263,7 +268,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     await this.publishInvalidation(key.scope, key.target);
     await this.audit.log({
       actorId,
-      actorRole: 'admin',
+      actorRole,
       action: 'update_system_setting',
       targetType: 'system_setting',
       targetId: `${key.scope}.${key.target}`,
@@ -292,6 +297,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     value: string,
     actorId: string,
     reason?: string,
+    actorRole = 'admin',
   ): Promise<Prisma.SystemSettingGetPayload<{}>> {
     const upserted = await this.prisma.systemSetting.upsert({
       where: { scope_target: { scope: key.scope, target: key.target } },
@@ -308,7 +314,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     await this.publishInvalidation(key.scope, key.target);
     await this.audit.log({
       actorId,
-      actorRole: 'admin',
+      actorRole,
       action: 'update_system_setting',
       targetType: 'system_setting',
       targetId: `${key.scope}.${key.target}`,
@@ -332,6 +338,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     rawValue: string,
     actorId: string,
     reason?: string,
+    actorRole = 'admin',
   ): Promise<Prisma.SystemSettingGetPayload<{}>> {
     let value: Prisma.InputJsonValue;
     try {
@@ -348,7 +355,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     await this.publishInvalidation(scope, target);
     await this.audit.log({
       actorId,
-      actorRole: 'admin',
+      actorRole,
       action: 'update_system_setting',
       targetType: 'system_setting',
       targetId: `${scope}.${target}`,

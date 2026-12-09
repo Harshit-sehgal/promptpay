@@ -111,10 +111,30 @@ export class AdvertiserDashboardTrait {
       }),
       this.prisma.campaign.count({ where }),
     ]);
+    // Same definitions as the dashboard totals (A-024): every served impression, valid clicks only.
+    const campaignIds = rows.map((r) => r.id);
+    const [impressionRows, clickRows] = campaignIds.length
+      ? await Promise.all([
+          this.prisma.adImpression.groupBy({
+            by: ['campaignId'],
+            where: { campaignId: { in: campaignIds } },
+            _count: { _all: true },
+          }),
+          this.prisma.adClick.groupBy({
+            by: ['campaignId'],
+            where: { campaignId: { in: campaignIds }, isValid: true },
+            _count: { _all: true },
+          }),
+        ])
+      : [[], []];
+    const impressions = new Map(impressionRows.map((r) => [r.campaignId, r._count._all]));
+    const clicks = new Map(clickRows.map((r) => [r.campaignId, r._count._all]));
     const campaigns = rows.map((campaign) => {
       const { approvals = [], ...summary } = campaign;
       return {
         ...summary,
+        impressions: impressions.get(campaign.id) ?? 0,
+        clicks: clicks.get(campaign.id) ?? 0,
         rejectionReason: campaign.status === 'rejected' ? (approvals[0]?.reason ?? null) : null,
       };
     });
@@ -320,24 +340,31 @@ export class AdvertiserDashboardTrait {
     const timeClause = timeConditions.length
       ? Prisma.sql` AND ${Prisma.join(timeConditions, ' AND ')}`
       : Prisma.sql``;
-    const dailyImpressions = await this.prisma.$queryRaw<
-      {
-        day: Date;
-        count: bigint;
-      }[]
-    >`
+    // `IN ()` is invalid SQL and Prisma.join([]) throws, so an advertiser with
+    // no campaigns (every new account) gets an empty trend, not a 500.
+    const hasCampaigns = campaignIds.length > 0;
+    const dailyImpressions = !hasCampaigns
+      ? []
+      : await this.prisma.$queryRaw<
+          {
+            day: Date;
+            count: bigint;
+          }[]
+        >`
       SELECT date_trunc('day', "createdAt") AS day, COUNT(*)::int AS count
       FROM ad_impressions
       WHERE "campaignId" IN (${Prisma.join(campaignIds)}) AND "isBillable" = true${timeClause}
       GROUP BY day
       ORDER BY day
     `;
-    const dailyClicks = await this.prisma.$queryRaw<
-      {
-        day: Date;
-        count: bigint;
-      }[]
-    >`
+    const dailyClicks = !hasCampaigns
+      ? []
+      : await this.prisma.$queryRaw<
+          {
+            day: Date;
+            count: bigint;
+          }[]
+        >`
       SELECT date_trunc('day', "createdAt") AS day, COUNT(*)::int AS count
       FROM ad_clicks
       WHERE "campaignId" IN (${Prisma.join(campaignIds)}) AND "isValid" = true${timeClause}

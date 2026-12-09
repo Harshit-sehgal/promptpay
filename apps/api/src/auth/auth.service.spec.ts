@@ -1,8 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 
+import { Prisma } from '@ateva/db';
 import { generateTotp } from '@ateva/shared';
 
 import { TEST_JWT_PRIVATE_KEY, TEST_JWT_PUBLIC_KEY } from './__fixtures__/test-keys';
@@ -18,6 +25,7 @@ const mockPrisma = {
     findFirst: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   userSettings: { create: vi.fn() },
   trustScore: { create: vi.fn() },
@@ -71,6 +79,7 @@ function makeService(overrides?: Record<string, string>) {
   } as any;
   const email = {
     sendEmailVerification: vi.fn().mockResolvedValue({ delivered: true, driver: 'console' }),
+    sendSignupInvite: vi.fn().mockResolvedValue({ delivered: true, driver: 'console' }),
     sendPasswordReset: vi.fn().mockResolvedValue({ delivered: true, driver: 'console' }),
     sendPasswordChanged: vi.fn().mockResolvedValue({ delivered: true, driver: 'console' }),
   } as any;
@@ -78,9 +87,26 @@ function makeService(overrides?: Record<string, string>) {
     log: vi.fn().mockResolvedValue(undefined),
     logStrict: vi.fn().mockResolvedValue(undefined),
   } as any;
+  // Open by default so the existing account-creation specs exercise creation;
+  // the waitlist specs below close it explicitly.
+  const signupGate = {
+    assertCanCreateAccount: vi.fn().mockResolvedValue('open'),
+    markOnboarded: vi.fn().mockResolvedValue(undefined),
+    getMode: vi.fn().mockResolvedValue('open'),
+  } as any;
 
   return {
-    service: new AuthService(prismaRef, jwt, config, googleVerifier, fraud, email, audit),
+    service: new AuthService(
+      prismaRef,
+      jwt,
+      config,
+      googleVerifier,
+      fraud,
+      email,
+      audit,
+      signupGate,
+    ),
+    signupGate,
     jwt,
     config,
     googleVerifier,
@@ -124,7 +150,17 @@ describe('AuthService', () => {
       } as unknown as ConfigService;
       const jwt = new JwtService({});
       expect(
-        () => new AuthService(prismaRef, jwt, config, {} as any, {} as any, {} as any, {} as any),
+        () =>
+          new AuthService(
+            prismaRef,
+            jwt,
+            config,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+          ),
       ).toThrow('JWT_PRIVATE_KEY and JWT_PUBLIC_KEY must be defined for RS256 token signing');
     });
 
@@ -164,7 +200,77 @@ describe('AuthService', () => {
     });
   });
 
+  describe('sanitizeUser', () => {
+    it('never returns secret or 2FA backup-code material', () => {
+      const { service } = makeService();
+      const safe = service.sanitizeUser({
+        id: 'u-1',
+        email: 'a@b.com',
+        passwordHash: 'h',
+        twoFactorSecret: 's',
+        twoFactorBackupCodeHashes: ['x', 'y'],
+        twoFactorLastTotpStep: 123,
+        googleId: 'g',
+        githubId: 'gh',
+      });
+      expect(Object.keys(safe).sort()).toEqual(['email', 'id']);
+    });
+  });
+
   describe('signUp', () => {
+    it('retries a referral-code collision in a fresh transaction', async () => {
+      // Postgres aborts a transaction after a failed statement, so a retry
+      // inside the same transaction can never succeed. Model that here.
+      const { service } = makeService();
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      let txNo = 0;
+      const failedTx = new Set<number>();
+      mockPrisma.$transaction.mockImplementation(async (cb: any) => {
+        const mine = ++txNo;
+        const tx = {
+          ...mockPrisma,
+          user: {
+            ...mockPrisma.user,
+            create: async (args: any) => {
+              if (failedTx.has(mine)) throw new Error('current transaction is aborted');
+              return mockPrisma.user.create(args).catch((err: unknown) => {
+                failedTx.add(mine);
+                throw err;
+              });
+            },
+          },
+        };
+        return cb(tx);
+      });
+      const collision = Object.assign(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+          meta: { target: ['referralCode'] },
+        }),
+      );
+      mockPrisma.user.create.mockRejectedValueOnce(collision).mockResolvedValueOnce({
+        id: 'u-r',
+        email: 'dev@test.com',
+        role: 'developer',
+        status: 'active',
+        passwordHash: '$2a$12$hash',
+      });
+      try {
+        const result = await service.signUp({
+          email: 'dev@test.com',
+          password: 'password123',
+          role: 'developer' as any,
+          ageConfirmed: true,
+          termsAccepted: true,
+        });
+        expect(result.user.id).toBe('u-r');
+        expect(mockPrisma.user.create).toHaveBeenCalledTimes(2);
+      } finally {
+        mockPrisma.$transaction.mockImplementation((cb: any) => cb(mockPrisma));
+      }
+    });
+
     it('creates a new user and returns token pair', async () => {
       const { service, audit } = makeService();
       mockPrisma.user.findUnique.mockResolvedValue(null);
@@ -419,6 +525,42 @@ describe('AuthService', () => {
       expect(mockPrisma.session.create).toHaveBeenCalled();
     });
 
+    it('refuses a TOTP code whose time step was already used', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-08T12:00:10Z'));
+      onTestFinished(() => vi.useRealTimers());
+      const { service } = makeService();
+      const secret = 'JBSWY3DPEHPK3PXP';
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u-2fa',
+        email: '2fa@test.com',
+        role: 'developer',
+        status: 'active',
+        passwordHash: await (await import('bcryptjs')).hash('mypassword', 12),
+        twoFactorEnabled: true,
+        twoFactorSecret: secret,
+      });
+      // The compare-and-set finds the step already consumed.
+      mockPrisma.user.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        service.login({
+          email: '2fa@test.com',
+          password: 'mypassword',
+          twoFactorToken: generateTotp(secret),
+        }),
+      ).rejects.toThrow('already used');
+      const step = Math.floor(Date.now() / 30_000);
+      expect(mockPrisma.user.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'u-2fa',
+          OR: [{ twoFactorLastTotpStep: null }, { twoFactorLastTotpStep: { lt: step } }],
+        },
+        data: { twoFactorLastTotpStep: step },
+      });
+      expect(mockPrisma.session.create).not.toHaveBeenCalled();
+    });
+
     it('throws UnauthorizedException on wrong password', async () => {
       const { service } = makeService();
       mockPrisma.user.findUnique.mockResolvedValue({
@@ -556,7 +698,7 @@ describe('AuthService', () => {
       });
 
       await expect(service.refresh(oldRefresh)).rejects.toThrow(
-        'Token reuse detected — family sessions revoked',
+        'Token reuse detected. Every session in this sign-in was revoked.',
       );
       expect(mockPrisma.session.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -865,6 +1007,250 @@ describe('AuthService', () => {
     });
   });
 
+  describe('waitlist-only signups', () => {
+    const closed = () =>
+      new ForbiddenException({
+        statusCode: 403,
+        code: 'SIGNUPS_CLOSED',
+        message: 'Ateva is invite-only right now. Join the waitlist.',
+      });
+    const created = {
+      id: 'u-w',
+      email: 'friend@test.com',
+      role: 'developer',
+      status: 'active',
+      passwordHash: '$2a$12$hash',
+    };
+
+    it('refuses email signup before any lookup, hash, or write when the gate is closed', async () => {
+      const { service, signupGate } = makeService();
+      signupGate.assertCanCreateAccount.mockRejectedValueOnce(closed());
+
+      await expect(
+        service.signUp({
+          email: '  Stranger@Test.com ',
+          password: 'password123',
+          role: 'developer' as any,
+          ageConfirmed: true,
+          termsAccepted: true,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(signupGate.assertCanCreateAccount).toHaveBeenCalledWith('stranger@test.com');
+      // Same answer for known and unknown emails: no existence lookup ran.
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+      expect(signupGate.markOnboarded).not.toHaveBeenCalled();
+    });
+
+    it('refuses before the consent check, so the waitlist message wins', async () => {
+      const { service, signupGate } = makeService();
+      signupGate.assertCanCreateAccount.mockRejectedValueOnce(closed());
+      await expect(
+        service.signUp({ email: 'x@test.com', password: 'password123', role: 'developer' as any }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    const signUpFriend = (service: AuthService, extra: Record<string, unknown> = {}) =>
+      service.signUp({
+        email: 'Friend@Test.com',
+        password: 'password123',
+        role: 'developer' as any,
+        ageConfirmed: true,
+        termsAccepted: true,
+        ...extra,
+      } as any);
+
+    const invitedService = () => {
+      const made = makeService();
+      made.signupGate.assertCanCreateAccount.mockResolvedValue('invited');
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.user.create.mockResolvedValue(created);
+      mockPrisma.user.update.mockResolvedValue({ ...created, referralCode: 'ABCD1234' });
+      return made;
+    };
+
+    /** The link the API mails, as the inbox owner would receive it. */
+    const mailedToken = async (service: AuthService, email: any) => {
+      const res: any = await signUpFriend(service);
+      expect(email.sendSignupInvite).toHaveBeenCalledWith('friend@test.com', expect.any(String));
+      return { res, token: email.sendSignupInvite.mock.calls[0][1] as string };
+    };
+
+    it('mails an invited inbox a link instead of creating the account', async () => {
+      // Knowing an invited address must not be enough to claim the invite.
+      const { service, signupGate, email } = invitedService();
+      const { res, token } = await mailedToken(service, email);
+      expect(res).toMatchObject({ inviteEmailSent: true, code: 'INVITE_EMAIL_SENT' });
+      expect(res).not.toHaveProperty('user');
+      expect(res).not.toHaveProperty('accessToken');
+      expect(res.inviteToken).toBe(token); // NODE_ENV=test exposes it, like verification
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+      expect(signupGate.markOnboarded).not.toHaveBeenCalled();
+    });
+
+    it('hides the token outside dev/test', async () => {
+      const { service, email, config } = invitedService();
+      const realGet = config.get.getMockImplementation?.() ?? config.get;
+      vi.spyOn(config, 'get').mockImplementation((key: string, fallback?: unknown) =>
+        key === 'NODE_ENV' ? 'production' : realGet.call(config, key, fallback),
+      );
+      const { res } = await mailedToken(service, email);
+      expect(res).not.toHaveProperty('inviteToken');
+    });
+
+    it('creates nothing and says so when the invite mail cannot be sent', async () => {
+      const { service, email } = invitedService();
+      email.sendSignupInvite.mockResolvedValueOnce({ delivered: false, permanent: false });
+      await expect(signUpFriend(service)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('creates a verified account and uses the invite once the mailed link comes back', async () => {
+      const { service, signupGate, email } = invitedService();
+      const { token } = await mailedToken(service, email);
+
+      const res: any = await signUpFriend(service, { inviteToken: token });
+      expect(res.user).toBeDefined();
+      expect(mockPrisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ email: 'friend@test.com', emailVerified: true }),
+        }),
+      );
+      expect(signupGate.markOnboarded).toHaveBeenCalledWith('friend@test.com');
+    });
+
+    it('refuses a link minted for another invited email', async () => {
+      const { service, email } = invitedService();
+      await service.signUp({
+        email: 'other@test.com',
+        password: 'password123',
+        role: 'developer' as any,
+        ageConfirmed: true,
+        termsAccepted: true,
+      });
+      const otherToken = email.sendSignupInvite.mock.calls[0][1];
+
+      const err: any = await signUpFriend(service, { inviteToken: otherToken }).catch((e) => e);
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.getResponse()).toMatchObject({ code: 'INVITE_TOKEN_INVALID' });
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['garbage', 'not-a-jwt'],
+      ['another audience', 'ACCESS'],
+    ])('refuses a %s invite token', async (_label, kind) => {
+      const { service, jwt } = invitedService();
+      const token =
+        kind === 'ACCESS'
+          ? await jwt.signAsync(
+              { email: 'friend@test.com', action: 'signup-invite', aud: 'access' },
+              { algorithm: 'RS256', expiresIn: '1h' },
+            )
+          : kind;
+      await expect(signUpFriend(service, { inviteToken: token })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('ignores a stale invite token once signups are open', async () => {
+      const { service, signupGate } = makeService();
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.user.create.mockResolvedValue(created);
+      mockPrisma.user.update.mockResolvedValue({ ...created, referralCode: 'ABCD1234' });
+      const res: any = await signUpFriend(service, { inviteToken: 'expired-or-junk' });
+      expect(res.user).toBeDefined();
+      expect(mockPrisma.user.create.mock.calls[0][0].data).not.toHaveProperty('emailVerified');
+      expect(signupGate.markOnboarded).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 for an invited email that already has an account, mailing nothing', async () => {
+      const { service, email } = invitedService();
+      mockPrisma.user.findUnique.mockResolvedValue({ id: 'u-existing', email: 'friend@test.com' });
+      await expect(signUpFriend(service)).rejects.toBeInstanceOf(ConflictException);
+      expect(email.sendSignupInvite).not.toHaveBeenCalled();
+    });
+
+    it('marks the invite onboarded once the inbox confirms', async () => {
+      const { service, signupGate } = makeService();
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u-verify',
+        email: 'friend@test.com',
+        emailVerified: false,
+      });
+      mockPrisma.user.update.mockResolvedValue({ id: 'u-verify', emailVerified: true });
+      const { token } = await service.requestEmailVerification('u-verify');
+
+      await service.confirmEmailVerification(token);
+      expect(signupGate.markOnboarded).toHaveBeenCalledWith('friend@test.com');
+    });
+
+    it('lets an existing Google user sign in without consulting the gate', async () => {
+      const { service, googleVerifier, signupGate } = makeService();
+      signupGate.assertCanCreateAccount.mockRejectedValue(closed());
+      googleVerifier.verify.mockResolvedValue({
+        sub: 'google-existing',
+        email: 'old@test.com',
+        email_verified: true,
+      });
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u-old',
+        email: 'old@test.com',
+        googleId: 'google-existing',
+        role: 'developer',
+        status: 'active',
+      });
+
+      const res = await service.googleOAuth({ idToken: 'tok' });
+      expect(res.user.id).toBe('u-old');
+      expect(signupGate.assertCanCreateAccount).not.toHaveBeenCalled();
+    });
+
+    it('refuses a brand-new Google account when the gate is closed', async () => {
+      const { service, googleVerifier, signupGate } = makeService();
+      signupGate.assertCanCreateAccount.mockRejectedValueOnce(closed());
+      googleVerifier.verify.mockResolvedValue({
+        sub: 'google-new',
+        email: 'New@Test.com',
+        email_verified: true,
+      });
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.googleOAuth({
+          idToken: 'tok',
+          role: 'developer' as any,
+          ageConfirmed: true,
+          termsAccepted: true,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(signupGate.assertCanCreateAccount).toHaveBeenCalledWith('new@test.com');
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+      expect(mockPrisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('marks an invited email onboarded after a new Google signup', async () => {
+      const { service, googleVerifier, signupGate } = makeService();
+      googleVerifier.verify.mockResolvedValue({
+        sub: 'google-invited',
+        email: 'friend@test.com',
+        email_verified: true,
+      });
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.user.create.mockResolvedValue({ ...created, googleId: 'google-invited' });
+      mockPrisma.user.update.mockResolvedValue({ ...created, googleId: 'google-invited' });
+
+      await service.googleOAuth({
+        idToken: 'tok',
+        role: 'developer' as any,
+        ageConfirmed: true,
+        termsAccepted: true,
+      });
+      expect(signupGate.markOnboarded).toHaveBeenCalledWith('friend@test.com');
+    });
+  });
+
   describe('googleOAuth flow', () => {
     it('should log in existing user by googleId', async () => {
       const { service, googleVerifier } = makeService();
@@ -1038,6 +1424,8 @@ describe('AuthService', () => {
       expect(result.secret).toEqual(expect.any(String));
       expect(storedSecret).toEqual(expect.stringMatching(/^v1:/));
       expect(storedSecret).not.toBe(result.secret);
+      // A step used with an earlier secret must not block the new secret's codes.
+      expect(mockPrisma.user.update.mock.calls[0][0].data.twoFactorLastTotpStep).toBeNull();
       expect(googleVerifier.verifyRecent).toHaveBeenCalledWith('tok');
     });
 

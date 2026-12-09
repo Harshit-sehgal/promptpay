@@ -17,10 +17,22 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
+    // Pool exhausted (P2024), transaction could not start in time (P2028) or a
+    // serialization conflict (P2034): the request did not commit and is safe
+    // to retry, so say so instead of a generic 500.
+    const busy = isRetryableDbError(exception);
     const status =
-      exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
+      exception instanceof HttpException
+        ? exception.getStatus()
+        : busy
+          ? HttpStatus.SERVICE_UNAVAILABLE
+          : HttpStatus.INTERNAL_SERVER_ERROR;
     const message =
-      exception instanceof HttpException ? exception.getResponse() : 'Internal server error';
+      exception instanceof HttpException
+        ? exception.getResponse()
+        : busy
+          ? 'The service is busy. Please try again.'
+          : 'Internal server error';
     // Reuse the request-scoped id stamped by the requestId middleware in
     // main.ts so the filter's log line + JSON response match the
     // LoggingInterceptor's access log — operators can correlate a client's
@@ -49,6 +61,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // Always echo the requestId in the response header so the client/upstream
     // can correlate even when the body is consumed elsewhere.
     response.setHeader('x-request-id', requestId);
+    if (busy) response.setHeader('Retry-After', '1');
 
     const errorProp =
       typeof message === 'object' && message !== null
@@ -69,10 +82,22 @@ export class HttpExceptionFilter implements ExceptionFilter {
   }
 }
 
+const RETRYABLE_DB_CODES = new Set(['P2024', 'P2028', 'P2034']);
+
+function isRetryableDbError(exception: unknown): boolean {
+  const code = (exception as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && RETRYABLE_DB_CODES.has(code);
+}
+
 // Fields an exception response may carry that clients rely on for flow
 // control (e.g. a 2FA challenge). These are explicitly allowlisted so the
 // error envelope stays stable and we never leak arbitrary server internals.
 const PASSTHROUGH_FIELDS = ['twoFactorRequired'] as const;
+
+// A machine-readable error code (e.g. SIGNUPS_CLOSED) lets clients branch
+// without matching message text. Only a short constant-style string passes,
+// so an exception can never smuggle arbitrary data out through `code`.
+const ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
 
 function getPassthroughFields(message: unknown): Record<string, unknown> {
   if (typeof message !== 'object' || message === null) return {};
@@ -81,6 +106,8 @@ function getPassthroughFields(message: unknown): Record<string, unknown> {
     const value = (message as Record<string, unknown>)[key];
     if (value !== undefined) out[key] = value;
   }
+  const code = (message as Record<string, unknown>).code;
+  if (typeof code === 'string' && ERROR_CODE_PATTERN.test(code)) out.code = code;
   return out;
 }
 

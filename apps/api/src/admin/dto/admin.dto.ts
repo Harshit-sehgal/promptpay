@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsDateString,
   IsEnum,
   IsIn,
   IsInt,
@@ -389,12 +390,12 @@ export class AuditLogQueryDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
-  @IsString()
+  @IsDateString()
   from?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
-  @IsString()
+  @IsDateString()
   to?: string;
 
   @ApiProperty({ required: false })

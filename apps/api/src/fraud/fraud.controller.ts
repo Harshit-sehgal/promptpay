@@ -17,6 +17,7 @@ import { AdminMfaStepUpGuard } from '../common/guards/admin-mfa-step-up.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { AuditInterceptor } from '../common/interceptors/audit.interceptor';
+import { parsePaginationParam } from '../common/utils/pagination-query';
 import { ResolveFlagDto } from './dto/resolve-flag.dto';
 import { FraudService } from './fraud.service';
 
@@ -35,8 +36,8 @@ export class FraudController {
     @Query('severity') severity?: string,
   ) {
     return this.fraudService.getOpenFlags(
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
+      parsePaginationParam(page),
+      parsePaginationParam(limit),
       severity,
     );
   }

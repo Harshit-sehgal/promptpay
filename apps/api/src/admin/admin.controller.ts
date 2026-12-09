@@ -20,6 +20,7 @@ import { AdminMfaStepUpGuard } from '../common/guards/admin-mfa-step-up.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { AuditInterceptor } from '../common/interceptors/audit.interceptor';
+import { parseEnumQuery } from '../common/utils/enum-query';
 import { parsePaginationParam } from '../common/utils/pagination-query';
 import { RuntimeConfigService } from '../runtime-config/runtime-config.service';
 import { AdminService } from './admin.service';
@@ -129,7 +130,7 @@ export class AdminController {
     return this.service.getPendingCampaigns({
       page: parsePaginationParam(page),
       limit: parsePaginationParam(limit),
-      status: (status as 'submitted' | 'approved' | undefined) ?? undefined,
+      status: parseEnumQuery(status, ['submitted', 'approved'] as const, 'status'),
     });
   }
 
@@ -138,9 +139,10 @@ export class AdminController {
   approveCampaign(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('role') reviewerRole: string,
     @Body() dto: ApproveCampaignDto,
   ) {
-    return this.service.approveCampaign(id, userId, dto.reason);
+    return this.service.approveCampaign(id, userId, dto.reason, reviewerRole);
   }
 
   @ApiOperation({ summary: 'Reject campaign' })
@@ -148,9 +150,10 @@ export class AdminController {
   rejectCampaign(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('role') reviewerRole: string,
     @Body() dto: RejectCampaignDto,
   ) {
-    return this.service.rejectCampaign(id, userId, dto.reason);
+    return this.service.rejectCampaign(id, userId, dto.reason, reviewerRole);
   }
 
   @ApiOperation({ summary: 'Get pending payouts' })
@@ -164,6 +167,7 @@ export class AdminController {
   approvePayout(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('role') reviewerRole: string,
     @Body() dto: ApprovePayoutDto,
   ) {
     return this.service.approvePayout(
@@ -171,6 +175,7 @@ export class AdminController {
       userId,
       dto.note,
       dto.approvedAmountMinor !== undefined ? BigInt(dto.approvedAmountMinor) : undefined,
+      reviewerRole,
     );
   }
 
@@ -179,9 +184,10 @@ export class AdminController {
   rejectPayout(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('role') reviewerRole: string,
     @Body() dto: RejectPayoutDto,
   ) {
-    return this.service.rejectPayout(id, userId, dto.reason);
+    return this.service.rejectPayout(id, userId, dto.reason, reviewerRole);
   }
 
   @ApiOperation({ summary: 'Process payout' })
@@ -584,9 +590,10 @@ export class AdminController {
     @Param('scope') scope: string,
     @Param('target') target: string,
     @CurrentUser('id') actorId: string,
+    @CurrentUser('role') actorRole: string,
     @Body() dto: UpdateRuntimeConfigDto,
   ) {
-    return this.runtimeConfig.setRaw(scope, target, dto.value, actorId, dto.reason);
+    return this.runtimeConfig.setRaw(scope, target, dto.value, actorId, dto.reason, actorRole);
   }
 
   @ApiOperation({ summary: 'Toggle a runtime boolean switch' })
@@ -595,8 +602,15 @@ export class AdminController {
     @Param('scope') scope: string,
     @Param('target') target: string,
     @CurrentUser('id') actorId: string,
+    @CurrentUser('role') actorRole: string,
     @Body() dto: ToggleRuntimeConfigDto,
   ) {
-    return this.runtimeConfig.setBoolean({ scope, target }, dto.enabled, actorId, dto.reason);
+    return this.runtimeConfig.setBoolean(
+      { scope, target },
+      dto.enabled,
+      actorId,
+      dto.reason,
+      actorRole,
+    );
   }
 }

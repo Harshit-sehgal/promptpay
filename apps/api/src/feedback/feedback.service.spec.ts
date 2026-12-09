@@ -13,6 +13,15 @@ function makeService() {
 }
 
 describe('FeedbackService (A-078)', () => {
+  it('records a signed-in sender with their real role', async () => {
+    const { service, auditLog } = makeService();
+    await service.submitFeedback(
+      { message: 'Reports page is slow' },
+      { userId: 'adv-1', role: 'advertiser' },
+    );
+    expect(auditLog.mock.calls[0][0]).toMatchObject({ actorId: 'adv-1', actorRole: 'advertiser' });
+  });
+
   it('persists the readable message body in the audit afterSnap', async () => {
     const { service, auditLog } = makeService();
     const dto: CreateFeedbackDto = {

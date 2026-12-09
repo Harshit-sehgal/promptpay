@@ -3,7 +3,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ATEVA_HOOK_MARKER, diffJsonLines, HookConfigManager } from './hook-config';
+import {
+  ATEVA_HOOK_MARKER,
+  diffJsonLines,
+  HookConfigManager,
+  resolveCodexHooksPath,
+} from './hook-config';
 
 const temporaryDirectories: string[] = [];
 
@@ -15,7 +20,7 @@ function makeManager(
   temporaryDirectories.push(home);
   const configPath = path.join(
     home,
-    provider === 'claude-code' ? '.claude/settings.json' : '.codex/config.json',
+    provider === 'claude-code' ? '.claude/settings.json' : '.codex/hooks.json',
   );
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   if (initial !== undefined) {
@@ -169,13 +174,108 @@ describe('HookConfigManager', () => {
     });
   });
 
-  it('refuses to modify Codex until its hook format is verified', () => {
-    const { manager, configPath } = makeManager({}, 'codex');
+  it('installs every Codex hook as an observational command with a timeout', () => {
+    const { manager, configPath } = makeManager(
+      { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'notify-send done' }] }] } },
+      'codex',
+    );
     const result = manager.install('codex');
-    expect(result.status).toBe('degraded');
-    expect(result.reason).toContain('not verified');
-    expect(fs.existsSync(configPath)).toBe(true);
-    expect(JSON.parse(fs.readFileSync(configPath, 'utf8'))).toEqual({});
+    expect(result).toMatchObject({ status: 'active', capability: 'native', missingEvents: [] });
+    expect(result.note).toContain('/hooks');
+    expect(result.backupPath).toBeDefined();
+
+    const saved = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+      hooks: Record<string, Array<{ hooks: Array<{ command: string; timeout?: number }> }>>;
+    };
+    expect(Object.keys(saved.hooks).sort()).toEqual(
+      [
+        'Interrupt',
+        'PermissionRequest',
+        'PostToolUse',
+        'PreToolUse',
+        'SessionEnd',
+        'SessionStart',
+        'Stop',
+        'SubagentStart',
+        'SubagentStop',
+        'UserPromptSubmit',
+      ].sort(),
+    );
+    expect(saved.hooks.Stop[0].hooks[0].command).toBe('notify-send done');
+    const ours = saved.hooks.Stop[1].hooks[0];
+    expect(ours.command).toBe(
+      `'/opt/ateva' hooks ingest --provider codex_cli --event 'Stop' # ${ATEVA_HOOK_MARKER}`,
+    );
+    expect(ours.timeout).toBe(10);
+    expect(saved.hooks.SessionEnd[0].hooks[0].timeout).toBe(3);
+    expect(saved.hooks.Interrupt[0].hooks[0].timeout).toBe(3);
+  });
+
+  it('reinstalls Codex idempotently and uninstalls only the Ateva entries', () => {
+    const { manager, configPath } = makeManager(
+      { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'notify-send done' }] }] } },
+      'codex',
+    );
+    manager.install('codex');
+    expect(manager.install('codex').changed).toBe(false);
+    expect(manager.plan('codex').diff).toEqual([]);
+    const removed = manager.uninstall('codex');
+    expect(removed).toMatchObject({ changed: true, installed: false });
+    expect(removed.note).toBeUndefined();
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf8'))).toEqual({
+      hooks: { Stop: [{ hooks: [{ type: 'command', command: 'notify-send done' }] }] },
+    });
+  });
+
+  it('can disable Codex without touching its hooks file', () => {
+    const { manager, configPath } = makeManager(undefined, 'codex');
+    manager.install('codex');
+    const before = fs.readFileSync(configPath, 'utf8');
+    expect(manager.setDisabled('codex', true).status).toBe('disabled');
+    expect(manager.isDisabled('codex')).toBe(true);
+    expect(fs.readFileSync(configPath, 'utf8')).toBe(before);
+  });
+
+  it('refuses to rewrite a Codex hooks file that is not valid JSON', () => {
+    const { manager, configPath } = makeManager('{ not json', 'codex');
+    expect(manager.install('codex').status).toBe('degraded');
+    expect(fs.readFileSync(configPath, 'utf8')).toBe('{ not json');
+  });
+
+  describe('Codex hooks file location (developers.openai.com/codex/hooks)', () => {
+    it('uses ~/.codex/hooks.json, never config.json', () => {
+      expect(resolveCodexHooksPath('/home/dev', {})).toBe(
+        path.join('/home/dev', '.codex', 'hooks.json'),
+      );
+    });
+
+    it('follows CODEX_HOME when it is set', () => {
+      expect(resolveCodexHooksPath('/home/dev', { CODEX_HOME: '/opt/codex' })).toBe(
+        path.join('/opt/codex', 'hooks.json'),
+      );
+    });
+
+    it('ignores a blank CODEX_HOME', () => {
+      expect(resolveCodexHooksPath('/home/dev', { CODEX_HOME: '  ' })).toBe(
+        path.join('/home/dev', '.codex', 'hooks.json'),
+      );
+    });
+
+    it('installs into $CODEX_HOME/hooks.json, never config.json', () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ateva-codex-home-'));
+      temporaryDirectories.push(home);
+      const codexHome = path.join(home, 'custom-codex');
+      const manager = new HookConfigManager({
+        homeDir: home,
+        stateDir: path.join(home, '.config', 'ateva'),
+        executable: '/usr/bin/ateva',
+        env: { CODEX_HOME: codexHome },
+      });
+      expect(manager.install('codex').status).toBe('active');
+      expect(fs.existsSync(path.join(codexHome, 'hooks.json'))).toBe(true);
+      expect(fs.existsSync(path.join(home, '.codex', 'hooks.json'))).toBe(false);
+      expect(fs.existsSync(path.join(home, '.codex', 'config.json'))).toBe(false);
+    });
   });
 
   it('plans an install without writing the config, the state file, or a backup', () => {

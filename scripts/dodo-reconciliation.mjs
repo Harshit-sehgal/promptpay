@@ -40,6 +40,17 @@ function integerString(value) {
   return string && /^-?\d+$/.test(string) ? string : null;
 }
 
+/**
+ * The value the API credits for a Dodo Payment: `total_amount` (minor units,
+ * tax included) minus `tax`. A Payment has no `amount` field.
+ */
+function paymentCreditString(data) {
+  const total = integerString(data?.total_amount);
+  const tax = data?.tax === undefined || data?.tax === null ? '0' : integerString(data.tax);
+  if (total === null || tax === null || BigInt(tax) < 0n) return null;
+  return (BigInt(total) - BigInt(tax)).toString();
+}
+
 function upperCurrency(value) {
   return asString(value)?.toUpperCase() ?? null;
 }
@@ -83,9 +94,11 @@ function eventRecord(row) {
     linkedPaymentId:
       type.startsWith('refund.') || type.startsWith('dispute.') ? asString(data?.payment_id) : null,
     amount:
-      type === 'payment.succeeded' || type === 'refund.succeeded' || type === 'dispute.opened'
-        ? integerString(data?.amount)
-        : null,
+      type === 'payment.succeeded'
+        ? paymentCreditString(data)
+        : type === 'refund.succeeded' || type === 'dispute.opened'
+          ? integerString(data?.amount)
+          : null,
     currency:
       type === 'payment.succeeded' || type === 'refund.succeeded' || type === 'dispute.opened'
         ? upperCurrency(data?.currency)
@@ -353,7 +366,10 @@ export function buildDodoReconciliationReport({
   // hold by dispute id across BOTH statuses, then judge per dispute state
   // (P1, PR #47): an unsettled dispute must still hold the slice; a settled
   // dispute must have retired it.
-  const holds = groupIds(advertiser.filter((row) => row.entryType === 'hold'), 'disputeId');
+  const holds = groupIds(
+    advertiser.filter((row) => row.entryType === 'hold'),
+    'disputeId',
+  );
   for (const event of openedDisputes) {
     if (!event.disputeId) {
       mismatches.push(

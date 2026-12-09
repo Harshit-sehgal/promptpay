@@ -788,7 +788,17 @@ export class ApiClient {
         res.on('data', (chunk) => (data += chunk));
         res.on('end', async () => {
           try {
-            const parsed = data.length ? JSON.parse(data) : {};
+            // A gateway or CDN answers 502/503 with an HTML page. Parsing
+            // that threw a bare SyntaxError, which skipped the 5xx retry and
+            // hid the status, so a non-JSON body is kept as "no body" here.
+            let parsed: unknown = {};
+            if (data.length) {
+              try {
+                parsed = JSON.parse(data);
+              } catch {
+                parsed = undefined;
+              }
+            }
 
             // On 401, try token refresh and retry once (skip for auth endpoints
             // except /auth/logout — a stale access token should still be
@@ -813,6 +823,10 @@ export class ApiClient {
             }
 
             if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
+              if (parsed === undefined) {
+                reject(new Error('Ateva API returned a response that is not JSON'));
+                return;
+              }
               resolve(parsed as T);
             } else {
               // Inject the raw HTTP status into the rejected body so the

@@ -1,5 +1,6 @@
 import { Request } from 'express';
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -151,8 +152,14 @@ export class CampaignController {
   @UseInterceptors(AuditInterceptor)
   @UseGuards(RolesGuard)
   @Roles('admin', 'super_admin')
-  approveCreative(@Param('creativeId', ParseUUIDPipe) creativeId: string) {
-    return this.campaignService.approveCreative(creativeId);
+  approveCreative(
+    @Param('creativeId', ParseUUIDPipe) creativeId: string,
+    @Body('reviewedUpdatedAt') reviewedUpdatedAt?: unknown,
+  ) {
+    return this.campaignService.approveCreative(
+      creativeId,
+      parseReviewedUpdatedAt(reviewedUpdatedAt),
+    );
   }
 
   @ApiOperation({ summary: 'Reject creative' })
@@ -165,8 +172,13 @@ export class CampaignController {
   rejectCreative(
     @Param('creativeId', ParseUUIDPipe) creativeId: string,
     @Body('reason') reason: string,
+    @Body('reviewedUpdatedAt') reviewedUpdatedAt?: unknown,
   ) {
-    return this.campaignService.rejectCreative(creativeId, reason);
+    return this.campaignService.rejectCreative(
+      creativeId,
+      reason,
+      parseReviewedUpdatedAt(reviewedUpdatedAt),
+    );
   }
 
   @ApiOperation({ summary: 'Set country targeting' })
@@ -214,4 +226,14 @@ export class CampaignController {
       throw new ForbiddenException('You do not own this campaign');
     }
   }
+}
+
+/** The `updatedAt` of the creative version the reviewer saw, if the client sent it. */
+function parseReviewedUpdatedAt(value: unknown): Date | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const date = typeof value === 'string' ? new Date(value) : new Date(Number.NaN);
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestException('reviewedUpdatedAt must be an ISO date');
+  }
+  return date;
 }

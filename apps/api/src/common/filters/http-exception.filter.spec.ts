@@ -1,9 +1,39 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ArgumentsHost } from '@nestjs/common';
+import { ArgumentsHost, ForbiddenException } from '@nestjs/common';
 
 import { HttpExceptionFilter } from './http-exception.filter';
 
 describe('HttpExceptionFilter', () => {
+  it.each(['P2024', 'P2028', 'P2034'])(
+    'answers a saturated or conflicting database (%s) with a retryable 503',
+    (code) => {
+      const filter = new HttpExceptionFilter();
+      vi.spyOn(filter['logger'], 'error').mockImplementation(() => {});
+      const exception = Object.assign(new Error('Transaction API error'), { code });
+      const response = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn().mockReturnThis(),
+        headersSent: false,
+        setHeader: vi.fn(),
+        end: vi.fn(),
+      };
+      const host = {
+        switchToHttp: () => ({ getResponse: () => response, getRequest: () => ({ headers: {} }) }),
+      } as never;
+
+      filter.catch(exception, host as ArgumentsHost);
+
+      expect(response.status).toHaveBeenCalledWith(503);
+      expect(response.setHeader).toHaveBeenCalledWith('Retry-After', '1');
+      expect(response.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusCode: 503,
+          message: 'The service is busy. Please try again.',
+        }),
+      );
+    },
+  );
+
   it('logs 5xx exceptions with requestId for operator correlation', () => {
     const filter = new HttpExceptionFilter();
     const loggerSpy = vi.spyOn(filter['logger'], 'error').mockImplementation(() => {});
@@ -88,5 +118,45 @@ describe('HttpExceptionFilter', () => {
 
     const logLine = loggerSpy.mock.calls[0][0] as string;
     expect(logLine).toContain('what happened?');
+  });
+
+  function respond(exception: unknown) {
+    const filter = new HttpExceptionFilter();
+    const json = vi.fn().mockReturnThis();
+    const response = {
+      status: vi.fn().mockReturnThis(),
+      json,
+      headersSent: false,
+      setHeader: vi.fn(),
+      end: vi.fn(),
+    } as never;
+    const host = {
+      switchToHttp: () => ({ getResponse: () => response, getRequest: () => ({ headers: {} }) }),
+    } as never;
+    filter.catch(exception, host as ArgumentsHost);
+    return json.mock.calls[0][0] as Record<string, unknown>;
+  }
+
+  it('forwards a constant-style error code so clients can branch on it', () => {
+    const body = respond(
+      new ForbiddenException({
+        statusCode: 403,
+        code: 'SIGNUPS_CLOSED',
+        message: 'Join the waitlist.',
+      }),
+    );
+    expect(body.statusCode).toBe(403);
+    expect(body.code).toBe('SIGNUPS_CLOSED');
+    expect(body.message).toBe('Join the waitlist.');
+  });
+
+  it.each([
+    ['lower-case text', 'signups closed'],
+    ['an object', { leak: 'x' }],
+    ['an over-long string', 'A'.repeat(65)],
+    ['a number', 403],
+  ])('drops a code that is %s', (_label, code) => {
+    const body = respond(new ForbiddenException({ code, message: 'no' }));
+    expect(body).not.toHaveProperty('code');
   });
 });

@@ -36,24 +36,6 @@ function loadPackageVersion(): string {
 }
 const version = loadPackageVersion();
 
-const API_URL = resolveApiBaseUrl();
-const API_HOSTNAME = (() => {
-  try {
-    return new URL(API_URL).hostname;
-  } catch {
-    return '';
-  }
-})();
-const IS_LOOPBACK =
-  API_HOSTNAME === 'localhost' || API_HOSTNAME === '127.0.0.1' || API_HOSTNAME === '::1';
-if (IS_LOOPBACK) {
-  console.warn(
-    '[Ateva] CLI is pointed at a local dev API (' +
-      API_URL +
-      '). Set ATEVA_API_URL to the production API (https://ateva.vercel.app/api/v1) to connect to Ateva.',
-  );
-}
-
 const program = new Command();
 program
   .name('ateva')
@@ -62,6 +44,8 @@ program
 
 program
   .command('auth')
+  // The dashboard's getting-started card tells people to run `ateva login`.
+  .alias('login')
   .description('Authenticate with Ateva (login or signup)')
   .option('-e, --email <email>', 'Login email')
   .option('-s, --signup', 'Create a new account instead of logging in')

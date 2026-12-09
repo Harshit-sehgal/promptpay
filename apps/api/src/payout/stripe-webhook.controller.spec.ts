@@ -19,6 +19,7 @@ function makeController(options: { depositDuplicate?: boolean } = {}) {
       currency: 'USD',
       paymentIntentId: 'pi_money',
       stripeCustomerId: null,
+      paid: true,
     }),
   };
   const p2002 = Object.assign(new Error('duplicate'), { code: 'P2002' });
@@ -227,6 +228,35 @@ describe('StripeWebhookController money reconciliation', () => {
 
     expect(prisma.platformLedger.findMany).not.toHaveBeenCalled();
     expect(prisma.advertiserLedger.upsert).not.toHaveBeenCalled();
+  });
+
+  it('credits nothing for a checkout that completed before its payment cleared', async () => {
+    const { controller, prisma, stripe } = makeController();
+    stripe.handleCheckoutComplete.mockResolvedValueOnce({
+      advertiserId: 'adv-1',
+      amountMinor: 1000n,
+      currency: 'USD',
+      paymentIntentId: 'pi_money',
+      stripeCustomerId: null,
+      paid: false,
+    });
+
+    await controller.handlePaymentSuccess({
+      id: 'evt_unpaid',
+      data: { object: { id: 'cs_unpaid' } },
+    });
+
+    expect(prisma.advertiserLedger.create).not.toHaveBeenCalled();
+    expect(prisma.platformLedger.create).not.toHaveBeenCalled();
+    expect(prisma.platformLedger.upsert).not.toHaveBeenCalled();
+    expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          processingStatus: 'processed',
+          error: 'checkout_not_paid',
+        }),
+      }),
+    );
   });
 
   it('records cash for refund review without crediting an erased advertiser', async () => {

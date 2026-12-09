@@ -167,6 +167,10 @@ export class EmailQueueService {
     return this.enqueueOrSend(this.email.buildEmailVerification(to, token));
   }
 
+  async sendSignupInvite(to: string, token: string): Promise<EmailQueueSendResult> {
+    return this.enqueueOrSend(this.email.buildSignupInvite(to, token));
+  }
+
   async sendPasswordReset(to: string, token: string): Promise<EmailQueueSendResult> {
     return this.enqueueOrSend(this.email.buildPasswordReset(to, token));
   }

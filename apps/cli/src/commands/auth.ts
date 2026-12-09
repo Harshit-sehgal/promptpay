@@ -1,8 +1,8 @@
 import chalk from 'chalk';
 
-import { ApiClient } from '../lib/api-client';
+import { ApiClient, waitlistUrl } from '../lib/api-client';
 import { getCredentials, setCredentials } from '../lib/credentials';
-import { getErrorMessage } from '../lib/errors';
+import { getErrorCode, getErrorMessage, getErrorStatus } from '../lib/errors';
 import { prompt } from '../lib/prompt';
 
 interface LoginResult {
@@ -102,6 +102,20 @@ function isTwoFactorChallenge(err: unknown): boolean {
 }
 
 async function handleSignup(email: string, _opts: { email?: string }) {
+  const api = new ApiClient(await getCredentials());
+
+  // Waitlist-only beta: say so before asking for a password. The API is the
+  // gate; this only spares an uninvited person the whole form.
+  if ((await api.getSignupMode()) !== 'open') {
+    console.log(chalk.yellow('Ateva beta access is invite-only right now.'));
+    console.log(`  Join the waitlist: ${chalk.cyan(waitlistUrl())}`);
+    const invited = await prompt(`Was ${email} invited? (y/N):`);
+    if (invited?.trim().toLowerCase() !== 'y') {
+      console.log(chalk.dim('No account created. We will email you when your access is ready.'));
+      return;
+    }
+  }
+
   console.log(chalk.dim(`Creating account for ${email}...`));
 
   const name = await prompt('Name (optional, press Enter to skip):');
@@ -147,7 +161,6 @@ async function handleSignup(email: string, _opts: { email?: string }) {
   // version cannot be loaded; posting a hard-coded fallback would drift after a
   // policy bump and the API will reject stale client versions anyway.
   let policyVersion: string | null = null;
-  const api = new ApiClient(await getCredentials());
   try {
     const versions = await api.getRequiredConsentVersions();
     if (versions?.terms_of_service) {
@@ -182,6 +195,13 @@ async function handleSignup(email: string, _opts: { email?: string }) {
       termsAccepted: true,
       policyVersion,
     });
+    if ('inviteEmailSent' in res) {
+      // Only the invited inbox can finish the signup, so nothing is stored here.
+      console.log(chalk.green(`✓ We emailed a link to ${email}.`));
+      console.log('  Open it within 24 hours to finish creating your account,');
+      console.log(`  then sign in here with ${chalk.cyan(`ateva auth --email ${email}`)}.`);
+      return;
+    }
     await setCredentials({
       email,
       accessToken: res.accessToken,
@@ -196,6 +216,9 @@ async function handleSignup(email: string, _opts: { email?: string }) {
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Signup failed');
     console.error(chalk.red(`✗ ${msg}`));
+    if (getErrorStatus(err) === 403 && getErrorCode(err) === 'SIGNUPS_CLOSED') {
+      console.error(`  Join the waitlist: ${waitlistUrl()}`);
+    }
     process.exit(1);
   }
 }

@@ -293,6 +293,9 @@ jobs:
           WEB_BASE_URL: http://localhost:3000
           # Never send real mail from a test API.
           EMAIL_DRIVER: console
+          # The browser suite creates fresh accounts through /auth/signup.
+          # Signups default to waitlist-only, which would 403 every fixture.
+          AUTH_SIGNUPS_OPEN_DEFAULT: 'true'
           # TEST-ONLY throttle ceilings. The whole browser suite authenticates
           # from ONE IP, and the production auth throttle (10/min) is exhausted
           # part-way through, after which `loginAs` hangs until its 45s

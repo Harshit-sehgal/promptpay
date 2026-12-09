@@ -90,7 +90,9 @@ async function signupWithDefaultTelemetry() {
       })[key] ?? fallback,
   };
   const audit = { log: async () => undefined, logStrict: async () => undefined };
-  const service = new AuthService(prisma, {}, config, {}, {}, {}, audit);
+  // An invited (or open-signup) account: the waitlist gate admits it.
+  const signupGate = { assertCanCreateAccount: async () => 'open', markOnboarded: async () => {} };
+  const service = new AuthService(prisma, {}, config, {}, {}, {}, audit, signupGate);
   service.generateTokenPair = async () => ({ accessToken: 'access', refreshToken: 'refresh' });
   const result = await service.signUp({
     email: user.email,

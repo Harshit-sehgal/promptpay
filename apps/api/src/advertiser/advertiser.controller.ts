@@ -1,4 +1,4 @@
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import {
   BadRequestException,
   Body,
@@ -13,6 +13,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -29,6 +30,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RejectApiKeyGuard } from '../common/guards/reject-api-key.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Audit, AuditInterceptor } from '../common/interceptors/audit.interceptor';
+import { parseEnumQuery } from '../common/utils/enum-query';
 import { parsePaginationParam } from '../common/utils/pagination-query';
 import { DeleteAccountDto } from '../developer/dto';
 import { DepositProcessorService } from '../payout/deposit-processor';
@@ -130,16 +132,11 @@ export class AdvertiserController {
     return this.service.listCampaigns(advertiserId, {
       page: parsePaginationParam(page),
       limit: parsePaginationParam(limit),
-      status:
-        (status as
-          | 'draft'
-          | 'submitted'
-          | 'approved'
-          | 'active'
-          | 'paused'
-          | 'rejected'
-          | 'archived'
-          | undefined) ?? undefined,
+      status: parseEnumQuery(
+        status,
+        ['draft', 'submitted', 'approved', 'active', 'paused', 'rejected', 'archived'] as const,
+        'status',
+      ),
     });
   }
 
@@ -278,6 +275,7 @@ export class AdvertiserController {
   @RequiredScopes('reports:read')
   async exportReports(
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
     @Query('campaignId') campaignId?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
@@ -287,6 +285,10 @@ export class AdvertiserController {
     const advertiserId = ctx.advertiserId ?? (await this.service.getOrCreateProfile(ctx.userId)).id;
     if (format === 'csv') {
       const csv = await this.service.exportReportsCsv(advertiserId, { campaignId, from, to });
+      // A bare string goes out as text/html, so a campaign name holding markup
+      // would render as a page on the app's origin. Send a CSV download.
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="campaign-report.csv"');
       return csv;
     }
     return this.service.getReports(advertiserId, { campaignId, from, to });

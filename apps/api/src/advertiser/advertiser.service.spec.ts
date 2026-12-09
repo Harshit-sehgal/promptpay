@@ -371,6 +371,25 @@ describe('AdvertiserService.getReports date-range end-day (A-050)', () => {
   });
 });
 
+describe('AdvertiserService.getReports with no campaigns', () => {
+  it('returns an empty report instead of failing the SQL IN () list', async () => {
+    const prisma = makePrisma();
+    const service = makeService(prisma);
+    prisma.campaign.count.mockResolvedValue(0);
+    prisma.campaign.findMany.mockResolvedValue([]);
+    prisma.adImpression.groupBy.mockResolvedValue([]);
+    prisma.adClick.groupBy.mockResolvedValue([]);
+    prisma.advertiserLedger.groupBy.mockResolvedValue([]);
+    prisma.$queryRaw.mockResolvedValue([]);
+
+    const reports = await service.getReports('adv-new', { from: '2026-07-01', to: '2026-07-09' });
+
+    expect(reports.rows).toEqual([]);
+    expect(reports.dailyTrend).toEqual([]);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+});
+
 describe('AdvertiserService.getReports pagination + range bounds (A-032)', () => {
   let prisma: ReturnType<typeof makePrisma>;
   let service: AdvertiserService;
@@ -691,6 +710,8 @@ describe('AdvertiserService.listCampaigns (A-074)', () => {
   beforeEach(() => {
     prisma = makePrisma();
     service = makeService(prisma);
+    prisma.adImpression.groupBy.mockResolvedValue([]);
+    prisma.adClick.groupBy.mockResolvedValue([]);
   });
 
   it('paginates and returns the total count without loading every campaign', async () => {
@@ -712,6 +733,22 @@ describe('AdvertiserService.listCampaigns (A-074)', () => {
     expect(res.campaigns.length).toBe(10);
     expect(prisma.campaign.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ skip: 10, take: 10 }),
+    );
+  });
+
+  it('adds per-campaign impressions and valid clicks for the page it returns', async () => {
+    prisma.campaign.findMany.mockResolvedValue([base, { ...base, id: 'c2' }]);
+    prisma.campaign.count.mockResolvedValue(2);
+    prisma.adImpression.groupBy.mockResolvedValue([{ campaignId: 'c1', _count: { _all: 7 } }]);
+    prisma.adClick.groupBy.mockResolvedValue([{ campaignId: 'c1', _count: { _all: 2 } }]);
+
+    const res = await service.listCampaigns('adv-1');
+    expect(res.campaigns.map((c) => [c.id, c.impressions, c.clicks])).toEqual([
+      ['c1', 7, 2],
+      ['c2', 0, 0],
+    ]);
+    expect(prisma.adClick.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { campaignId: { in: ['c1', 'c2'] }, isValid: true } }),
     );
   });
 

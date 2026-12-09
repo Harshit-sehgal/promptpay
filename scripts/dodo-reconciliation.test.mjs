@@ -51,7 +51,7 @@ test('reconciles a complete payment on both ledger sides', () => {
     webhookEvents: [
       webhook('wh-pay-1', 'payment.succeeded', {
         payment_id: 'pay-1',
-        amount: '1000',
+        total_amount: '1000',
         currency: 'usd',
       }),
     ],
@@ -63,8 +63,32 @@ test('reconciles a complete payment on both ledger sides', () => {
   assert.equal(report.providerComparison.available, false);
 });
 
+test('compares a payment by its pre-tax value (total_amount minus tax)', () => {
+  const event = webhook('wh-tax', 'payment.succeeded', {
+    payment_id: 'pay-tax',
+    total_amount: 1180,
+    tax: 180,
+    currency: 'USD',
+  });
+  const matched = buildDodoReconciliationReport({
+    now: NOW,
+    webhookEvents: [event],
+    advertiserLedger: [advertiserRow('adv-1', { paymentId: 'pay-tax', amountMinor: 1000 })],
+    platformLedger: [platformRow('plat-1', { paymentId: 'pay-tax', amountMinor: 1000 })],
+  });
+  assert.deepEqual(matched.mismatches, []);
+
+  const short = buildDodoReconciliationReport({
+    now: NOW,
+    webhookEvents: [event],
+    advertiserLedger: [advertiserRow('adv-1', { paymentId: 'pay-tax', amountMinor: 900 })],
+    platformLedger: [platformRow('plat-1', { paymentId: 'pay-tax', amountMinor: 1000 })],
+  });
+  assert.ok(short.mismatches.some((item) => item.code === 'advertiser_amount_mismatch'));
+});
+
 test('flags duplicate webhook deliveries and duplicate advertiser credits', () => {
-  const payment = { payment_id: 'pay-duplicate', amount: '1000', currency: 'USD' };
+  const payment = { payment_id: 'pay-duplicate', total_amount: '1000', currency: 'USD' };
   const report = buildDodoReconciliationReport({
     now: NOW,
     webhookEvents: [
@@ -89,7 +113,7 @@ test('flags missing advertiser and platform references', () => {
     webhookEvents: [
       webhook('wh-pay-2', 'payment.succeeded', {
         payment_id: 'pay-missing',
-        amount: '500',
+        total_amount: '500',
         currency: 'USD',
       }),
     ],
@@ -198,7 +222,10 @@ test('counts event types and excludes non-Dodo rows', () => {
     webhookEvents: [
       webhook('wh-pay', 'payment.processing', {}),
       {
-        ...webhook('stripe-row', 'payment.succeeded', { payment_id: 'stripe-pay', amount: '1' }),
+        ...webhook('stripe-row', 'payment.succeeded', {
+          payment_id: 'stripe-pay',
+          total_amount: '1',
+        }),
         provider: 'stripe',
       },
     ],
@@ -213,7 +240,7 @@ test('a dispute lifecycle opened→won is not a duplicate and reconciles against
     webhookEvents: [
       webhook('wh-pay', 'payment.succeeded', {
         payment_id: 'pay-1',
-        amount: '1000',
+        total_amount: '1000',
         currency: 'USD',
       }),
       webhook('wh-dis-open', 'dispute.opened', {
@@ -290,7 +317,7 @@ test('won-dispute restoration credits do not double-count the deposit', () => {
     webhookEvents: [
       webhook('wh-pay', 'payment.succeeded', {
         payment_id: 'pay-1',
-        amount: '1000',
+        total_amount: '1000',
         currency: 'USD',
       }),
       webhook('wh-dis-open', 'dispute.opened', {
@@ -322,7 +349,7 @@ test('won-dispute restoration credits do not double-count the deposit', () => {
 
 test('linkedReferences covers every id the parity checks look up', () => {
   const { paymentIds, disputeIds } = linkedReferences([
-    webhook('wh-1', 'payment.succeeded', { payment_id: 'pay-1', amount: '1' }),
+    webhook('wh-1', 'payment.succeeded', { payment_id: 'pay-1', total_amount: '1' }),
     webhook('wh-2', 'refund.succeeded', { refund_id: 'ref-1', payment_id: 'pay-2', amount: '1' }),
     webhook('wh-3', 'dispute.opened', {
       dispute_id: 'dis-1',

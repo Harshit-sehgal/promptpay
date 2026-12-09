@@ -233,6 +233,17 @@ describe('@ateva/config env schema', () => {
     ).not.toThrow();
   });
 
+  it('defaults signups to the waitlist and refuses an open default in production', () => {
+    expect(loadEnv(BASE_ENV).AUTH_SIGNUPS_OPEN_DEFAULT).toBe('false');
+    expect(loadEnv(fullProductionEnv()).AUTH_SIGNUPS_OPEN_DEFAULT).toBe('false');
+    expect(() => loadEnv({ ...fullProductionEnv(), AUTH_SIGNUPS_OPEN_DEFAULT: 'true' })).toThrow();
+    expect(
+      loadEnv({ ...BASE_ENV, AUTH_SIGNUPS_OPEN_DEFAULT: 'true' }).AUTH_SIGNUPS_OPEN_DEFAULT,
+    ).toBe('true');
+    // Anything but the two literal values is a boot error, not a silent open.
+    expect(() => loadEnv({ ...BASE_ENV, AUTH_SIGNUPS_OPEN_DEFAULT: 'yes' })).toThrow();
+  });
+
   it('rejects the reference wait-attestation stub bridge in production', () => {
     expect(() => loadEnv(fullProductionEnv())).not.toThrow();
     expect(() =>
@@ -340,5 +351,41 @@ describe('legacy ATEVA_/WAITLAYER_ env aliasing', () => {
     const env = loadEnv({ ...BASE_ENV, WAITLAYER_ENVIRONMENT_ID: 'legacy-box' });
 
     expect(env.ATEVA_ENVIRONMENT_ID).toBe('legacy-box');
+  });
+});
+
+describe('blank numeric variables', () => {
+  it('treats VAR= as unset: the default applies and optional stays undefined', () => {
+    const env = envSchema.parse({
+      ...BASE_ENV,
+      REDIS_CONNECT_TIMEOUT_MS: '',
+      THROTTLE_AUTH_SHORT_LIMIT: ' ',
+      API_PORT: '',
+    });
+    expect(env.REDIS_CONNECT_TIMEOUT_MS).toBe(2000);
+    expect(env.THROTTLE_AUTH_SHORT_LIMIT).toBeUndefined();
+    expect(env.API_PORT).toBe(4002);
+  });
+
+  it('still rejects a number that is out of range', () => {
+    expect(envSchema.safeParse({ ...BASE_ENV, REDIS_CONNECT_TIMEOUT_MS: '0' }).success).toBe(false);
+  });
+});
+
+describe('JWT lifetimes', () => {
+  it('accepts a single <number><s|m|h|d> duration', () => {
+    const env = envSchema.parse({ ...BASE_ENV, JWT_ACCESS_TTL: '10m', JWT_REFRESH_TTL: '14d' });
+    expect(env.JWT_ACCESS_TTL).toBe('10m');
+    expect(env.JWT_REFRESH_TTL).toBe('14d');
+  });
+
+  // The API signs with `ms` (no compound values) and sizes the session row with
+  // its own s/m/h/d parser, so anything else drifts or breaks token signing.
+  it('treats a blank value as unset', () => {
+    expect(envSchema.parse({ ...BASE_ENV, JWT_REFRESH_TTL: '' }).JWT_REFRESH_TTL).toBe('30d');
+  });
+
+  it.each(['1h30m', '2w', '1 day', '30', '0d'])('rejects %j at startup', (value) => {
+    expect(envSchema.safeParse({ ...BASE_ENV, JWT_REFRESH_TTL: value }).success).toBe(false);
   });
 });

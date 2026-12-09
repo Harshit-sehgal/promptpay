@@ -278,3 +278,15 @@ describe('ConfigurationManager — detector rollout, kill switch & suppression (
     expect(mgr.preferredDisplayCurrency()).toBe('');
   });
 });
+
+describe('quiet-hours times', () => {
+  it('reads a time without a leading zero as a time, not as text', async () => {
+    const { isTimeInRange, toMinutes } = await import('../src/config');
+    expect(toMinutes('9:00')).toBe(540);
+    expect(toMinutes('24:00')).toBeUndefined();
+    expect(toMinutes('nonsense')).toBeUndefined();
+    // 22:00 → 9:00 must not cover 10:00 (as text, "10:00" <= "9:00").
+    expect(isTimeInRange(toMinutes('10:00')!, toMinutes('22:00')!, toMinutes('9:00')!)).toBe(false);
+    expect(isTimeInRange(toMinutes('23:30')!, toMinutes('22:00')!, toMinutes('9:00')!)).toBe(true);
+  });
+});

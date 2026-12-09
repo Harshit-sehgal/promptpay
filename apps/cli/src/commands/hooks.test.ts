@@ -97,10 +97,56 @@ describe('runHookIngest', () => {
     expect(mocks.sendAgentEventToBridge).not.toHaveBeenCalled();
   });
 
-  it('rejects Codex native hooks without bridge delivery while trust is unverified', async () => {
+  it('delivers a sanitized Codex event through the Codex adapter', async () => {
     mocks.getCredentials.mockResolvedValue(credentials);
+    mocks.getDeviceEventSecret.mockResolvedValue('device-secret');
+    mocks.sendAgentEventToBridge.mockResolvedValue(undefined);
+    const codexInput = JSON.stringify({
+      session_id: 'codex-session-1',
+      turn_id: 'codex-turn-1',
+      tool_name: 'exec_command',
+      tool_use_id: 'call-1',
+      tool_input: { command: 'cat /home/user/private.txt' },
+      prompt: 'must never be sent',
+      transcript_path: '/home/user/.codex/sessions/rollout.jsonl',
+      cwd: '/home/user/workspace',
+    });
+
+    await expect(
+      runHookIngest({ provider: 'codex_cli', event: 'PreToolUse', input: codexInput }),
+    ).resolves.toBe(true);
+
+    expect(mocks.isDisabled).toHaveBeenCalledWith('codex');
+    const [{ event }] = mocks.sendAgentEventToBridge.mock.calls[0] as [
+      { event: Record<string, unknown> },
+    ];
+    expect(event).toMatchObject({ provider: 'codex_cli', eventType: 'tool.started' });
+    expect(event.adapterVersion).toBe('codex-0.1.0');
+    expect(event.metadata).toMatchObject({ toolFamily: 'shell' });
+    for (const secret of [
+      'must never be sent',
+      'private.txt',
+      'rollout',
+      'codex-session-1',
+      'workspace',
+    ]) {
+      expect(JSON.stringify(event)).not.toContain(secret);
+    }
+  });
+
+  it('does not deliver Codex events while the Codex integration is disabled', async () => {
+    mocks.getCredentials.mockResolvedValue(credentials);
+    mocks.isDisabled.mockImplementation((provider: string) => provider === 'codex');
     await expect(
       runHookIngest({ provider: 'codex_cli', event: 'SessionStart', input: eventInput }),
+    ).resolves.toBe(false);
+    expect(mocks.sendAgentEventToBridge).not.toHaveBeenCalled();
+  });
+
+  it('rejects Codex events Ateva does not subscribe to', async () => {
+    mocks.getCredentials.mockResolvedValue(credentials);
+    await expect(
+      runHookIngest({ provider: 'codex_cli', event: 'PreCompact', input: eventInput }),
     ).resolves.toBe(false);
     expect(mocks.sendAgentEventToBridge).not.toHaveBeenCalled();
   });

@@ -147,6 +147,8 @@ export class StripeProvider {
     currency: string;
     paymentIntentId: string;
     stripeCustomerId: string | null;
+    /** False while an async payment method has not cleared; credit nothing yet. */
+    paid: boolean;
   }> {
     if (!this.stripe) throw new Error('Stripe is not configured');
 
@@ -159,7 +161,8 @@ export class StripeProvider {
 
     this.logger.log(`Checkout completed: advertiser=${advertiserId}, amount=${amountMinor}`);
 
-    return { advertiserId, amountMinor, currency, paymentIntentId, stripeCustomerId };
+    const paid = session.payment_status === 'paid';
+    return { advertiserId, amountMinor, currency, paymentIntentId, stripeCustomerId, paid };
   }
 
   /**

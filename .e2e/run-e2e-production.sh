@@ -141,6 +141,13 @@ DATABASE_URL="$DB" ATEVA_ENVIRONMENT_KIND=production ATEVA_ENVIRONMENT_ID=${ENV_
   echo "marker mismatch — the test DB is claimed by another environment id."
   echo "Reset it or set E2E_PROD_DATABASE_URL to a dedicated database."; exit 1; }
 
+# Production is waitlist-only and refuses AUTH_SIGNUPS_OPEN_DEFAULT, so open
+# signups the way an operator would: the auth.signups.open runtime switch.
+echo "→ opening signups for the browser suite (operator runtime switch)"
+(cd packages/db && printf '%s\n' \
+  "INSERT INTO system_settings (id, scope, target, value, reason, updated_by, updated_at) VALUES (gen_random_uuid(), 'auth', 'signups.open', '{\"enabled\": true}', 'e2e: browser suite creates accounts', 'run-e2e-production', now()) ON CONFLICT (scope, target) DO UPDATE SET value = EXCLUDED.value, updated_at = now();" \
+  | DATABASE_URL="$DB" DIRECT_URL="$DB" pnpm exec prisma db execute --stdin > /dev/null)
+
 echo "→ booting API in production mode on :$API_PORT"
 node "$WORK/spawn.mjs" "$WORK/api.env" "$PWD" node apps/api/dist/apps/api/src/main.js > "$WORK/api.log" 2>&1 &
 API_PID=$!

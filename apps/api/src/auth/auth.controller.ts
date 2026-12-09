@@ -1,4 +1,4 @@
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import {
   BadRequestException,
   Body,
@@ -11,6 +11,7 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
@@ -81,11 +82,18 @@ export class AuthController {
   @ApiOperation({ summary: 'Sign up' })
   @Post('signup')
   @HttpCode(HttpStatus.CREATED)
-  async signUp(@Body() dto: SignUpDto, @Req() req: Request) {
+  async signUp(
+    @Body() dto: SignUpDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     try {
       await BruteForceGuard.assertCanAttempt(req, dto.email);
       const result = await this.authService.signUp(dto);
       await BruteForceGuard.resetOnSuccess(req, dto.email);
+      // Waitlist beta: an invited email got a link to its inbox, not an
+      // account. 202 says "accepted, finish from your email".
+      if ('inviteEmailSent' in result) res.status(HttpStatus.ACCEPTED);
       return result;
     } catch (err: unknown) {
       // Only count against the brute-force guard for actual auth failures;
@@ -368,9 +376,11 @@ export class AuthController {
   @ApiOperation({ summary: 'Get auth config' })
   @Get('config')
   @HttpCode(HttpStatus.OK)
-  getConfig() {
+  async getConfig() {
     return {
       googleClientId: this.authService.getGoogleClientId(),
+      // 'waitlist' unless an operator opened signups; fails closed.
+      signupMode: await this.authService.signupGate.getMode(),
     };
   }
 
