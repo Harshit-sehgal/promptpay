@@ -26,7 +26,7 @@ const RULES: { title: string; body: string }[] = [
   },
   {
     title: 'Paid per qualified view, not per hour',
-    body: 'You would earn a published share of what the sponsor paid for each qualified view, with a cap per hour. The share is not set yet.',
+    body: 'Rewards are off during the private beta. If they launch, you would earn 60% of the qualifying bid for each qualified view, with a cap per hour.',
   },
   {
     title: 'It never watches what you do',

@@ -285,7 +285,6 @@ export default function DevSettingsPage() {
       on ? 'left-[22px]' : 'left-[2px]'
     }`;
   const fieldLabel = 'mb-1.5 block text-sm font-medium';
-  const eyebrowLabel = 'dash-eyebrow mb-1.5';
 
   return (
     <>

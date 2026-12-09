@@ -68,21 +68,25 @@ Rules that now hold, so new work keeps them:
 - **Dashboard fields share one line box** (`line-height: 1.5rem` in the base
   layer), so a select sits level with an input.
 
-Left for the owner (not changed, because each changes meaning):
+Owner items, settled from the code on 2026-12-09:
 
-- `/desktop` says the reward share "is not set yet"; Terms and
-  `ledger-math.trait.ts` say 60% (80% during the launch period).
-- `/admin/operations` tells staff to reconcile against Stripe; deposits run on
-  Dodo first.
-- The GDPR DPA calls Ateva a "reward marketplace".
-- The GDPR DPA names payout providers (PayPal, Wise, Payoneer, Razorpay) that
-  no other page mentions; Privacy says "payout details you provide"; Terms
-  says "high-intent developer audience". Legal copy, so not rewritten here.
-- The security-report route is the feedback form; there is no dedicated
-  security contact.
-- `/advertiser/billing` offers live Dodo deposit presets while the homepage
-  says "No campaign billing yet"; confirm deposits are meant to be open in
-  the beta.
+- `/desktop` now states the published 60% rate like Terms, FAQ and the
+  developer page (`ledger-math.trait.ts` `USER_BPS = 6000n`). The 80%
+  launch-incentive split is not published on any page; publish it in one
+  place first if it should be advertised.
+- `/admin/operations` mentions Stripe only for "Legacy archive refund rows",
+  which are Stripe-era rows; that is accurate, so it stays.
+- The GDPR DPA payout providers (PayPal, Wise, Payoneer, Razorpay) are real
+  `PayoutProvider` enum values with provider code, and Privacy's "payout
+  details you provide" matches the payout-method flow, so legal copy stays.
+  "Reward marketplace" and Terms' "high-intent developer audience" are left
+  for counsel: wording only, not facts.
+- Security reports go through `/feedback`. No dedicated address exists and
+  none was invented; add one (and `/.well-known/security.txt`) when the owner
+  has a real mailbox.
+- `/advertiser/billing` does not contradict the homepage: the API refuses
+  deposit sessions unless the `deposits/global` runtime flag is on, and it
+  defaults to off (`runtime-config.service.ts` `isDepositsEnabled`).
 
 ## Resolved 2026-12-08 — hidden-bug sweep (web, BFF proxy, reports, storage)
 
