@@ -16,6 +16,10 @@
 #   DATABASE_URL        postgresql://user:pass@host:port/db
 #   PGPASSWORD          used when DATABASE_URL is unset
 #   PGHOST/PGPORT/PGUSER/PGDATABASE  standard libpq vars
+#   BACKUP_SCHEMA       optional: dump only this schema (e.g. public). Use it
+#                       on a managed host such as Supabase, whose own schemas
+#                       (auth, storage, ...) do not restore into plain Postgres.
+#                       Defaults to the URL's Prisma `schema=` parameter, if any.
 #
 # Exit codes: 0 success, 1 dump failed, 2 missing deps, 3 bad args
 set -euo pipefail
@@ -37,20 +41,40 @@ SOURCE_DB="ateva"
 if [ -n "$DATABASE_URL" ]; then
   # Derive the db name from the URL for the manifest (best-effort).
   SOURCE_DB="$(printf '%s' "$DATABASE_URL" | sed -E 's#.*/([^/?]+)(\?.*)?$#\1#')"
+  # Prisma-only query parameters make libpq refuse the URL. Take `schema=` as
+  # the default schema filter, drop the rest, keep libpq ones (e.g. sslmode).
+  URL_SCHEMA=""
+  if [[ "$DATABASE_URL" == *\?* ]]; then
+    BASE="${DATABASE_URL%%\?*}"
+    KEPT=()
+    IFS='&' read -ra PARAMS <<< "${DATABASE_URL#*\?}"
+    for p in "${PARAMS[@]}"; do
+      case "${p%%=*}" in
+        schema) URL_SCHEMA="${p#*=}" ;;
+        pgbouncer|connection_limit|pool_timeout|statement_cache_size|socket_timeout) ;;
+        *) KEPT+=("$p") ;;
+      esac
+    done
+    DATABASE_URL="$BASE"
+    if [ "${#KEPT[@]}" -gt 0 ]; then DATABASE_URL="$BASE?$(IFS='&'; echo "${KEPT[*]}")"; fi
+  fi
+  BACKUP_SCHEMA="${BACKUP_SCHEMA:-$URL_SCHEMA}"
   export DATABASE_URL
 else
   SOURCE_DB="${PGDATABASE:-ateva}"
 fi
 
 OUT="$OUTPUT_DIR/ateva-db-$STAMP.dump.gz"
+SCHEMA_ARGS=()
+if [ -n "${BACKUP_SCHEMA:-}" ]; then SCHEMA_ARGS=(--schema="$BACKUP_SCHEMA"); fi
 
 # pg_dump custom format (-Fc) is the most flexible for restore (parallel,
 # selective). --no-owner avoids restore failures when the owning role differs.
 # PGPASSWORD is honoured by libpq when DATABASE_URL is unset.
 if [ -n "$DATABASE_URL" ]; then
-  pg_dump --format=custom --no-owner --verbose "$DATABASE_URL" 2>"$OUT.log" | gzip > "$OUT"
+  pg_dump --format=custom --no-owner --verbose "${SCHEMA_ARGS[@]}" "$DATABASE_URL" 2>"$OUT.log" | gzip > "$OUT"
 else
-  pg_dump --format=custom --no-owner --verbose 2>"$OUT.log" | gzip > "$OUT"
+  pg_dump --format=custom --no-owner --verbose "${SCHEMA_ARGS[@]}" 2>"$OUT.log" | gzip > "$OUT"
 fi
 
 BYTES=$(wc -c < "$OUT")

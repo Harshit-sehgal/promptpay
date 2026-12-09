@@ -1,0 +1,123 @@
+name: Production Database Backup
+
+# Daily logical backup of the production Postgres (Supabase), encrypted and
+# kept off the database host as a workflow artifact for 30 days. Each run also
+# restores the dump into a throwaway Postgres, so a red run means "the backup
+# would not restore", not only "the dump failed".
+#
+# Setup and the decrypt/restore procedure: docs/ops/backup-restore-runbook.md §3.1.
+# A schedule only runs from the default branch, and GitHub disables schedules on
+# a public repository after 60 days without commits; re-enable it in the Actions tab.
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Its own environment: `production` requires a reviewer, which would leave a
+    # nightly run waiting forever. This one holds only the two secrets below.
+    environment: production-backup
+    defaults:
+      run:
+        shell: bash # adds pipefail, which the default shell lacks
+    env:
+      # Session pooler (:5432) URL for the production database. The transaction
+      # pooler (:6543) cannot serve pg_dump.
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      # age public key (age1...). The private key never enters GitHub.
+      BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+      # Prisma's schema. Override with an environment variable if production
+      # does not use `public`.
+      BACKUP_SCHEMA: ${{ vars.BACKUP_SCHEMA || 'public' }}
+      PG_IMAGE: postgres:17-alpine
+    services:
+      restore:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ateva_restore
+          POSTGRES_USER: ateva
+          POSTGRES_PASSWORD: ateva-restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ateva -d ateva_restore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Check secrets
+        run: |
+          missing=0
+          for name in BACKUP_DATABASE_URL BACKUP_AGE_RECIPIENT; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name is not set on the production-backup environment"
+              missing=1
+            fi
+          done
+          case "$BACKUP_AGE_RECIPIENT" in
+            age1*|'') ;;
+            *) echo "::error::BACKUP_AGE_RECIPIENT must be an age public key (age1...)"; missing=1 ;;
+          esac
+          exit "$missing"
+
+      - name: Dump the database
+        # pg_dump must be at least the server's major version, so it runs from
+        # the postgres:17-alpine image rather than the runner's client.
+        run: |
+          mkdir -p "$RUNNER_TEMP/backup"
+          # No pipe after docker run, so a failed dump fails this step.
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e DATABASE_URL="$BACKUP_DATABASE_URL" -e BACKUP_SCHEMA \
+            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v "$RUNNER_TEMP/backup:/out" \
+            "$PG_IMAGE" bash /scripts/backup-db.sh /out > "$RUNNER_TEMP/manifest"
+          awk '/^ATEVA_BACKUP/ {print "Dump size: " $3 " bytes"}' "$RUNNER_TEMP/manifest"
+          # A dump that pg_restore cannot read is not a backup.
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/backup:/out:ro" "$PG_IMAGE" \
+            sh -c 'set -e; gunzip -c /out/ateva-db-*.dump.gz | pg_restore --list > /dev/null'
+
+      - name: Encrypt
+        run: |
+          sudo apt-get install -y -qq age >/dev/null
+          DUMP="$(ls "$RUNNER_TEMP"/backup/ateva-db-*.dump.gz)"
+          age -r "$BACKUP_AGE_RECIPIENT" -o "$DUMP.age" "$DUMP"
+          echo "NAME=$(basename "$DUMP" .dump.gz)" >> "$GITHUB_ENV"
+
+      - name: Store encrypted backup
+        # Only the .age file: artifacts on a public repository are downloadable
+        # by any signed-in GitHub user.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ runner.temp }}/backup/*.dump.gz.age
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Restore drill
+        run: |
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v "$RUNNER_TEMP/backup:/out:ro" \
+            "$PG_IMAGE" bash -c '
+              set -euo pipefail
+              URL=postgresql://ateva:ateva-restore@localhost:5432/ateva_restore
+              bash /scripts/restore-db.sh /out/'"$NAME"'.dump.gz "$URL"
+              TABLES=$(psql "$URL" -tAc "select count(*) from information_schema.tables where table_schema = '\''$0'\''")
+              MIGRATIONS=$(psql "$URL" -tAc "select count(*) from \"$0\"._prisma_migrations where finished_at is not null")
+              echo "Restored $TABLES tables, $MIGRATIONS applied migrations"
+              [ "$TABLES" -gt 0 ] && [ "$MIGRATIONS" -gt 0 ]
+            ' "$BACKUP_SCHEMA"
+
+      - name: Remove plaintext
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/backup"

@@ -22,21 +22,62 @@ This runbook describes how to create, validate, and restore backups for the Atev
 
 ### 3.1 Automated daily logical dump
 
+`.github/workflows/backup.yml` runs daily at 03:17 UTC, and on demand from the
+Actions tab (**Production Database Backup → Run workflow**). Each run:
+
+1. dumps the production schema with `scripts/backup-db.sh`, using `pg_dump`
+   from the `postgres:17-alpine` image;
+2. encrypts the dump with [age](https://age-encryption.org) to the owner's
+   public key;
+3. stores only the encrypted file as a workflow artifact, kept 30 days;
+4. restores the plaintext dump into a throwaway Postgres in the same job and
+   fails if no tables or applied migrations come back.
+
+The repository is public, so any signed-in GitHub user can download the
+artifact. It is safe only because it is encrypted and the private key is
+nowhere in GitHub.
+
+**One-time setup (owner):**
+
+1. On a machine you trust, create the key pair and keep the private key
+   offline, for example in a password manager:
+   ```bash
+   age-keygen -o ateva-backup.key   # prints "Public key: age1..."
+   ```
+2. In GitHub: **Settings → Environments → New environment**, name it
+   `production-backup`, with **no required reviewers** (a reviewer would hold
+   every nightly run). Add two environment secrets:
+   - `BACKUP_DATABASE_URL`: the production database through the Supabase
+     **session pooler** (`:5432`, user `postgres.<project-ref>`). The
+     transaction pooler (`:6543`) cannot serve `pg_dump`. Prisma parameters
+     such as `pgbouncer` or `schema` are removed by the script.
+   - `BACKUP_AGE_RECIPIENT`: the `age1...` public key from step 1.
+3. If production Prisma uses a schema other than `public`, add an environment
+   **variable** `BACKUP_SCHEMA` with its name.
+4. Merge to `main` (schedules run only from the default branch), then run the
+   workflow once by hand and confirm it is green.
+
+**Failure alerts:** GitHub emails a failed scheduled run to the person who last
+changed the schedule. GitHub also disables schedules on a public repository
+after 60 days without commits; the Actions tab then shows a button to turn it
+back on. The `pg_dump` log is never printed, because workflow logs on a public
+repository are public; to diagnose a failing dump, run `scripts/backup-db.sh`
+by hand against the same URL.
+
+**Get a backup back:**
+
 ```bash
-# Run from a host with pg_dump and network access to Postgres.
-export PGHOST="${POSTGRES_HOST}"
-export PGPORT="${POSTGRES_PORT:-5432}"
-export PGUSER="${POSTGRES_USER}"
-export PGPASSWORD="${POSTGRES_PASSWORD}"
-export PGDATABASE="${POSTGRES_DB}"
+gh run list --workflow backup.yml --limit 5          # pick a run id
+gh run download <run-id> --dir ./backup
+age -d -i ateva-backup.key -o ateva-restore.dump.gz ./backup/*/ateva-db-*.dump.gz.age
+```
 
-BACKUP_DIR="$(mktemp -d)"
-trap 'rm -rf "$BACKUP_DIR"' EXIT
+Then restore it as in §3.3, starting from step 3 with `./ateva-restore.dump.gz`.
 
-# The repository script sets umask 077, uses pipefail, and emits a manifest.
-scripts/backup-db.sh "$BACKUP_DIR"
-aws s3 cp "$BACKUP_DIR/$(find "$BACKUP_DIR" -maxdepth 1 -name '*.dump.gz' -printf '%f\n' | head -1)" \
-  s3://ateva-backups/postgres/
+**Manual dump** (outside the schedule):
+
+```bash
+BACKUP_SCHEMA=public scripts/backup-db.sh ./backups "$SESSION_POOLER_URL"
 ```
 
 ### 3.2 Continuous WAL archiving (point-in-time recovery)
@@ -56,11 +97,8 @@ archive_command = 'aws s3 cp %p s3://ateva-backups/postgres/wal/%f'
    ```bash
    createdb -h "$PGHOST" -U "$PGUSER" ateva_restored
    ```
-3. Download and restore the dump (an `s3://` URI is not a shell file path):
+3. Get the dump back as in §3.1 (**Get a backup back**), then restore it:
    ```bash
-   aws s3 cp \
-     s3://ateva-backups/postgres/ateva-db-YYYYMMDD-HHMMSS.dump.gz \
-     ./ateva-restore.dump.gz
    scripts/restore-db.sh \
      ./ateva-restore.dump.gz \
      "postgresql://${PGUSER}:${PGPASSWORD}@${PGHOST}:${PGPORT}/ateva_restored" \

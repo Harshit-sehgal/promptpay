@@ -338,9 +338,11 @@ the payout CTA on it. Ship this **before** taking any public signups.
   today, independent of launch timing.
 - Enable branch protection + CODEOWNERS (`docs/ops/branch-protection.md`).
 - Google OAuth production credentials (CSP `frame-src` is already verified live).
-- **Backups:** `scripts/backup-db.sh` + `verify-backup.mjs` exist and CI has a
-  `backup-restore` job — needs a real scheduled target and **one rehearsed
-  restore** against production-shaped data.
+- **Backups:** daily encrypted backup with a restore drill is in
+  `.github/workflows/backup.yml` (2026-12-09). Owner steps left: create the
+  `production-backup` environment and its two secrets, merge to `main`, run it
+  once (`docs/ops/backup-restore-runbook.md` §3.1). WAL archiving for
+  point-in-time recovery is not set up.
 - **Alerting:** the API already emits `ledger_discrepancy`,
   `payout_paid_without_provider_tx`, `payout_fence_age`, `audit_dead_letter`,
   `payout_escalation` (seen live in the test run). Wire `SENTRY_DSN` +

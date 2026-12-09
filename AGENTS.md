@@ -88,6 +88,24 @@ Owner items, settled from the code on 2026-12-09:
   deposit sessions unless the `deposits/global` runtime flag is on, and it
   defaults to off (`runtime-config.service.ts` `isDepositsEnabled`).
 
+## Scheduled production backup (2026-12-09)
+
+`.github/workflows/backup.yml` dumps the production schema daily at 03:17 UTC
+(and on demand) with `pg_dump` 17, encrypts it with age to the owner's public
+key, keeps only the `.age` file as a 30-day artifact (the repository is public),
+then restores the plaintext dump into a throwaway Postgres and fails if no
+tables or migrations come back. It runs in its own `production-backup`
+environment because `production` requires a reviewer. `scripts/backup-db.sh`
+gained `BACKUP_SCHEMA` (Supabase's own schemas do not restore into plain
+Postgres) and now drops Prisma-only URL parameters (`schema`, `pgbouncer`, ...)
+that libpq rejects. Rehearsed locally against a throwaway Postgres 17 with a
+Supabase-like `auth` schema: dump, decrypt, restore and `verify-backup.mjs`
+passed (62 tables, ledger invariant), the `auth` schema stayed out, and a wrong
+password failed the run with nothing uploaded. Not yet run against production:
+it needs the owner to create the environment with `BACKUP_DATABASE_URL`
+(session pooler) and `BACKUP_AGE_RECIPIENT`, merge to `main`, and run it once.
+Setup: `docs/ops/backup-restore-runbook.md` §3.1.
+
 ## Resolved 2026-12-08 — hidden-bug sweep (web, BFF proxy, reports, storage)
 
 The BFF catch-all proxy (`apps/web/src/app/api/[...proxy]/route.ts`) had no
