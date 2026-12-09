@@ -103,6 +103,11 @@ test.describe('production sensitive developer journey', () => {
     page,
     context,
   }) => {
+    // Four TOTP codes (enable, payout add, payout remove, delete) must come from
+    // four distinct 30s steps now that the API refuses a replayed step, so up to
+    // ~60s of this test is waiting for the clock. The 60s default timed out,
+    // and the afterEach cleanup then raced the abandoned body for the next step.
+    test.setTimeout(180_000);
     await page.goto('/auth/signup');
     await page.getByLabel('Email').fill(user.email);
     await page.getByLabel('Password').fill(user.password);

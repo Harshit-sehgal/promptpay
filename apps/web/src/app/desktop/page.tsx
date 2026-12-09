@@ -5,9 +5,10 @@ import { TrayDemo } from '@/components/tray-demo/tray-demo';
 
 /* The desktop widget policy, from the design draft
    (docs/superpowers/specs/2026-12-08-desktop-tray-widget-design.md). Only the
-   rules that draft settles are stated here; its open questions (revenue
-   share, first countries, first operating system) are not answered on this
-   page, and the page says plainly that the widget is not available yet. */
+   rules that draft settles are stated here, plus the published 60% reward
+   rate; its other open questions (first countries, first operating system)
+   are not answered on this page, and the page says plainly that the widget is
+   not available yet. */
 
 export const metadata: Metadata = {
   title: 'Ateva on your desktop - Ateva',
