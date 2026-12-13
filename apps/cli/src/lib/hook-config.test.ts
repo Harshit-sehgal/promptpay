@@ -8,6 +8,7 @@ import {
   diffJsonLines,
   HookConfigManager,
   resolveCodexHooksPath,
+  windowsQuote,
 } from './hook-config';
 
 const temporaryDirectories: string[] = [];
@@ -380,5 +381,16 @@ describe('diffJsonLines', () => {
     const diff = diffJsonLines(before, after);
     expect(diff).toContain('  ...');
     expect(diff.length).toBeLessThan(30);
+  });
+});
+
+describe('windowsQuote', () => {
+  it('follows the Windows argv rules for quotes and backslashes', () => {
+    expect(windowsQuote('C:\\Program Files\\ateva.exe')).toBe('"C:\\Program Files\\ateva.exe"');
+    // A trailing backslash is doubled so it does not escape the closing quote.
+    expect(windowsQuote('C:\\tools\\')).toBe('"C:\\tools\\\\"');
+    // Backslashes before an embedded quote are doubled, then the quote escaped.
+    expect(windowsQuote('a\\"b')).toBe('"a\\\\\\"b"');
+    expect(windowsQuote('say "hi"')).toBe('"say \\"hi\\""');
   });
 });

@@ -157,6 +157,39 @@ describe('AgentSessionReconciliationCron (WL-033)', () => {
     expect(tx.agentSession.updateMany).not.toHaveBeenCalled();
   });
 
+  it('pages past skipped candidates instead of rescanning the oldest batch', async () => {
+    vi.stubEnv('AGENT_SESSION_RECONCILIATION_BATCH_SIZE', '1');
+    const { cron, prisma, tx } = makeCron();
+    vi.unstubAllEnvs();
+    const stale = new Date('2026-01-01T00:00:00.000Z');
+    prisma.agentSession.findMany
+      .mockResolvedValueOnce([{ id: 'session-a', correlationId: 'c-a', updatedAt: stale }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    tx.agentSession.findUnique.mockResolvedValue({
+      id: 'session-a',
+      status: 'active',
+      endedAt: null,
+      updatedAt: stale,
+    });
+    tx.agentLifecycleEvent.findFirst.mockResolvedValue(null);
+    tx.agentWorkUnit.findFirst.mockResolvedValue({ id: 'work-unit-a' });
+
+    await cron.tick();
+    await cron.tick();
+    await cron.tick();
+
+    const where = (call: number) => prisma.agentSession.findMany.mock.calls[call][0].where;
+    expect(where(0).OR).toBeUndefined();
+    // A full page that was only skipped: the next tick starts after it.
+    expect(where(1).OR).toEqual([
+      { updatedAt: { gt: stale } },
+      { updatedAt: stale, id: { gt: 'session-a' } },
+    ]);
+    // A short page wraps the scan back to the oldest candidates.
+    expect(where(2).OR).toBeUndefined();
+  });
+
   it('skips the database scan when another replica owns the lease', async () => {
     const { cron, prisma } = makeCron();
     vi.mocked(cronLease.acquireCronLease).mockResolvedValue(false);
