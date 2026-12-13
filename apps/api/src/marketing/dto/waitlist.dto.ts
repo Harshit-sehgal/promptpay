@@ -85,6 +85,12 @@ export class CreateWaitlistDto {
   @IsString()
   @MaxLength(200)
   referrer?: string;
+
+  @ApiPropertyOptional({ description: 'Cloudflare Turnstile token (required when enabled)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }
 
 export const WAITLIST_SOURCE_FILTERS = [

@@ -1,0 +1,20 @@
+{
+  // Cloudflare Workers deploy of the web app (OpenNext adapter).
+  // Runbook: docs/ops/cloudflare-deploy.md
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ateva-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "ateva-web" }],
+  "observability": { "enabled": true },
+  // Non-secret runtime settings. Secrets (JWT_SECRET, JWT_PUBLIC_KEY, ...) are
+  // set with `wrangler secret put`, never committed.
+  "vars": {
+    "BFF_CLIENT_IP_SOURCE": "cf-connecting-ip",
+  },
+}

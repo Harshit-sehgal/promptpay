@@ -54,15 +54,18 @@ Default shown where one exists.
 
 ## Web
 
-| Variable                      | Req         | Default | Purpose                                                                                                                                                                                                                                                                                   |
-| ----------------------------- | ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WEB_PORT`                    | opt         | `3000`  | Next.js port.                                                                                                                                                                                                                                                                             |
-| `NEXT_PUBLIC_API_URL`         | opt         | —       | Public API URL; required by the Vercel deployment preflight.                                                                                                                                                                                                                              |
-| `API_INTERNAL_URL`            | opt         | —       | Server-only API URL preferred by BFF handlers.                                                                                                                                                                                                                                            |
-| `NEXT_PUBLIC_ALLOW_MOCK_AUTH` | opt         | —       | Shows mock-auth UI in local development only.                                                                                                                                                                                                                                             |
-| `BFF_TRUST_PROXY_HOPS`        | opt         | `1`     | Trusted forwarding hops for BFF network identity (1-3).                                                                                                                                                                                                                                   |
-| `COOKIE_SECURE`               | opt         | —       | Explicit secure-cookie override. `false` forces non-Secure cookies in every environment (operator escape hatch for plain-HTTP staging/CI hosts; emits a warning in production). The deploy preflight (`verify-deploy-env.mjs` / `web-env.ts`) still rejects `false` for real deployments. |
-| `BFF_TRUST_PROXY_HOPS`        | req in prod | `1` dev | Forwarded-proxy hops trusted by the web BFF; keep aligned with the public edge topology.                                                                                                                                                                                                  |
+| Variable                             | Req         | Default | Purpose                                                                                                                                                                                                                                                                                   |
+| ------------------------------------ | ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEB_PORT`                           | opt         | `3000`  | Next.js port.                                                                                                                                                                                                                                                                             |
+| `NEXT_PUBLIC_API_URL`                | opt         | —       | Public API URL; required by the Vercel deployment preflight.                                                                                                                                                                                                                              |
+| `API_INTERNAL_URL`                   | opt         | —       | Server-only API URL preferred by BFF handlers.                                                                                                                                                                                                                                            |
+| `NEXT_PUBLIC_ALLOW_MOCK_AUTH`        | opt         | —       | Shows mock-auth UI in local development only.                                                                                                                                                                                                                                             |
+| `BFF_TRUST_PROXY_HOPS`               | opt         | `1`     | Trusted forwarding hops for BFF network identity (1-3).                                                                                                                                                                                                                                   |
+| `BFF_CLIENT_IP_SOURCE`               | opt         | —       | Set to `cf-connecting-ip` only on Cloudflare Workers (already in `apps/web/wrangler.jsonc`): the BFF then keys its network identity on that edge-set header.                                                                                                                              |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`     | opt         | —       | Build-time Cloudflare Turnstile site key. When set, the waitlist form shows the bot check. Pair with the API's `TURNSTILE_SECRET_KEY`.                                                                                                                                                    |
+| `NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN` | opt         | —       | Build-time Cloudflare Web Analytics token. The beacon loads only after the visitor accepts analytics cookies.                                                                                                                                                                             |
+| `COOKIE_SECURE`                      | opt         | —       | Explicit secure-cookie override. `false` forces non-Secure cookies in every environment (operator escape hatch for plain-HTTP staging/CI hosts; emits a warning in production). The deploy preflight (`verify-deploy-env.mjs` / `web-env.ts`) still rejects `false` for real deployments. |
+| `BFF_TRUST_PROXY_HOPS`               | req in prod | `1` dev | Forwarded-proxy hops trusted by the web BFF; keep aligned with the public edge topology.                                                                                                                                                                                                  |
 
 ## Auth
 
@@ -107,16 +110,17 @@ rail (decision D1); Stripe is inactive at launch (D2).** See
 
 ## Email
 
-| Variable                      | Req  | Default               | Purpose                                                                  |
-| ----------------------------- | ---- | --------------------- | ------------------------------------------------------------------------ |
-| `EMAIL_DRIVER`                | opt  | `console`             | `console` \| `resend`; production requires `resend`.                     |
-| `EMAIL_FROM`                  | opt  | `noreply@ateva.local` | From address; production requires a non-development sender.              |
-| `RESEND_API_KEY`              | opt  | —                     | Resend API key; required by the production email policy.                 |
-| `EMAIL_QUEUE_SECRET`          | opt* | —                     | 32+ character queued-payload encryption key; required in production.     |
-| `EMAIL_PROVIDER_TIMEOUT_MS`   | opt  | `10000`               | Transactional email provider timeout (1000-30000).                       |
-| `OPS_ALERT_EMAIL`             | opt* | —                     | Monitored financial/security alert recipient; required in production.    |
-| `WAITLIST_NOTIFY_EMAIL`       | opt  | —                     | Optional operator inbox notified when a waitlist entry joins.            |
-| `WAITLIST_NOTIFY_WEBHOOK_URL` | opt  | —                     | Optional webhook URL pinged (without email PII) on new waitlist signups. |
+| Variable                      | Req  | Default               | Purpose                                                                                                                   |
+| ----------------------------- | ---- | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_DRIVER`                | opt  | `console`             | `console` \| `resend`; production requires `resend`.                                                                      |
+| `EMAIL_FROM`                  | opt  | `noreply@ateva.local` | From address; production requires a non-development sender.                                                               |
+| `RESEND_API_KEY`              | opt  | —                     | Resend API key; required by the production email policy.                                                                  |
+| `EMAIL_QUEUE_SECRET`          | opt* | —                     | 32+ character queued-payload encryption key; required in production.                                                      |
+| `EMAIL_PROVIDER_TIMEOUT_MS`   | opt  | `10000`               | Transactional email provider timeout (1000-30000).                                                                        |
+| `OPS_ALERT_EMAIL`             | opt* | —                     | Monitored financial/security alert recipient; required in production.                                                     |
+| `WAITLIST_NOTIFY_EMAIL`       | opt  | —                     | Optional operator inbox notified when a waitlist entry joins.                                                             |
+| `WAITLIST_NOTIFY_WEBHOOK_URL` | opt  | —                     | Optional webhook URL pinged (without email PII) on new waitlist signups.                                                  |
+| `TURNSTILE_SECRET_KEY`        | opt  | —                     | Cloudflare Turnstile secret. When set, every public waitlist signup must carry a token siteverify accepts (fails closed). |
 
 ## Sentry (error monitoring)
 

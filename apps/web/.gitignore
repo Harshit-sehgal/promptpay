@@ -1,2 +1,5 @@
 .vercel
 .env*
+.dev.vars*
+.open-next
+.wrangler

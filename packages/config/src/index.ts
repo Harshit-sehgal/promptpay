@@ -468,6 +468,9 @@ const envSchema = z
     ),
     WAITLIST_NOTIFY_EMAIL: blankAsUnset(z.email().optional()),
     WAITLIST_NOTIFY_WEBHOOK_URL: blankAsUnset(z.url().optional()),
+    // Cloudflare Turnstile secret. When set, every public waitlist signup must
+    // carry a token that Cloudflare's siteverify accepts.
+    TURNSTILE_SECRET_KEY: blankAsUnset(z.string().min(1).optional()),
 
     // Keyed pseudonymization for IP addresses and other low-entropy values.
     // A plain SHA-256 hash is reversible by enumerating the IPv4 space.

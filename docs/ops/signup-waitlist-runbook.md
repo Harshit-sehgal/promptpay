@@ -39,6 +39,7 @@ To withdraw an unused invite, set the status back to **Pending** or **Declined**
 - **Attribution:** Public waitlist submissions capture optional `utmSource`, `utmMedium`, `utmCampaign`, and normalized origin+path `referrer` into `advertiser_waitlist` (visible in **Admin → People** detail dialogs and CSV exports).
 - **Dual-audience merging:** If an email already signed up for developers joins the advertiser waitlist (or vice versa), `WaitlistService` upgrades `source` to `both` and backfills empty `company`/`country`/attribution fields without resetting `status`.
 - **Notifications:** New signups queue a confirmation email to the visitor. Set `WAITLIST_NOTIFY_EMAIL` (operator alert email) and/or `WAITLIST_NOTIFY_WEBHOOK_URL` (Slack/Discord/HTTP JSON webhook; validated HTTPS and non-private host in production) for instant notifications without raw subscriber email PII in webhook payloads.
+- **Bot check:** With `TURNSTILE_SECRET_KEY` set on the API and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` set on the web build, the form shows Cloudflare Turnstile and the API refuses signups without a valid token. Set the web key first, then the API secret. See `docs/ops/cloudflare-deploy.md`.
 
 ## Open or close signups for everyone
 

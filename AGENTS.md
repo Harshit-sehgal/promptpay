@@ -23,6 +23,39 @@
   stash machinery produced phantom commits); if a commit is made with hooks
   bypassed, run `pnpm lint` + `pnpm typecheck` manually before pushing.
 
+## Resolved 2026-12-13 — web on Cloudflare Workers, Turnstile and Web Analytics
+
+The owner chose Cloudflare for hosting (domain to follow). The web app now
+builds for Workers with `@opennextjs/cloudflare`: `apps/web/wrangler.jsonc`
+(Worker `ateva-web`, `nodejs_compat`), `apps/web/open-next.config.ts`
+(read-only static-assets cache, no ISR), and scripts `cf:build`, `cf:preview`
+and `cf:deploy` (with `--keep-vars`). OpenNext was picked over vinext because it
+keeps the existing `next build --webpack`, Sentry wrapper and middleware
+unchanged. Deploys run from the manual workflow
+`.github/workflows/deploy-web-cloudflare.yml` (environment `cloudflare-web`).
+Vercel stays up: the CLI's production origin is still `ateva.vercel.app`.
+
+- **Turnstile on the waitlist.** `WaitlistSignup` renders the widget when
+  `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set and sends `turnstileToken`.
+  `WaitlistService` verifies it with siteverify when the API has
+  `TURNSTILE_SECRET_KEY` (`@ateva/config`). A missing, rejected or
+  unverifiable token is refused (fail closed). With the secret unset, nothing
+  changes.
+- **Web Analytics.** `NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN` loads Cloudflare's
+  cookieless beacon. It loads only after analytics-cookie consent, through the
+  same gate as Sentry (`lib/client-monitoring.ts`).
+- **CSP.** Allows `challenges.cloudflare.com` (script, frame),
+  `static.cloudflareinsights.com` (script) and `cloudflareinsights.com`
+  (connect).
+- **Client IP on Workers.** `BFF_CLIENT_IP_SOURCE=cf-connecting-ip` (set in
+  `wrangler.jsonc`) makes the BFF rate-limit identity use Cloudflare's
+  edge-set header. It is opt-in because off Cloudflare a client could forge it.
+- **API ingress.** It stays on the Tailscale Funnel until the domain exists.
+  The Cloudflare Tunnel steps are in `docs/ops/cloudflare-deploy.md`.
+
+Owner steps (accounts, tokens, secrets, domain) are listed in
+`docs/ops/cloudflare-deploy.md`.
+
 ## Resolved 2026-12-13 — multi-loop deep audit and hardening (Loops 1–7)
 
 Iterative multi-loop audit and architecture hardening across API, packages, bridge,
