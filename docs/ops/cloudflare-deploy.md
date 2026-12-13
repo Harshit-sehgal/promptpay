@@ -35,9 +35,12 @@ signup into a 400.
    "Bot check required".
 7. Share the link.
 
-Until the domain and Resend exist, the API logs waitlist emails instead of
-sending them (`EMAIL_DRIVER=console`). Signups are still stored and shown in
-Admin → People.
+Until the domain is verified in Resend, the API sends from Resend's test
+sender (`EMAIL_FROM=onboarding@resend.dev`), which delivers only to the Resend
+account owner's own address. Confirmation emails to other people fail, but
+their signups are still stored and shown in Admin → People. Set
+`WAITLIST_NOTIFY_EMAIL` to that owner address to get an alert per signup now.
+Joining the second list marks the row `both` and counts on both filters.
 
 ## Why OpenNext and not vinext
 

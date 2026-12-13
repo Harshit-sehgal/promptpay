@@ -82,7 +82,7 @@ export default function PrivacyPage() {
   };
 
   return (
-    <LegalDocument title="Privacy policy" lastUpdated="2026-07-01">
+    <LegalDocument title="Privacy policy" lastUpdated="2026-12-14">
       <section className="space-y-4">
         <p>
           Ateva shows one small, clearly labelled sponsored card while your AI coding agent works.
@@ -102,6 +102,30 @@ export default function PrivacyPage() {
           </Link>
           .
         </p>
+      </section>
+
+      <section id="waitlist" className="mt-12 border-t border-surface-200 pt-8">
+        <LegalHeading>Waitlist</LegalHeading>
+        <div className="space-y-4">
+          <p>
+            When you join the developer or sponsor waitlist we store your email, which list you
+            joined, the company and country you enter, the page or campaign that sent you, and a
+            one-way hash of your IP address used to limit abuse. We use them only to manage the
+            waitlist and to email you about beta access or advertiser availability. To be removed,
+            ask us through the{' '}
+            <Link
+              href="/contact"
+              className="text-brand-500 hover:text-brand-600 underline underline-offset-2"
+            >
+              contact page
+            </Link>
+            .
+          </p>
+          <p>
+            Service providers that process this data for us: Cloudflare hosts this site, runs the
+            bot check on the form and measures page visits without cookies; Resend sends our emails.
+          </p>
+        </div>
       </section>
 
       <section id="ccpa" className="mt-12 border-t border-surface-200 pt-8">

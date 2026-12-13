@@ -268,7 +268,7 @@ describe('WaitlistService', () => {
       {},
     );
 
-    expect(res).toEqual({ received: true, alreadySignedUp: true });
+    expect(res).toEqual({ received: true });
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith({
       where: { id: 'wl-1' },

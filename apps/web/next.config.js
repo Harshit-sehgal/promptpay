@@ -121,7 +121,8 @@ const nextConfig = {
     // `/api/*`, which installed CLIs and extensions still call; its pages would
     // otherwise be a second public site whose waitlist has no bot-check key.
     // Temporary (307) because the address changes again when the domain lands.
-    if (process.env.VERCEL === '1') {
+    // Production only, so Vercel PR previews still show the PR.
+    if (process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'production') {
       const origin = (
         process.env.ATEVA_PUBLIC_SITE_ORIGIN || 'https://ateva-web.pricedapp.workers.dev'
       ).replace(/\/+$/, '');

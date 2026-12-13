@@ -112,8 +112,16 @@ describe('Vercel copy redirects pages to the Cloudflare site', () => {
     expect(rules.map((r) => r.source)).toEqual(['/apply']);
   });
 
+  it('keeps Vercel preview builds on their own pages', async () => {
+    vi.stubEnv('VERCEL', '1');
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    const rules = await redirects();
+    expect(rules.map((r) => r.source)).toEqual(['/apply']);
+  });
+
   it('sends every page to the public origin and keeps /api on Vercel', async () => {
     vi.stubEnv('VERCEL', '1');
+    vi.stubEnv('VERCEL_ENV', 'production');
     vi.stubEnv('ATEVA_PUBLIC_SITE_ORIGIN', 'https://ateva.example/');
     const rules = await redirects();
     expect(rules).toContainEqual(

@@ -128,6 +128,9 @@ export class WaitlistService {
           utmCampaign: utmCampaign ?? existing.utmCampaign ?? null,
           upgraded: true,
         });
+        // Joining the other list is a new signup for that list, so the form
+        // shows its success message, not "already on the list".
+        return { received: true as const };
       }
       // Idempotent by design: a duplicate signup never mutates status.
       return { received: true as const, alreadySignedUp: true };
