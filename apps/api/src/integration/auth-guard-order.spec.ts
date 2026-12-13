@@ -169,7 +169,7 @@ describe('P0.4 Auth guard-order (real app, DB-backed)', () => {
       prisma.user.create({
         data: {
           email,
-          passwordHash: bcrypt.hashSync('Password123!', 10),
+          passwordHash: bcrypt.hashSync('Ateva-Fixture-Pass9!', 10),
           name: email.split('@')[0],
           role,
           status,

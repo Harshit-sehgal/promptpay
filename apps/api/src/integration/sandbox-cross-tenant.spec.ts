@@ -55,7 +55,7 @@ async function createDeveloper(app: INestApplication, email: string): Promise<Te
     .post('/api/v1/auth/signup')
     .send({
       email,
-      password: 'Password123!',
+      password: 'Ateva-Fixture-Pass9!',
       name: `Sandbox ${email}`,
       role: 'developer',
       country: 'US',
@@ -273,7 +273,7 @@ describe('Sandbox cross-tenant idempotency (real app, real DB)', () => {
 
   it('role gates: advertisers cannot claim faucet, developers cannot simulate deposits', async () => {
     const frank = await createDeveloper(app, 'sandbox-frank@ateva.com');
-    const passwordHash = await bcrypt.hash('Password123!', 12);
+    const passwordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     const advertiser = await prisma.user.create({
       data: {
         email: 'sandbox-advertiser@ateva.com',
@@ -286,7 +286,7 @@ describe('Sandbox cross-tenant idempotency (real app, real DB)', () => {
     });
     const login = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'sandbox-advertiser@ateva.com', password: 'Password123!' });
+      .send({ email: 'sandbox-advertiser@ateva.com', password: 'Ateva-Fixture-Pass9!' });
     expect(login.status).toBe(200);
 
     const advFaucet = await faucet(app, login.body.accessToken, 'itest-role-key-0005');

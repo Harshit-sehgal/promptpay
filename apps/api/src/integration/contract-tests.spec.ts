@@ -138,7 +138,7 @@ describe('API Contract Tests', () => {
     // privileged roles (SIGNUP_ALLOWED_ROLES = developer, advertiser); the
     // contract test exercises the (forbidden) admin signup below purely to
     // assert that control returns 400, then logs in with this seeded admin.
-    const adminPasswordHash = await bcrypt.hash('Password123!', 12);
+    const adminPasswordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'contract-admin@test.com',
@@ -246,7 +246,7 @@ describe('API Contract Tests', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'contract-dev@test.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.DEVELOPER,
           name: 'Contract Dev',
           country: 'US',
@@ -270,7 +270,7 @@ describe('API Contract Tests', () => {
     it('POST /auth/login → matches LoginResponse schema', async () => {
       const res = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'contract-dev@test.com', password: 'Password123!' })
+        .send({ email: 'contract-dev@test.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       expect(() => LoginResponse.parse(res.body)).not.toThrow();
     });
@@ -278,7 +278,7 @@ describe('API Contract Tests', () => {
     it('POST /auth/refresh → matches RefreshResponse schema', async () => {
       const loginRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'contract-dev@test.com', password: 'Password123!' });
+        .send({ email: 'contract-dev@test.com', password: 'Ateva-Fixture-Pass9!' });
       const res = await request(app.getHttpServer())
         .post('/api/v1/auth/refresh')
         .send({ refreshToken: loginRes.body.refreshToken })
@@ -302,7 +302,7 @@ describe('API Contract Tests', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'contract-admin@test.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.ADMIN,
           name: 'Contract Admin',
           country: 'US',
@@ -312,7 +312,7 @@ describe('API Contract Tests', () => {
         .expect(400);
       const adminLogin = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'contract-admin@test.com', password: 'Password123!' })
+        .send({ email: 'contract-admin@test.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       adminToken = adminLogin.body.accessToken;
 
@@ -320,7 +320,7 @@ describe('API Contract Tests', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'contract-adv@test.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.ADVERTISER,
           name: 'Contract Adv',
           country: 'US',

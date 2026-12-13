@@ -104,7 +104,7 @@ describe('Payout sandbox run (DB-backed, zero network)', () => {
       update: { value: { enabled: true }, reason: 'isolated payout sandbox test' },
     });
 
-    const adminPasswordHash = await bcrypt.hash('Password123!', 12);
+    const adminPasswordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'admin-sandbox@ateva.com',
@@ -139,7 +139,7 @@ describe('Payout sandbox run (DB-backed, zero network)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: devEmail,
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.DEVELOPER,
         name: 'Sandbox Developer',
         country: 'US',
@@ -156,13 +156,13 @@ describe('Payout sandbox run (DB-backed, zero network)', () => {
 
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: devEmail, password: 'Password123!' })
+      .send({ email: devEmail, password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
     devToken = loginRes.body.accessToken;
 
     const adminLoginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'admin-sandbox@ateva.com', password: 'Password123!' })
+      .send({ email: 'admin-sandbox@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
     adminToken = adminLoginRes.body.accessToken;
   }

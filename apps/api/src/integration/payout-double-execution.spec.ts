@@ -94,7 +94,7 @@ describe('Payout double-execution safety (DB-backed)', () => {
     await prisma.user.create({
       data: {
         email: 'admin-double@ateva.com',
-        passwordHash: await bcrypt.hash('Password123!', 12),
+        passwordHash: await bcrypt.hash('Ateva-Fixture-Pass9!', 12),
         name: 'Super Admin',
         role: UserRole.ADMIN,
         country: 'US',
@@ -120,7 +120,7 @@ describe('Payout double-execution safety (DB-backed)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: devEmail,
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.DEVELOPER,
         name: 'Double Developer',
         country: 'US',
@@ -134,13 +134,13 @@ describe('Payout double-execution safety (DB-backed)', () => {
     devToken = (
       await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: devEmail, password: 'Password123!' })
+        .send({ email: devEmail, password: 'Ateva-Fixture-Pass9!' })
         .expect(200)
     ).body.accessToken;
     adminToken = (
       await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'admin-double@ateva.com', password: 'Password123!' })
+        .send({ email: 'admin-double@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200)
     ).body.accessToken;
 
@@ -309,7 +309,7 @@ describe('Payout double-execution safety (DB-backed)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: devEmail,
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.DEVELOPER,
         name: 'Spend Developer',
         country: 'US',
@@ -322,7 +322,7 @@ describe('Payout double-execution safety (DB-backed)', () => {
     const token = (
       await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: devEmail, password: 'Password123!' })
+        .send({ email: devEmail, password: 'Ateva-Fixture-Pass9!' })
         .expect(200)
     ).body.accessToken;
 

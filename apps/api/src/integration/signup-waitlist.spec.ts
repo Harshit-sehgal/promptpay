@@ -36,7 +36,7 @@ const RACE = 'signup-waitlist-race@ateva.test';
 const EXISTING = 'signup-waitlist-existing@ateva.test';
 const OTHER_INVITED = 'signup-waitlist-other-invited@ateva.test';
 const ALL = [STRANGER, PENDING, DECLINED, INVITED, RACE, EXISTING, OTHER_INVITED];
-const PASSWORD = 'Password123!';
+const PASSWORD = 'Ateva-Fixture-Pass9!';
 
 function body(email: string) {
   return {

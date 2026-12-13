@@ -80,7 +80,7 @@ describe('Payout partial-approval retry loop (DB-backed)', () => {
       update: { value: { enabled: true }, reason: 'isolated partial-approval retry test' },
     });
 
-    const adminPasswordHash = await bcrypt.hash('Password123!', 12);
+    const adminPasswordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'admin-partial@ateva.com',
@@ -112,7 +112,7 @@ describe('Payout partial-approval retry loop (DB-backed)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: 'dev-partial-retry@ateva.com',
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.DEVELOPER,
         name: 'Partial Developer',
         country: 'US',
@@ -129,13 +129,13 @@ describe('Payout partial-approval retry loop (DB-backed)', () => {
 
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'dev-partial-retry@ateva.com', password: 'Password123!' })
+      .send({ email: 'dev-partial-retry@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
     devToken = loginRes.body.accessToken;
 
     const adminLoginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'admin-partial@ateva.com', password: 'Password123!' })
+      .send({ email: 'admin-partial@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
     adminToken = adminLoginRes.body.accessToken;
 
