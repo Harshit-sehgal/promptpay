@@ -72,7 +72,7 @@ export default function AdvertisersPage() {
             >
               <div className="mb-7 border-b border-surface-200/80 pb-6">
                 <h2 className="font-serif text-3xl font-normal tracking-[-0.025em] text-surface-950 sm:text-4xl">
-                  Advertiser waitlist
+                  Join the waitlist
                 </h2>
                 <p className="mt-3 max-w-lg text-sm leading-6 text-surface-500">
                   Billing is closed during the private beta. Leave your details and we&rsquo;ll be

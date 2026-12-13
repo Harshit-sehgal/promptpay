@@ -4,9 +4,11 @@ import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 /**
- * Waitlist signup form. The advertiser variant (default) lives on
- * `/advertisers` (LAUNCH_PLAN Phase 2 step 11); the developer variant asks only
- * for an email and consent and is stored with source `developers_page`.
+ * Waitlist signup form for both lists. A switch at the top moves between the
+ * developer list (email and consent, stored as `developers_page`) and the
+ * sponsor list (adds company and country, stored as `advertisers_page`). The
+ * `audience` prop only picks where it starts; `?waitlist=sponsor|developer`
+ * in a shared link overrides it.
  *
  * Submits to the API through the BFF proxy (allowlisted path
  * `/marketing/waitlist`). Client-side behaviour mirrors the feedback page
@@ -56,24 +58,65 @@ function loadTurnstile(): Promise<Turnstile> {
   return turnstileScript;
 }
 
-const COPY: Record<Audience, { form: string; consent: string; button: string; sent: string }> = {
-  advertiser: {
-    form: 'Advertiser waitlist signup',
-    consent:
-      'I agree to receive email updates about Ateva advertiser availability. I can opt out at any time.',
-    button: 'Join the advertiser waitlist',
-    sent: 'You\u2019re on the advertiser waitlist. We\u2019ll email you before advertising opens.',
-  },
+type Copy = {
+  switchLabel: string;
+  blurb: string;
+  form: string;
+  consent: string;
+  button: string;
+  sent: string;
+  already: string;
+};
+
+const COPY: Record<Audience, Copy> = {
   developer: {
+    switchLabel: 'Developer',
+    blurb: 'Free private beta for VS Code. We’ll email you when your access is ready.',
     form: 'Developer waitlist signup',
     consent: 'I agree to receive email updates about Ateva beta access. I can opt out at any time.',
     button: 'Join the developer waitlist',
-    sent: 'You\u2019re on the waitlist. We\u2019ll email you when beta access opens.',
+    sent: 'You’re on the developer waitlist. We’ll email you when beta access opens.',
+    already: 'You’re already on the developer waitlist. We’ll email you when beta access opens.',
+  },
+  advertiser: {
+    switchLabel: 'Sponsor',
+    blurb: 'Reach developers while their agent works. Nothing is billed during the beta.',
+    form: 'Sponsor waitlist signup',
+    consent:
+      'I agree to receive email updates about Ateva advertiser availability. I can opt out at any time.',
+    button: 'Join the sponsor waitlist',
+    sent: 'You’re on the sponsor waitlist. We’ll email you before advertising opens.',
+    already: 'You’re already on the sponsor waitlist. We’ll email you before advertising opens.',
   },
 };
 
-export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audience }) {
+const OTHER: Record<Audience, Audience> = { developer: 'advertiser', advertiser: 'developer' };
+
+/** A shared link can open the form on one list: `?waitlist=sponsor` or `?waitlist=developer`. */
+function audienceFromUrl(): Audience | null {
+  if (typeof window === 'undefined') return null;
+  const value = new URLSearchParams(window.location.search).get('waitlist')?.toLowerCase();
+  if (value === 'developer') return 'developer';
+  if (value === 'sponsor' || value === 'advertiser') return 'advertiser';
+  return null;
+}
+
+/** What to tell the person when the API refuses, by status. */
+function failureMessage(status: number | undefined): string {
+  if (status === 429)
+    return 'Too many tries from this connection. Please wait a minute and try again.';
+  if (status === 400)
+    return 'Please check your email address and complete the check, then try again.';
+  return 'We could not add you just now. Please try again in a moment.';
+}
+
+export function WaitlistSignup({
+  audience: initialAudience = 'advertiser',
+}: {
+  audience?: Audience;
+}) {
   const id = useId();
+  const [audience, setAudience] = useState<Audience>(initialAudience);
   const copy = COPY[audience];
   const isDeveloper = audience === 'developer';
   const [email, setEmail] = useState('');
@@ -84,7 +127,8 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
   const [consent, setConsent] = useState(false);
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [alreadyOnList, setAlreadyOnList] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [needsCheck, setNeedsCheck] = useState(false);
   const statusRef = useRef<HTMLDivElement>(null);
@@ -122,6 +166,22 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
     };
   }, [sent]);
 
+  // A shared link may name the other list. Read it after mount so the server
+  // render and the first client render agree.
+  useEffect(() => {
+    const fromUrl = audienceFromUrl();
+    if (fromUrl) setAudience(fromUrl);
+  }, []);
+
+  /** Change list. The consent text differs per list, so the tick must be given again. */
+  const switchTo = (next: Audience) => {
+    if (next === audience) return;
+    setAudience(next);
+    setConsent(false);
+    setFailure(null);
+    setNeedsCheck(false);
+  };
+
   // The form is replaced by the confirmation, so move focus there rather than
   // letting it fall back to the page body.
   useEffect(() => {
@@ -136,7 +196,7 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
       return;
     }
     setSubmitting(true);
-    setFailed(false);
+    setFailure(null);
     try {
       const attribution = readWaitlistAttribution();
       const res = await fetch('/api/marketing/waitlist', {
@@ -148,18 +208,27 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
           // People type "us" as often as "US"; the API wants the code itself.
           country: country.trim().toUpperCase() || undefined,
           consent,
-          ...(isDeveloper ? { audience } : {}),
+          audience,
           ...(website ? { website } : {}),
           ...(turnstileToken ? { turnstileToken } : {}),
           ...attribution,
         }),
       });
-      if (!res.ok) throw new Error('waitlist submit failed');
+      if (!res.ok) {
+        setFailure(failureMessage(res.status));
+        return;
+      }
+      let body: { alreadySignedUp?: boolean } = {};
+      try {
+        body = (await res.json()) as { alreadySignedUp?: boolean };
+      } catch {
+        // A success without a readable body is still a success.
+      }
+      setAlreadyOnList(body.alreadySignedUp === true);
       // One quiet confirmation in place of the form; no toast on top of it.
       setSent(true);
     } catch {
-      setSent(false);
-      setFailed(true);
+      setFailure(failureMessage(undefined));
     } finally {
       // A Turnstile token is single-use: get a fresh one for any next submit.
       setTurnstileToken('');
@@ -176,7 +245,7 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
         tabIndex={-1}
         className="bg-green-50 border border-green-200 rounded-2xl p-6 text-green-700 text-sm"
       >
-        <p>{copy.sent}</p>
+        <p>{alreadyOnList ? copy.already : copy.sent}</p>
         <p className="mt-2 text-surface-700">
           We’ll write to <strong className="font-medium text-surface-900">{email.trim()}</strong>.{' '}
           {/* Forgiveness: a typo is fixed in place, with the draft kept. */}
@@ -188,12 +257,53 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
             Change email
           </button>
         </p>
+        <p className="mt-2 text-surface-700">
+          {/* One email can be on both lists; the API marks it as both. */}
+          <button
+            type="button"
+            onClick={() => {
+              switchTo(OTHER[audience]);
+              setSent(false);
+            }}
+            className="font-medium underline underline-offset-2"
+          >
+            {COPY[OTHER[audience]].button} too
+          </button>
+        </p>
       </div>
     );
   }
 
   return (
     <form onSubmit={submit} className="space-y-4" aria-label={copy.form}>
+      <fieldset>
+        <legend className="text-surface-700 text-sm font-medium mb-1.5">I’m joining as</legend>
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-surface-200 p-1">
+          {(['developer', 'advertiser'] as const).map((option) => (
+            <label
+              key={option}
+              className={`cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-brand-500/40 ${
+                audience === option
+                  ? 'bg-[var(--happy-accent)] text-[var(--on-happy-accent)] shadow-sm'
+                  : 'text-surface-700 hover:bg-surface-200/40'
+              }`}
+            >
+              <input
+                type="radio"
+                name={`${id}-audience`}
+                value={option}
+                checked={audience === option}
+                onChange={() => switchTo(option)}
+                className="sr-only"
+              />
+              {COPY[option].switchLabel}
+            </label>
+          ))}
+        </div>
+        <p className="text-surface-500 text-xs mt-2" aria-live="polite">
+          {copy.blurb}
+        </p>
+      </fieldset>
       <div>
         <label
           htmlFor={`${id}-email`}
@@ -272,9 +382,9 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
           Please complete the check above so we know you’re not a bot.
         </p>
       )}
-      {failed && (
+      {failure && (
         <p role="alert" className="text-sm text-red-600">
-          We could not add you just now. Please try again in a moment.
+          {failure}
         </p>
       )}
       {/* Honeypot — hidden from humans, visible to bots. Server rejects if filled. */}

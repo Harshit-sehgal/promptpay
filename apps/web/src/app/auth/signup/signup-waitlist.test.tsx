@@ -71,7 +71,7 @@ describe('signup page while the beta is waitlist-only', () => {
     window.history.replaceState(null, '', '/auth/signup?role=advertiser');
     stubConfig({ signupMode: 'waitlist' });
     render(<SignupPage />);
-    expect(await screen.findByRole('form', { name: 'Advertiser waitlist signup' })).toBeTruthy();
+    expect(await screen.findByRole('form', { name: 'Sponsor waitlist signup' })).toBeTruthy();
   });
 
   it.each([

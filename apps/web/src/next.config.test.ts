@@ -93,3 +93,39 @@ describe('Google sign-in CSP (A-018)', () => {
     expect(csp).toBe(buildCsp());
   });
 });
+
+describe('Vercel copy redirects pages to the Cloudflare site', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function redirects() {
+    const config = await import('../next.config.js');
+    return (
+      config.default.redirects as () => Promise<Array<{ source: string; destination: string }>>
+    )();
+  }
+
+  it('adds no site redirect outside Vercel', async () => {
+    vi.stubEnv('VERCEL', '');
+    const rules = await redirects();
+    expect(rules.map((r) => r.source)).toEqual(['/apply']);
+  });
+
+  it('sends every page to the public origin and keeps /api on Vercel', async () => {
+    vi.stubEnv('VERCEL', '1');
+    vi.stubEnv('ATEVA_PUBLIC_SITE_ORIGIN', 'https://ateva.example/');
+    const rules = await redirects();
+    expect(rules).toContainEqual(
+      expect.objectContaining({ source: '/', destination: 'https://ateva.example/' }),
+    );
+    const pages = rules.find((r) => r.source.startsWith('/:path'))!;
+    expect(pages.destination).toBe('https://ateva.example/:path');
+    const pattern = new RegExp(`^/${pages.source.slice('/:path'.length)}$`);
+    expect(pattern.test('/advertisers')).toBe(true);
+    expect(pattern.test('/auth/login')).toBe(true);
+    expect(pattern.test('/api/v1/health')).toBe(false);
+    expect(pattern.test('/api')).toBe(false);
+    expect(pattern.test('/apiary')).toBe(true);
+  });
+});

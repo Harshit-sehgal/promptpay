@@ -117,7 +117,7 @@ describe('WaitlistSignup', () => {
     render(<WaitlistSignup />);
 
     fireEvent.change(screen.getByLabelText(/country/i), { target: { value: 'gb' } });
-    fillAndSubmit('ads@example.com', /join the advertiser waitlist/i);
+    fillAndSubmit('ads@example.com', /join the sponsor waitlist/i);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(sentBody().country).toBe('GB');
@@ -136,16 +136,83 @@ describe('WaitlistSignup', () => {
     expect(sentBody().website).toBe('https://spam.example');
   });
 
-  it('keeps the advertiser form unchanged when no audience is given', async () => {
+  it('defaults to the sponsor form and always says which list it joins', async () => {
     fetchMock.mockResolvedValue({ ok: true });
     render(<WaitlistSignup />);
 
     expect(screen.getByLabelText(/company/i)).toBeTruthy();
-    fillAndSubmit('ads@example.com', /join the advertiser waitlist/i);
+    fillAndSubmit('ads@example.com', /join the sponsor waitlist/i);
 
-    await screen.findByText(/on the advertiser waitlist/i);
-    expect(sentBody()).not.toHaveProperty('audience');
+    await screen.findByText(/on the sponsor waitlist/i);
+    expect(sentBody().audience).toBe('advertiser');
     expect(sentBody()).not.toHaveProperty('website');
+  });
+
+  it('switches between the developer and sponsor lists, keeping the email', () => {
+    render(<WaitlistSignup audience="developer" />);
+    const email = screen.getByLabelText(/^email$/i) as HTMLInputElement;
+    fireEvent.change(email, { target: { value: 'both@example.com' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+
+    fireEvent.click(screen.getByRole('radio', { name: /sponsor/i }));
+
+    expect(screen.getByLabelText(/company/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /join the sponsor waitlist/i })).toBeTruthy();
+    expect((screen.getByLabelText(/^work email$/i) as HTMLInputElement).value).toBe(
+      'both@example.com',
+    );
+    // The consent text changed, so the earlier tick no longer covers it.
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.click(screen.getByRole('radio', { name: /developer/i }));
+    expect(screen.queryByLabelText(/company/i)).toBeNull();
+  });
+
+  it('opens on the list a shared link names', () => {
+    const prevUrl = window.location.href;
+    window.history.replaceState(null, '', '/?waitlist=sponsor');
+    try {
+      render(<WaitlistSignup audience="developer" />);
+      expect((screen.getByRole('radio', { name: /sponsor/i }) as HTMLInputElement).checked).toBe(
+        true,
+      );
+    } finally {
+      window.history.replaceState(null, '', prevUrl);
+    }
+  });
+
+  it('tells a returning person they were already on the list', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ received: true, alreadySignedUp: true }),
+    });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    await screen.findByText(/already on the developer waitlist/i);
+  });
+
+  it('offers the other list after joining one, with the email kept', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+    fireEvent.click(await screen.findByRole('button', { name: /join the sponsor waitlist too/i }));
+
+    expect(screen.getByRole('button', { name: /join the sponsor waitlist/i })).toBeTruthy();
+    expect((screen.getByLabelText(/^work email$/i) as HTMLInputElement).value).toBe(
+      'dev@example.com',
+    );
+  });
+
+  it('says to wait when the API is rate limiting', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 429 });
+    render(<WaitlistSignup audience="developer" />);
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/too many tries/i);
   });
 
   it('captures UTM params and strips query/hash from external document.referrer', async () => {

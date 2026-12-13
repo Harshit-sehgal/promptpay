@@ -110,13 +110,27 @@ const nextConfig = {
   },
 
   async redirects() {
-    return [
+    const rules = [
       {
         source: '/apply',
         destination: '/auth/signup?role=developer',
         permanent: false,
       },
     ];
+    // The public site now runs on Cloudflare. The Vercel copy stays up only for
+    // `/api/*`, which installed CLIs and extensions still call; its pages would
+    // otherwise be a second public site whose waitlist has no bot-check key.
+    // Temporary (307) because the address changes again when the domain lands.
+    if (process.env.VERCEL === '1') {
+      const origin = (
+        process.env.ATEVA_PUBLIC_SITE_ORIGIN || 'https://ateva-web.pricedapp.workers.dev'
+      ).replace(/\/+$/, '');
+      rules.push(
+        { source: '/', destination: `${origin}/`, permanent: false },
+        { source: '/:path((?!api(?:/|$)).+)', destination: `${origin}/:path`, permanent: false },
+      );
+    }
+    return rules;
   },
 };
 
