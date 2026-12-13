@@ -42,6 +42,13 @@ export class AgentSessionReconciliationCron implements OnApplicationBootstrap, O
   private readonly ownerId = randomUUID();
   private intervalId?: NodeJS.Timeout;
   private running = false;
+  /**
+   * Keyset position after the last scanned candidate. Skipped sessions keep
+   * their `updatedAt`, so restarting at the oldest every tick would rescan the
+   * same skipped batch forever and starve newer stale sessions. The scan wraps
+   * to the start after a short page. In-memory: a new lease holder starts over.
+   */
+  private cursor: { updatedAt: Date; id: string } | null = null;
 
   private readonly intervalMs = clampDuration(
     process.env.AGENT_SESSION_RECONCILIATION_INTERVAL_MS,
@@ -127,12 +134,30 @@ export class AgentSessionReconciliationCron implements OnApplicationBootstrap, O
       heartbeat.unref?.();
 
       const cutoff = new Date(Date.now() - this.recoveryWindowMs);
+      const after = this.cursor;
       const candidates = await this.prisma.agentSession.findMany({
-        where: { status: 'active', endedAt: null, updatedAt: { lt: cutoff } },
-        select: { id: true, correlationId: true },
+        where: {
+          status: 'active',
+          endedAt: null,
+          updatedAt: { lt: cutoff },
+          ...(after
+            ? {
+                OR: [
+                  { updatedAt: { gt: after.updatedAt } },
+                  { updatedAt: after.updatedAt, id: { gt: after.id } },
+                ],
+              }
+            : {}),
+        },
+        select: { id: true, correlationId: true, updatedAt: true },
         orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
         take: this.batchSize,
       });
+      const last = candidates.at(-1);
+      this.cursor =
+        candidates.length < this.batchSize || !last
+          ? null
+          : { updatedAt: last.updatedAt, id: last.id };
 
       const result: AgentSessionReconciliationResult = {
         acquired: true,

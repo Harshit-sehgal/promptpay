@@ -628,8 +628,13 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`;
 }
 
-function windowsQuote(value: string): string {
-  return `"${value.replace(/"/g, '\\"')}"`;
+/**
+ * Quote one argument for the Windows argv parser (CommandLineToArgvW): double
+ * the backslashes that precede a quote or the closing quote, then escape the
+ * quote. A path like `C:\tools\` would otherwise escape its own closing quote.
+ */
+export function windowsQuote(value: string): string {
+  return `"${value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
 }
 
 function escapeRegExp(value: string): string {
