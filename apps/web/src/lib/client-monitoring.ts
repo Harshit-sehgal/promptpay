@@ -9,7 +9,7 @@ let initialized = false;
 
 /**
  * Cloudflare Web Analytics beacon (cookieless page views). Loaded under the same
- * analytics consent as Sentry; once loaded it stays until the next page load.
+ * analytics consent as Sentry; withdrawing consent reloads the page to drop it.
  */
 function loadWebAnalytics(): void {
   const token = process.env.NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN;
@@ -86,6 +86,12 @@ export function enableClientMonitoring(requiredVersion: string): void {
 }
 
 export function disableClientMonitoring(): void {
+  // The Cloudflare beacon has no stop API. If it is on the page, reload once
+  // the caller has stored the decline (both callers do so synchronously), so
+  // the fresh page never loads it.
+  if (typeof document !== 'undefined' && document.getElementById('cf-web-analytics')) {
+    setTimeout(() => window.location.reload(), 0);
+  }
   if (!initialized) return;
   initialized = false;
   void Sentry.close(2_000);
