@@ -7,7 +7,23 @@ import { getRequiredConsentVersions } from './consent-versions';
 
 let initialized = false;
 
+/**
+ * Cloudflare Web Analytics beacon (cookieless page views). Loaded under the same
+ * analytics consent as Sentry; once loaded it stays until the next page load.
+ */
+function loadWebAnalytics(): void {
+  const token = process.env.NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN;
+  if (!token || document.getElementById('cf-web-analytics')) return;
+  const script = document.createElement('script');
+  script.id = 'cf-web-analytics';
+  script.defer = true;
+  script.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  script.dataset.cfBeacon = JSON.stringify({ token });
+  document.head.appendChild(script);
+}
+
 function initClientMonitoring(): void {
+  loadWebAnalytics();
   if (initialized) return;
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN || process.env.SENTRY_DSN;
   if (!dsn) return;

@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { applyAuthCookies, clearAuthCookies, COOKIE_ACCESS, readAuthCookie } from './cookies';
+import {
+  applyAuthCookies,
+  clearAuthCookies,
+  COOKIE_ACCESS,
+  rateLimitIdentity,
+  readAuthCookie,
+} from './cookies';
 
 function fakeReq(cookies: Record<string, string>) {
   return {
@@ -56,5 +62,33 @@ describe('auth cookie names (A-002)', () => {
     expect(names).toContain('__Host-__Host-access_token');
     expect(names).toContain('__Host-access_token');
     expect(names).toContain('__Host-__Host-refresh_token');
+  });
+});
+
+describe('rateLimitIdentity network source', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const network = (headers: Record<string, string>) =>
+    rateLimitIdentity({
+      cookies: { get: () => ({ value: '00000000-0000-4000-8000-000000000000' }) },
+      headers: new Headers(headers),
+    }).headers['x-ateva-client-network'];
+
+  it('ignores cf-connecting-ip unless the deploy opts in', () => {
+    vi.stubEnv('JWT_SECRET', 'x'.repeat(32));
+    expect(network({ 'x-forwarded-for': '1.1.1.1', 'cf-connecting-ip': '2.2.2.2' })).toBe(
+      network({ 'x-forwarded-for': '1.1.1.1' }),
+    );
+  });
+
+  it('uses cf-connecting-ip on Cloudflare Workers', () => {
+    vi.stubEnv('JWT_SECRET', 'x'.repeat(32));
+    vi.stubEnv('BFF_CLIENT_IP_SOURCE', 'cf-connecting-ip');
+    expect(network({ 'x-forwarded-for': '1.1.1.1', 'cf-connecting-ip': '2.2.2.2' })).toBe(
+      network({ 'cf-connecting-ip': '2.2.2.2' }),
+    );
+    expect(network({ 'cf-connecting-ip': '2.2.2.2' })).not.toBe(
+      network({ 'x-forwarded-for': '1.1.1.1' }),
+    );
   });
 });

@@ -6,7 +6,9 @@ import { PrismaService } from '../config/prisma.service';
 import { CreateWaitlistDto } from './dto/waitlist.dto';
 import { WaitlistService } from './waitlist.service';
 
-function makeService(opts: { notifyEmail?: string; webhookUrl?: string } = {}) {
+function makeService(
+  opts: { notifyEmail?: string; webhookUrl?: string; turnstileSecret?: string } = {},
+) {
   const create = vi.fn();
   const update = vi.fn().mockResolvedValue({ id: 'wl-1' });
   const findUnique = vi.fn().mockResolvedValue(null);
@@ -33,7 +35,9 @@ function makeService(opts: { notifyEmail?: string; webhookUrl?: string } = {}) {
             ? 'https://ateva.example'
             : key === 'NODE_ENV'
               ? 'test'
-              : undefined,
+              : key === 'TURNSTILE_SECRET_KEY'
+                ? opts.turnstileSecret
+                : undefined,
   };
   const service = new WaitlistService(prisma, audit, emailQueue as never, config as never);
   return {
@@ -311,5 +315,53 @@ describe('WaitlistService', () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { source: { in: ['developers_page', 'both'] } } }),
     );
+  });
+});
+
+describe('WaitlistService Turnstile check', () => {
+  const siteverify = (body: unknown, ok = true) =>
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok, json: async () => body } as Response);
+
+  it('skips the check when no secret is configured', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const { service, create } = makeService();
+    create.mockResolvedValue({ id: 'wl-1' });
+    await expect(service.submit(BASE, {})).resolves.toEqual({ received: true });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('refuses a signup without a token once enabled', async () => {
+    const { service, create } = makeService({ turnstileSecret: 'sec' });
+    await expect(service.submit(BASE, {})).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('accepts a token Cloudflare verifies', async () => {
+    const spy = siteverify({ success: true });
+    const { service, create } = makeService({ turnstileSecret: 'sec' });
+    create.mockResolvedValue({ id: 'wl-1' });
+    await expect(service.submit({ ...BASE, turnstileToken: 'tok' }, {})).resolves.toEqual({
+      received: true,
+    });
+    const [url, init] = spy.mock.calls[0];
+    expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+    expect(String(init?.body)).toBe('secret=sec&response=tok');
+    spy.mockRestore();
+  });
+
+  it('refuses a rejected token and fails closed when siteverify is unreachable', async () => {
+    const { service, create } = makeService({ turnstileSecret: 'sec' });
+    const rejected = siteverify({ success: false });
+    await expect(service.submit({ ...BASE, turnstileToken: 'bad' }, {})).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    rejected.mockRestore();
+    const down = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('network'));
+    await expect(service.submit({ ...BASE, turnstileToken: 'tok' }, {})).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    down.mockRestore();
+    expect(create).not.toHaveBeenCalled();
   });
 });

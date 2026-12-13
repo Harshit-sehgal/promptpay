@@ -54,6 +54,15 @@ describe('Google sign-in CSP (A-018)', () => {
     expect(dirs['connect-src']).toContain('https://accounts.google.com/gsi/');
   });
 
+  it('allows Cloudflare Turnstile and the Web Analytics beacon', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const dirs = parseDirectives(buildCsp());
+    expect(dirs['script-src']).toContain('https://challenges.cloudflare.com');
+    expect(dirs['frame-src']).toContain('https://challenges.cloudflare.com');
+    expect(dirs['script-src']).toContain('https://static.cloudflareinsights.com');
+    expect(dirs['connect-src']).toContain('https://cloudflareinsights.com');
+  });
+
   it("adds 'unsafe-eval' in development for React Fast Refresh", () => {
     vi.stubEnv('NODE_ENV', 'development');
     const dirs = parseDirectives(buildCsp());

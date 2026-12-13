@@ -45,6 +45,22 @@ describe('WaitlistSignup', () => {
     expect(sentBody()).toEqual({ email: 'dev@example.com', consent: true, audience: 'developer' });
   });
 
+  it('holds the submit until the Turnstile check passes when a site key is set', async () => {
+    vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', 'site-key');
+    vi.resetModules();
+    const { WaitlistSignup: Gated } = await import('./waitlist-signup');
+    render(<Gated audience="developer" />);
+
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    await screen.findByText(/complete the check above/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('script[src^="https://challenges.cloudflare.com/turnstile/"]'),
+    ).not.toBeNull();
+    vi.unstubAllEnvs();
+  });
+
   it('keeps the draft and shows no success when a developer signup fails', async () => {
     fetchMock.mockResolvedValue({ ok: false });
     render(<WaitlistSignup audience="developer" />);

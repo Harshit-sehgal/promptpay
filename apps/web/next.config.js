@@ -120,8 +120,17 @@ const nextConfig = {
   },
 };
 
+// Cloudflare Workers builds (`pnpm cf:build`) skip Sentry's server-side
+// wrapping: @sentry/node does not load in workerd, and every wrapped route then
+// fails with a 500. Browser Sentry still runs; server errors go to Workers
+// Observability logs instead.
+const cloudflareBuild = process.env.ATEVA_DEPLOY_TARGET === 'cloudflare';
+
 // Wrap with Sentry config — only active when SENTRY_DSN is set (no-op otherwise)
 module.exports = withSentryConfig(nextConfig, {
+  autoInstrumentServerFunctions: !cloudflareBuild,
+  autoInstrumentMiddleware: !cloudflareBuild,
+  autoInstrumentAppDirectory: !cloudflareBuild,
   org: process.env.SENTRY_ORG,
   project: process.env.SENTRY_PROJECT,
   // Source maps are uploaded only when an auth token is provided (CI/CD builds)

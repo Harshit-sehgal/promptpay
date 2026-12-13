@@ -1,0 +1,53 @@
+name: Deploy web to Cloudflare Workers
+
+# Manual until the owner has finished the Cloudflare setup in
+# docs/ops/cloudflare-deploy.md. Builds apps/web with the OpenNext adapter and
+# deploys the `ateva-web` Worker. Runtime secrets live in the Worker itself
+# (`wrangler secret put`); `--keep-vars` stops a deploy from wiping them.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ateva-web-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cloudflare-web
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Build-time inputs. NEXT_PUBLIC_* are inlined into the client bundle;
+      # the JWT material is checked by scripts/verify-deploy-env.mjs and read
+      # by the middleware at build time.
+      ATEVA_REQUIRE_DEPLOY_ENV: '1'
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      NEXT_PUBLIC_WEB_URL: ${{ vars.NEXT_PUBLIC_WEB_URL }}
+      NEXT_PUBLIC_ATEVA_ENVIRONMENT_KIND: production
+      NEXT_PUBLIC_ALLOW_MOCK_AUTH: 'false'
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+      NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN: ${{ vars.NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN }}
+      NEXT_PUBLIC_SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
+      BFF_TRUST_PROXY_HOPS: '1'
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      JWT_PUBLIC_KEY: ${{ secrets.JWT_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build workspace packages the web app imports
+        run: pnpm --filter "ateva-web^..." build
+      - name: Build and deploy the Worker
+        working-directory: apps/web
+        run: pnpm cf:deploy

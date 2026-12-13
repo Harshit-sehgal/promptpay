@@ -187,6 +187,7 @@ allowBuilds:
   prisma: true
   sharp: true
   unrs-resolver: true
+  workerd: true
 
 # Quarantine brand-new package releases for 24 hours. Frozen-lockfile CI uses
 # the reviewed graph below; intentional upgrades are retried after this window

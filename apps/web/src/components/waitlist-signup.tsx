@@ -18,6 +18,44 @@ import { Button } from '@/components/ui/button';
  */
 type Audience = 'advertiser' | 'developer';
 
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
+type Turnstile = {
+  render: (
+    el: HTMLElement,
+    opts: {
+      sitekey: string;
+      callback: (token: string) => void;
+      'expired-callback': () => void;
+      'error-callback': () => void;
+    },
+  ) => string;
+  reset: (id: string) => void;
+  remove: (id: string) => void;
+};
+
+let turnstileScript: Promise<Turnstile> | null = null;
+
+/** Load Cloudflare Turnstile once per page, in explicit-render mode. */
+function loadTurnstile(): Promise<Turnstile> {
+  turnstileScript ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.async = true;
+    script.onload = () => {
+      const ts = (window as unknown as { turnstile?: Turnstile }).turnstile;
+      if (ts) resolve(ts);
+      else reject(new Error('turnstile missing'));
+    };
+    script.onerror = () => {
+      turnstileScript = null;
+      reject(new Error('turnstile failed to load'));
+    };
+    document.head.appendChild(script);
+  });
+  return turnstileScript;
+}
+
 const COPY: Record<Audience, { form: string; consent: string; button: string; sent: string }> = {
   advertiser: {
     form: 'Advertiser waitlist signup',
@@ -47,7 +85,42 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [needsCheck, setNeedsCheck] = useState(false);
   const statusRef = useRef<HTMLDivElement>(null);
+  const turnstileRef = useRef<HTMLDivElement>(null);
+  const turnstileTs = useRef<Turnstile | null>(null);
+  const widgetId = useRef<string | null>(null);
+
+  // Cloudflare Turnstile bot check, only when a site key is configured. The
+  // widget lives inside the form, so it is rendered again after "Change email".
+  useEffect(() => {
+    const el = turnstileRef.current;
+    if (!TURNSTILE_SITE_KEY || sent || !el) return;
+    let cancelled = false;
+    loadTurnstile()
+      .then((ts) => {
+        if (cancelled) return;
+        turnstileTs.current = ts;
+        widgetId.current = ts.render(el, {
+          sitekey: TURNSTILE_SITE_KEY,
+          callback: (token) => {
+            setTurnstileToken(token);
+            setNeedsCheck(false);
+          },
+          'expired-callback': () => setTurnstileToken(''),
+          'error-callback': () => setTurnstileToken(''),
+        });
+      })
+      .catch(() => {
+        // The API refuses a missing token; the form says so on submit.
+      });
+    return () => {
+      cancelled = true;
+      if (widgetId.current) turnstileTs.current?.remove(widgetId.current);
+      widgetId.current = null;
+    };
+  }, [sent]);
 
   // The form is replaced by the confirmation, so move focus there rather than
   // letting it fall back to the page body.
@@ -58,6 +131,10 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !consent) return;
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setNeedsCheck(true);
+      return;
+    }
     setSubmitting(true);
     setFailed(false);
     try {
@@ -73,6 +150,7 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
           consent,
           ...(isDeveloper ? { audience } : {}),
           ...(website ? { website } : {}),
+          ...(turnstileToken ? { turnstileToken } : {}),
           ...attribution,
         }),
       });
@@ -83,6 +161,9 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
       setSent(false);
       setFailed(true);
     } finally {
+      // A Turnstile token is single-use: get a fresh one for any next submit.
+      setTurnstileToken('');
+      if (widgetId.current) turnstileTs.current?.reset(widgetId.current);
       setSubmitting(false);
     }
   };
@@ -185,6 +266,12 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
         />
         <span className="text-surface-600 text-sm leading-relaxed">{copy.consent}</span>
       </label>
+      {TURNSTILE_SITE_KEY && <div ref={turnstileRef} />}
+      {needsCheck && (
+        <p role="alert" className="text-sm text-red-600">
+          Please complete the check above so we know you’re not a bot.
+        </p>
+      )}
       {failed && (
         <p role="alert" className="text-sm text-red-600">
           We could not add you just now. Please try again in a moment.

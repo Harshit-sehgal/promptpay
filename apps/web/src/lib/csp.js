@@ -13,7 +13,12 @@
  * substring replacement.
  */
 const CSP_TEMPLATE =
-  "default-src 'self'; {scriptSrc}; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.sentry.io https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests;";
+  "default-src 'self'; {scriptSrc}; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.sentry.io https://accounts.google.com/gsi/ https://cloudflareinsights.com; frame-src 'self' https://accounts.google.com https://challenges.cloudflare.com; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests;";
+
+// Google sign-in, Cloudflare Turnstile (waitlist bot check) and the Cloudflare
+// Web Analytics beacon.
+const THIRD_PARTY_SCRIPTS =
+  'https://accounts.google.com/gsi/client https://challenges.cloudflare.com https://static.cloudflareinsights.com';
 
 /**
  * Build the Content-Security-Policy value. In development we add
@@ -24,8 +29,8 @@ const CSP_TEMPLATE =
 function buildCsp() {
   const isDev = process.env.NODE_ENV === 'development';
   const scriptSrc = isDev
-    ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com/gsi/client"
-    : "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client";
+    ? `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${THIRD_PARTY_SCRIPTS}`
+    : `script-src 'self' 'unsafe-inline' ${THIRD_PARTY_SCRIPTS}`;
   return CSP_TEMPLATE.replace('{scriptSrc}', scriptSrc);
 }
 

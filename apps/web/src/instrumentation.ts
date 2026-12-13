@@ -1,6 +1,10 @@
-import * as Sentry from '@sentry/nextjs';
+import type { Instrumentation } from 'next';
 
 import { validateWebEnv } from './lib/web-env';
+
+// workerd reports this user agent. @sentry/node does not load there, so the
+// Cloudflare deploy skips server Sentry (see ATEVA_DEPLOY_TARGET in next.config.js).
+const onCloudflareWorkers = () => globalThis.navigator?.userAgent === 'Cloudflare-Workers';
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
@@ -14,7 +18,7 @@ export async function register() {
     if (requireDeployEnv === '1') {
       validateWebEnv(process.env);
     }
-    await import('./sentry.server.config');
+    if (!onCloudflareWorkers()) await import('./sentry.server.config');
   }
   if (process.env.NEXT_RUNTIME === 'edge') {
     await import('./sentry.edge.config');
@@ -22,4 +26,8 @@ export async function register() {
 }
 
 // Capture Request Errors (App Router Server Components, Middleware, etc.)
-export const onRequestError = Sentry.captureRequestError;
+export const onRequestError: Instrumentation.onRequestError = async (...args) => {
+  if (onCloudflareWorkers()) return;
+  const Sentry = await import('@sentry/nextjs');
+  Sentry.captureRequestError(...args);
+};

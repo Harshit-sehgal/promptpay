@@ -58,7 +58,13 @@ export function rateLimitIdentity(req: {
     .split(',')
     .map((part) => part.trim())
     .filter(Boolean);
-  const networkSource = forwarded[Math.max(0, forwarded.length - hops)] ?? 'unknown';
+  // On Cloudflare Workers the edge sets cf-connecting-ip and drops any client
+  // copy. Opt-in only: elsewhere a client could send the header itself.
+  const cfIp =
+    process.env.BFF_CLIENT_IP_SOURCE === 'cf-connecting-ip'
+      ? req.headers.get('cf-connecting-ip')?.trim()
+      : undefined;
+  const networkSource = cfIp || (forwarded[Math.max(0, forwarded.length - hops)] ?? 'unknown');
   const networkHash = createHmac('sha256', secret)
     .update(`ateva-bff-network-v1:${networkSource}`)
     .digest('hex');

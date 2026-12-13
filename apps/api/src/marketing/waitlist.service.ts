@@ -54,6 +54,8 @@ export class WaitlistService {
       throw new BadRequestException('Spam detected');
     }
 
+    await this.verifyTurnstile(dto.turnstileToken);
+
     const email = dto.email.trim().toLowerCase();
     if (!email) {
       throw new BadRequestException('Email is required');
@@ -300,6 +302,36 @@ export class WaitlistService {
   }
 
   /** Sends a PII-free summary ping to a Slack/Discord/generic webhook. */
+  /**
+   * Cloudflare Turnstile bot check. Off while `TURNSTILE_SECRET_KEY` is unset
+   * (dev, test, and any deploy that has not enabled it). Once set, a missing,
+   * rejected or unverifiable token refuses the signup: fail closed.
+   */
+  private async verifyTurnstile(token: string | undefined): Promise<void> {
+    const secret = this.config?.get<string>('TURNSTILE_SECRET_KEY')?.trim();
+    if (!secret) return;
+    if (!token?.trim()) {
+      throw new BadRequestException('Bot check required. Please complete it and try again.');
+    }
+    let success = false;
+    try {
+      const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        method: 'POST',
+        body: new URLSearchParams({ secret, response: token.trim() }),
+        signal: AbortSignal.timeout(5_000),
+      });
+      const body = (await res.json()) as { success?: unknown };
+      success = res.ok && body.success === true;
+    } catch (err) {
+      this.logger.warn(
+        `Turnstile verification error: ${err instanceof Error ? err.name : 'UnknownError'}`,
+      );
+    }
+    if (!success) {
+      throw new BadRequestException('Bot check failed. Please try again.');
+    }
+  }
+
   private async sendOperatorWebhook(
     webhookUrl: string,
     meta: {
