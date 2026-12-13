@@ -11,6 +11,34 @@ Keep the Vercel project running for now. The CLI's production origin is
 installed clients depend on it until a client release points them at the new
 domain.
 
+## Public waitlist launch: do these in order
+
+The order matters. The API rejects fields it does not know
+(`forbidNonWhitelisted`), and the new waitlist forms send `utm*`, `referrer`
+and `turnstileToken`. A new web build in front of the old API turns every
+signup into a 400.
+
+1. Merge #185, then #186, into `main`.
+2. Release the API from `main` on the OCI host (`docs/ops/oci-api-deployment.md`).
+   The image applies the new migrations on start, including
+   `20261213010000_waitlist_attribution`. Leave `TURNSTILE_SECRET_KEY` unset for
+   now. Check that `POST /api/v1/marketing/waitlist` with a `utmSource` field
+   gives 400 for a bad email, not "property utmSource should not exist".
+3. Create the admin account and turn on two-factor login (`bootstrap:admin`),
+   so Admin → People is ready before anyone signs up.
+4. Do the one-time setup below (Turnstile, Web Analytics, Worker secrets,
+   GitHub environment), then run the deploy workflow.
+5. Open the `*.workers.dev` URL. Join both waitlists with real addresses you
+   own, then check that both rows appear in Admin → People.
+6. Set `TURNSTILE_SECRET_KEY` on the API and restart it. Join once more to
+   prove the bot check passes, then post a request without a token and expect
+   "Bot check required".
+7. Share the link.
+
+Until the domain and Resend exist, the API logs waitlist emails instead of
+sending them (`EMAIL_DRIVER=console`). Signups are still stored and shown in
+Admin → People.
+
 ## Why OpenNext and not vinext
 
 Cloudflare suggests vinext for new Next.js projects. This app is an existing
@@ -73,6 +101,17 @@ values survive each deploy.
 pnpm --filter "ateva-web^..." build
 cd apps/web && pnpm cf:preview   # serves on http://localhost:8787
 ```
+
+Use `cf:preview`, not bare `wrangler dev`. The preview first loads the
+pre-rendered pages into the cache; without that step every page returns 500
+with `The argument 'path' ... Received ''`. Open it at `localhost`, not
+`127.0.0.1`: `wrangler dev` presents requests as `localhost`, so the BFF's
+same-origin check refuses form posts from `127.0.0.1` with a 403.
+
+Put local runtime values in `apps/web/.dev.vars` (ignored by git), for example
+`API_INTERNAL_URL=http://localhost:4002/api/v1`. Turnstile's test keys
+(site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`)
+always pass.
 
 ## When the domain is on Cloudflare
 
