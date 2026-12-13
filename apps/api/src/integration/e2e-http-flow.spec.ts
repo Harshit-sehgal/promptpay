@@ -138,7 +138,7 @@ describe('End-to-End HTTP Integration Flow', () => {
     // endpoint. Seeding here mirrors how an admin would actually be created
     // (escalation path / migration), so the rest of the suite can log in as
     // admin without exercising the (intentionally forbidden) signup path.
-    const adminPasswordHash = await bcrypt.hash('Password123!', 12);
+    const adminPasswordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'admin@ateva.com',
@@ -286,7 +286,7 @@ describe('End-to-End HTTP Integration Flow', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'dev@ateva.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.DEVELOPER,
           name: 'Jane Developer',
           country: 'US',
@@ -306,7 +306,7 @@ describe('End-to-End HTTP Integration Flow', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'adv@ateva.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.ADVERTISER,
           name: 'Big Brand Co',
           country: 'US',
@@ -325,7 +325,7 @@ describe('End-to-End HTTP Integration Flow', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'adv-b@ateva.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.ADVERTISER,
           name: 'Alternative Advertiser',
           country: 'US',
@@ -347,7 +347,7 @@ describe('End-to-End HTTP Integration Flow', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'admin2@ateva.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.ADMIN,
           name: 'Super Admin',
           country: 'US',
@@ -363,7 +363,7 @@ describe('End-to-End HTTP Integration Flow', () => {
       // Developer Login
       const devRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'dev@ateva.com', password: 'Password123!' })
+        .send({ email: 'dev@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       devToken = devRes.body.accessToken;
       firstDevRefreshToken = devRes.body.refreshToken;
@@ -371,14 +371,14 @@ describe('End-to-End HTTP Integration Flow', () => {
       // Admin Login
       const adminRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'admin@ateva.com', password: 'Password123!' })
+        .send({ email: 'admin@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       adminToken = adminRes.body.accessToken;
 
       // Advertiser B Login
       const advBRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'adv-b@ateva.com', password: 'Password123!' })
+        .send({ email: 'adv-b@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       advertiserBToken = advBRes.body.accessToken;
 
@@ -424,7 +424,7 @@ describe('End-to-End HTTP Integration Flow', () => {
       // Login again to refresh devToken for subsequent tests
       const loginRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'dev@ateva.com', password: 'Password123!' })
+        .send({ email: 'dev@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       devToken = loginRes.body.accessToken;
     });
@@ -1087,7 +1087,7 @@ describe('End-to-End HTTP Integration Flow', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'dev2@ateva.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.DEVELOPER,
           name: 'Dev Two',
           country: 'US',
@@ -1099,7 +1099,7 @@ describe('End-to-End HTTP Integration Flow', () => {
 
       const loginRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'dev2@ateva.com', password: 'Password123!' })
+        .send({ email: 'dev2@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       dev2Token = loginRes.body.accessToken;
 

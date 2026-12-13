@@ -58,7 +58,7 @@ async function buildApp() {
 async function login(app: INestApplication) {
   const res = await request(app.getHttpServer())
     .post('/api/v1/auth/login')
-    .send({ email: 'rotation@ateva.com', password: 'Password123!' })
+    .send({ email: 'rotation@ateva.com', password: 'Ateva-Fixture-Pass9!' })
     .expect(200);
   return res.body.accessToken as string;
 }
@@ -89,7 +89,7 @@ describe('JWT key rotation end-to-end', () => {
     prisma = app.get(PrismaService);
     await cleanDb(prisma);
 
-    const passwordHash = await bcrypt.hash('Password123!', 12);
+    const passwordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'rotation@ateva.com',

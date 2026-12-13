@@ -19,7 +19,7 @@ import { GoogleTokenVerifier } from './strategies/google-token-verifier';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 const EMAIL = 'refresh-rotate@ateva.com';
-const PASSWORD = 'Password123!';
+const PASSWORD = 'Ateva-Fixture-Pass9!';
 
 describe.skipIf(noDatabase)('Auth refresh / JWT rotation (P1 #15)', () => {
   let prisma: PrismaService;

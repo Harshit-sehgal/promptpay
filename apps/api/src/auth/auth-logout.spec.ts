@@ -19,7 +19,7 @@ import { GoogleTokenVerifier } from './strategies/google-token-verifier';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 const EMAIL = 'logout-test@ateva.com';
-const PASSWORD = 'Password123!';
+const PASSWORD = 'Ateva-Fixture-Pass9!';
 
 describe.skipIf(noDatabase)('Auth logout contracts (P0.3)', () => {
   let prisma: PrismaService;

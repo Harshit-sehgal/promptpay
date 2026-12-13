@@ -757,6 +757,7 @@ describe('E2E Money Loop', () => {
           totalDepositsMinor: 10_000n,
           totalChargesMinor: 2_500n,
           totalRefundsMinor: 500n,
+          totalReversalsMinor: 0n,
         },
       ]);
       expect(result.entries).toHaveLength(3);
@@ -764,7 +765,7 @@ describe('E2E Money Loop', () => {
         by: ['currency', 'entryType'],
         where: {
           advertiserId,
-          entryType: { in: ['credit', 'debit', 'refund'] },
+          entryType: { in: ['credit', 'debit', 'refund', 'reversal'] },
           status: 'confirmed',
         },
         _sum: { amountMinor: true },

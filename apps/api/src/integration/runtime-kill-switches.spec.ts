@@ -70,7 +70,7 @@ describe('Runtime Kill Switches', () => {
     runtimeConfig = app.get(RuntimeConfigService);
     await cleanDb(prisma);
 
-    const adminPasswordHash = await bcrypt.hash('Password123!', 12);
+    const adminPasswordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'admin@ateva.com',
@@ -106,7 +106,7 @@ describe('Runtime Kill Switches', () => {
   beforeAll(async () => {
     const adminRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'admin@ateva.com', password: 'Password123!' })
+      .send({ email: 'admin@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
     adminToken = adminRes.body.accessToken;
   });
@@ -121,7 +121,7 @@ describe('Runtime Kill Switches', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'dev-kill@ateva.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.DEVELOPER,
           name: 'Kill Switch Dev',
           country: 'US',
@@ -132,7 +132,7 @@ describe('Runtime Kill Switches', () => {
 
       const devRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'dev-kill@ateva.com', password: 'Password123!' })
+        .send({ email: 'dev-kill@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       devToken = devRes.body.accessToken;
 
@@ -146,7 +146,7 @@ describe('Runtime Kill Switches', () => {
         .post('/api/v1/auth/signup')
         .send({
           email: 'adv-kill@ateva.com',
-          password: 'Password123!',
+          password: 'Ateva-Fixture-Pass9!',
           role: UserRole.ADVERTISER,
           name: 'Kill Switch Advertiser',
           country: 'US',
@@ -157,7 +157,7 @@ describe('Runtime Kill Switches', () => {
 
       const advRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
-        .send({ email: 'adv-kill@ateva.com', password: 'Password123!' })
+        .send({ email: 'adv-kill@ateva.com', password: 'Ateva-Fixture-Pass9!' })
         .expect(200);
       advertiserToken = advRes.body.accessToken;
 

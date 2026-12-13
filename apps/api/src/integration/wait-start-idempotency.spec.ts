@@ -70,7 +70,7 @@ describe('wait-start idempotency ordering (P1 #20)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: 'wait-idem-dev@test.com',
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.DEVELOPER,
         name: 'Wait Idem Dev',
         country: 'US',
