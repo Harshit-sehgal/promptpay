@@ -59,12 +59,30 @@ function createPemKeyPair(): PemKeyPair {
   };
 }
 
+const REQUIRED_STRING_FIELDS = [
+  'userId',
+  'deviceId',
+  'sessionId',
+  'waitStateId',
+  'attestationSessionId',
+  'nonce',
+] as const;
+
 function assertInput(input: SimulatorInput): void {
-  for (const [name, value] of Object.entries(input)) {
-    if (name === 'durationMs' || name === 'startedAtMs') continue;
-    if (typeof value !== 'string' || value.length === 0) {
+  for (const name of REQUIRED_STRING_FIELDS) {
+    const value = input[name];
+    if (typeof value !== 'string' || value.trim().length === 0) {
       throw new Error(`Simulator input ${name} must be a non-empty string`);
     }
+  }
+  for (const name of ['provider', 'eventId'] as const) {
+    const value = input[name];
+    if (value !== undefined && (typeof value !== 'string' || value.trim().length === 0)) {
+      throw new Error(`Simulator input ${name} must be a non-empty string`);
+    }
+  }
+  if (input.startedAtMs !== undefined && !Number.isFinite(input.startedAtMs)) {
+    throw new Error('Simulator startedAtMs must be a finite number');
   }
   const duration = input.durationMs ?? 5_000;
   if (!Number.isSafeInteger(duration) || duration <= 0 || duration > MAX_DURATION_MS) {

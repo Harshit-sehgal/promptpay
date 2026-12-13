@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@ateva/db';
-import { PAYOUT, primaryCurrency } from '@ateva/shared';
+import { payoutMinimumMinor, primaryCurrency } from '@ateva/shared';
 
 import { safeDisplayDestination } from '../common/utils/payout-encryption';
 import { PrismaService } from '../config/prisma.service';
@@ -78,16 +78,13 @@ export class PayoutSummaryTrait {
           'confirmedEarnings',
           [],
         ),
-        safe(
-          () =>
-            this.prisma.earningsLedger.groupBy({
-              by: ['currency'],
-              where: { userId, status: 'confirmed', entryType: 'debit' },
-              _sum: { amountMinor: true },
-            }),
-          'confirmedDebits',
-          [],
-        ),
+        // Do NOT degrade confirmedDebits: a DB failure here would hide recovery
+        // debt and overstate withdrawable balance.
+        this.prisma.earningsLedger.groupBy({
+          by: ['currency'],
+          where: { userId, status: 'confirmed', entryType: 'debit' },
+          _sum: { amountMinor: true },
+        }),
         // NOTE: this slice is intentionally NOT wrapped in `safe(...)`.
         // A transient failure here must THROW (rejecting the whole
         // `Promise.all`, surfacing as a 500) rather than falling back to a
@@ -165,7 +162,7 @@ export class PayoutSummaryTrait {
       })),
       availableBalanceMinor: availableBalanceByCurrency[currency] ?? 0n,
       availableBalanceByCurrency,
-      minimumThresholdMinor: BigInt(PAYOUT.MINIMUM_THRESHOLD_MINOR),
+      minimumThresholdMinor: payoutMinimumMinor(currency),
       currency,
       requiresTwoFactorForPayout: this.config.get<string>('PAYOUT_REQUIRE_2FA') === 'true',
       twoFactorEnabled: userSecurity?.twoFactorEnabled ?? false,

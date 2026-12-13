@@ -4,6 +4,7 @@ import { LRUCache } from 'lru-cache';
 import semver from 'semver';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Logger,
   NotFoundException,
@@ -14,6 +15,7 @@ import { ToolTypeEnum } from '@ateva/db';
 import { PROHIBITED_DATA_FIELDS, verifySignature } from '@ateva/shared';
 
 import { AuditService } from '../audit/audit.service';
+import { normalizeAuthEmail } from '../auth/email-normalization';
 import { GoogleTokenVerifier } from '../auth/strategies/google-token-verifier';
 import { getAdvertiserBalance } from '../common/utils/advertiser-balance';
 import { privacyPseudonym } from '../common/utils/privacy-hash';
@@ -334,11 +336,10 @@ export class ExtensionDeviceReportTrait {
         );
       }
       const googlePayload = await this.googleVerifier.verifyRecent(dto.recoveryGoogleIdToken);
-      if (
-        !googlePayload.email_verified ||
-        googlePayload.sub !== user.googleId ||
-        googlePayload.email !== user.email
-      ) {
+      const emailMismatch =
+        normalizeAuthEmail(googlePayload.email) !== normalizeAuthEmail(user.email);
+      const subMismatch = googlePayload.sub !== user.googleId;
+      if (!googlePayload.email_verified || subMismatch || emailMismatch) {
         await this.audit.log({
           actorId: userId,
           actorRole: 'developer',
@@ -347,8 +348,9 @@ export class ExtensionDeviceReportTrait {
           targetId: deviceId,
           afterSnap: {
             reason: 'google_mismatch',
-            googleSub: googlePayload.sub,
-            googleEmail: googlePayload.email,
+            subMismatch,
+            emailMismatch,
+            emailVerified: googlePayload.email_verified,
           },
         });
         throw new UnauthorizedException('Google re-authentication failed');
@@ -503,6 +505,26 @@ export class ExtensionDeviceReportTrait {
     // Now wrap in try/catch for P2002: the DB unique is the floor.
     // ReverseEarnings is already idempotent (deterministic reversal-key
     // upsert), so money is safe regardless.
+    const inFlightAllocations = this.prisma.payoutAllocation?.count
+      ? await this.prisma.payoutAllocation.count({
+          where: {
+            payoutRequest: { status: 'processing' },
+            earningsEntry: { impressionId: impression.id, entryType: 'credit' },
+          },
+        })
+      : 0;
+    if (inFlightAllocations > 0) {
+      throw new ConflictException(
+        'Impression earnings are locked by an in-flight payout; try again after the payout settles',
+      );
+    }
+
+    const paidCredits = this.prisma.earningsLedger?.count
+      ? await this.prisma.earningsLedger.count({
+          where: { impressionId: impression.id, entryType: 'credit', status: 'paid' },
+        })
+      : 0;
+
     let report = await this.prisma.adReport.findUnique({
       where: { impressionId_userId: { impressionId: impression.id, userId } },
     });
@@ -540,12 +562,25 @@ export class ExtensionDeviceReportTrait {
         }
       }
     }
-    // Always attempt the deterministic reversal. A reported-but-never-billed
-    // impression has no forward ledger rows, making this a safe no-op. Paid
-    // developer entries remain immutable
-    // (matureEarnings already moved them past reversal) — those require a
-    // separate claw-back flow documented in the ledger; the surface here
-    // reports `paidSkipped` so the caller/operator knows money already left.
+    if (paidCredits > 0) {
+      // Do not allow self-service reportAd to auto-refund already-paid impressions;
+      // route to operator review so recovery debt cannot be abused.
+      this.logger.warn(
+        `reportAd: ${paidCredits} paid earnings entry(ies) for impression ${impression.id} queued for operator review`,
+      );
+      void this.audit.log({
+        actorId: userId,
+        actorRole: 'developer',
+        action: 'report_ad_paid_review',
+        targetType: 'impression',
+        targetId: impression.id,
+        afterSnap: { reason: dto.reason, paidCredits },
+      });
+      return report;
+    }
+    // Always attempt the deterministic reversal for unpaid impressions. A
+    // reported-but-never-billed impression has no forward ledger rows, making this
+    // a safe no-op.
     const result = await this.ledger.reverseEarnings(
       { impressionId: impression.id },
       `User-reported ad: ${dto.reason}`,

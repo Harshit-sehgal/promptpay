@@ -77,12 +77,14 @@
         "ateva.adsEnabled": {
           "type": "boolean",
           "default": false,
-          "description": "Show ads during opted-in AI wait telemetry"
+          "description": "Show ads during opted-in AI wait telemetry",
+          "scope": "machine"
         },
         "ateva.waitTelemetryEnabled": {
           "type": "boolean",
           "default": false,
-          "description": "Send detected AI wait-state telemetry to Ateva. Disabled by default; enable only after reviewing the privacy notice."
+          "description": "Send detected AI wait-state telemetry to Ateva. Disabled by default; enable only after reviewing the privacy notice.",
+          "scope": "machine"
         },
         "ateva.attestationProvider": {
           "type": "string",
@@ -101,7 +103,8 @@
           "default": 6,
           "minimum": 1,
           "maximum": 12,
-          "description": "Maximum ads shown per hour"
+          "description": "Maximum ads shown per hour",
+          "scope": "machine"
         },
         "ateva.inactivityTimeoutMs": {
           "type": "number",
@@ -113,19 +116,22 @@
         "ateva.quietMode.enabled": {
           "type": "boolean",
           "default": false,
-          "description": "Enable quiet hours — no ads shown during specified times"
+          "description": "Enable quiet hours — no ads shown during specified times",
+          "scope": "machine"
         },
         "ateva.quietMode.start": {
           "type": "string",
           "default": "22:00",
           "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-          "description": "Quiet hours start time (HH:MM, 24h)"
+          "description": "Quiet hours start time (HH:MM, 24h)",
+          "scope": "machine"
         },
         "ateva.quietMode.end": {
           "type": "string",
           "default": "08:00",
           "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-          "description": "Quiet hours end time (HH:MM, 24h)"
+          "description": "Quiet hours end time (HH:MM, 24h)",
+          "scope": "machine"
         },
         "ateva.apiUrl": {
           "type": "string",
@@ -216,7 +222,9 @@
         "ateva.apiUrl",
         "ateva.attestationProvider",
         "ateva.attestationProviderUrl",
-        "ateva.environmentKind"
+        "ateva.environmentKind",
+        "ateva.waitTelemetryEnabled",
+        "ateva.adsEnabled"
       ]
     }
   }

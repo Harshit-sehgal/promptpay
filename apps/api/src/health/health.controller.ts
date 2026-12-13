@@ -324,7 +324,7 @@ export class HealthController {
           SUM(
             CASE
               WHEN "entryType" = 'debit' AND "status" IN ('confirmed', 'paid') THEN "amountMinor"
-              WHEN "entryType" IN ('refund', 'reversal') AND "status" IN ('confirmed', 'paid') THEN -"amountMinor"
+              WHEN "entryType" = 'reversal' AND "status" = 'confirmed' THEN -"amountMinor"
               ELSE 0
             END
           )::bigint AS amount
@@ -369,18 +369,32 @@ export class HealthController {
           )::bigint AS amount
         FROM "platform_ledger"
         GROUP BY "currency"
+      ),
+      referral_bonus AS (
+        SELECT
+          "currency",
+          SUM(
+            CASE
+              WHEN "entryType" = 'credit' AND "bucket" = 'referral_bonus' AND "status" = 'confirmed' THEN "amountMinor"
+              WHEN "entryType" = 'reversal' AND "bucket" = 'referral_bonus' AND "status" = 'confirmed' THEN -"amountMinor"
+              ELSE 0
+            END
+          )::bigint AS amount
+        FROM "platform_ledger"
+        GROUP BY "currency"
       )
       SELECT
-        COALESCE(a."currency", e."currency", pf."currency", fr."currency") AS "currency",
+        COALESCE(a."currency", e."currency", pf."currency", fr."currency", rb."currency") AS "currency",
         COALESCE(a.amount, 0)::bigint AS "netAdvertiserSpendMinor",
         COALESCE(e.amount, 0)::bigint AS "netEarningsMinor",
         COALESCE(pf.amount, 0)::bigint AS "netPlatformFeeMinor",
         COALESCE(fr.amount, 0)::bigint AS "netReserveMinor",
-        (COALESCE(a.amount, 0) - (COALESCE(e.amount, 0) + COALESCE(pf.amount, 0) + COALESCE(fr.amount, 0)))::bigint AS "discrepancyMinor"
+        (COALESCE(a.amount, 0) - (COALESCE(e.amount, 0) + COALESCE(pf.amount, 0) + COALESCE(fr.amount, 0) - COALESCE(rb.amount, 0)))::bigint AS "discrepancyMinor"
       FROM advertiser_spend a
       FULL OUTER JOIN earnings e ON a."currency" = e."currency"
-      FULL OUTER JOIN platform_fee pf ON a."currency" = pf."currency"
-      FULL OUTER JOIN fraud_reserve fr ON a."currency" = fr."currency"
+      FULL OUTER JOIN platform_fee pf ON COALESCE(a."currency", e."currency") = pf."currency"
+      FULL OUTER JOIN fraud_reserve fr ON COALESCE(a."currency", e."currency", pf."currency") = fr."currency"
+      FULL OUTER JOIN referral_bonus rb ON COALESCE(a."currency", e."currency", pf."currency", fr."currency") = rb."currency"
       ORDER BY "currency" ASC
     `;
 

@@ -172,7 +172,7 @@ export class AuthCoreTrait {
         iss: this.config.get<string>('JWT_ISSUER', 'ateva'),
         aud: 'signup-invite',
       },
-      { algorithm: 'RS256', expiresIn: '24h' },
+      { algorithm: 'RS256', expiresIn: '24h', ...this.primaryKeyIdOption() },
     );
     const result = await this.email.sendSignupInvite(email, token, intent);
     if (!result.delivered) {
@@ -197,8 +197,7 @@ export class AuthCoreTrait {
    */
   private async verifySignupInvite(token: string, email: string, strict: boolean) {
     try {
-      const payload = await this.jwt.verifyAsync<SignupInvitePayload>(token, {
-        algorithms: ['RS256'],
+      const payload = await this.verifyAuthJwt<SignupInvitePayload>(token, {
         issuer: this.config.get<string>('JWT_ISSUER', 'ateva'),
         audience: 'signup-invite',
       });
@@ -356,6 +355,22 @@ export class AuthCoreTrait {
             },
           });
         }
+        // Handle referral if provided
+        if (dto.referrerCode) {
+          const normalizedReferrerCode = dto.referrerCode.trim().toUpperCase();
+          const referrer = await tx.user.findUnique({
+            where: { referralCode: normalizedReferrerCode },
+          });
+          if (referrer && referrer.id !== createdUser.id) {
+            await tx.referral.create({
+              data: {
+                referrerId: referrer.id,
+                referredId: createdUser.id,
+                code: `ref_${createdUser.id.slice(0, 8)}_${Date.now()}`,
+              },
+            });
+          }
+        }
         const consentRows = await this.createSignupConsentRecords(
           tx,
           createdUser,
@@ -393,9 +408,7 @@ export class AuthCoreTrait {
   async refresh(token: string) {
     let payload: TokenPayload;
     try {
-      payload = await this.jwt.verifyAsync<TokenPayload>(token, {
-        secret: this.publicKey,
-        algorithms: ['RS256'],
+      payload = await this.verifyAuthJwt<TokenPayload>(token, {
         issuer: this.config.get<string>('JWT_ISSUER', 'ateva'),
         audience: this.config.get<string>('JWT_AUDIENCE', 'ateva-client'),
       });

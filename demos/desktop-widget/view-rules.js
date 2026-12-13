@@ -13,10 +13,13 @@ function isPresent(o) {
   return Boolean(o.visible) && !o.locked && o.idleS < RULES.idleLimitS;
 }
 
+const isValidRecentView = (t, nowMs) =>
+  typeof t === 'number' && Number.isFinite(t) && t <= nowMs && nowMs - t < 3600_000;
+
 /** `viewTimes`: views already counted (ms timestamps), e.g. restored after a restart. */
 function initialState(nowMs, viewTimes = []) {
-  const recent = (Array.isArray(viewTimes) ? viewTimes : []).filter(
-    (t) => typeof t === 'number' && nowMs - t < 3600_000,
+  const recent = (Array.isArray(viewTimes) ? viewTimes : []).filter((t) =>
+    isValidRecentView(t, nowMs),
   );
   // A view counted less than one slot ago (then the app restarted) still owns this slot.
   const counted = recent.some((t) => nowMs - t < RULES.rotateS * 1000);
@@ -28,7 +31,7 @@ function initialState(nowMs, viewTimes = []) {
  * that earns a view.
  */
 function step(state, o, nowMs) {
-  const s = { ...state, viewTimes: state.viewTimes.filter((t) => nowMs - t < 3600_000) };
+  const s = { ...state, viewTimes: state.viewTimes.filter((t) => isValidRecentView(t, nowMs)) };
   let qualified = false;
 
   if (nowMs - s.cardStartMs >= RULES.rotateS * 1000) {

@@ -131,10 +131,6 @@ export class PayoutCronService implements OnApplicationBootstrap, OnModuleDestro
    * Find all processing payouts with a checkable provider and poll their status.
    */
   async pollProcessingPayouts(): Promise<{ checked: number; completed: number; failed: number }> {
-    if (!(await this.runtimeConfig.isAutoPayoutProcessingEnabled())) {
-      this.logger.log('Automatic payout processing is disabled — skipping poll');
-      return { checked: 0, completed: 0, failed: 0 };
-    }
     if (this.pollInFlight) {
       this.logger.warn('Payout status polling already in flight — skipping overlapping poll');
       return { checked: 0, completed: 0, failed: 0 };
@@ -155,8 +151,13 @@ export class PayoutCronService implements OnApplicationBootstrap, OnModuleDestro
         return { checked: 0, completed: 0, failed: 0 };
       }
       // Durable retry for a paid payout whose referral side-effect failed
-      // after the payout transaction committed.
+      // after the payout transaction committed. Runs even when auto-payout
+      // polling is disabled so manual payouts still settle referrals.
       await this.referral.reconcilePendingReferralRewards(this.BATCH_SIZE);
+      if (!(await this.runtimeConfig.isAutoPayoutProcessingEnabled())) {
+        this.logger.log('Automatic payout processing is disabled — skipping poll');
+        return { checked: 0, completed: 0, failed: 0 };
+      }
       // Find processing payouts that were claimed at least STALL_THRESHOLD_MS ago
       // (avoid re-checking payouts that were just submitted by processPayout)
       // `approvedAmountMinor` and `currency` are selected specifically to feed
@@ -198,13 +199,21 @@ export class PayoutCronService implements OnApplicationBootstrap, OnModuleDestro
         );
         const ageMs = processedAt ? Date.now() - processedAt.getTime() : 0;
 
-        // Fence-age alert (existing P1.25 behaviour).
-        if (ageMs > FENCE_AGE_THRESHOLD_MS) {
+        // Fence-age alert applies only when this payout currently holds the
+        // account's initiation fence.
+        if (
+          payout.payoutAccount.initiationPayoutId === payout.id &&
+          ageMs > FENCE_AGE_THRESHOLD_MS
+        ) {
           this.metrics.recordRetainedPayoutFence();
           this.alerts.alertPayoutFenceAge({ payoutId: payout.id, ageMs });
         }
 
-        const providerTxId = payout.transactions[0]?.providerTxId ?? undefined;
+        const rawTxId = payout.transactions[0]?.providerTxId ?? undefined;
+        // Ambiguous initiation stores an internal placeholder (`initiate_pending_*`);
+        // treat it as absent so external-reference reconciliation runs.
+        const providerTxId =
+          rawTxId && !rawTxId.startsWith('initiate_pending_') ? rawTxId : undefined;
         const escalateNow = ageMs > this.ESCALATION_AGE_MS && payout.escalatedAt == null;
         if (escalateNow) {
           this.alerts.alertPayoutEscalation({
@@ -242,15 +251,14 @@ export class PayoutCronService implements OnApplicationBootstrap, OnModuleDestro
           // external reference (payoutRequestId) when the provider supports it
           // (P1.10). If the provider resolves the payout we act immediately.
           const refProvider = this.payoutService.getProvider(payout.payoutAccount.provider);
-          const refFn = refProvider?.checkStatusByReference;
-          if (refFn) {
+          if (refProvider?.checkStatusByReference) {
             try {
               const refStatus = await providerBreaker.call(
                 `checkStatusByRef:${payout.payoutAccount.provider}`,
                 () =>
                   withTimeout(
                     () =>
-                      refFn(payout.id, {
+                      refProvider.checkStatusByReference!(payout.id, {
                         destination: this.decryptDest(
                           payout.payoutAccount.destination,
                           payout.payoutAccount,

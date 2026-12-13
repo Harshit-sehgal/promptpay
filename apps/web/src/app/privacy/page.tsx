@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { LegalDocument, LegalHeading } from '@/components/legal-document';
 import api from '@/lib/api/client';
 import { useAuth } from '@/lib/auth-context';
+import { getRequiredConsentVersions } from '@/lib/consent-versions';
 import { readLocal, writeLocal } from '@/lib/safe-storage';
 
 // Decision (A-009): server-side anonymous consent is intentionally NOT
@@ -24,7 +25,7 @@ export default function PrivacyPage() {
 
   const loadCurrentCcpaVersion = useCallback(async () => {
     if (ccpaVersion) return ccpaVersion;
-    const { data } = await api.get<Record<string, string>>('/consent/required-versions');
+    const data = await getRequiredConsentVersions();
     const version = data.privacy_policy ?? data.marketing_cookies;
     if (!version) {
       throw new Error('No current privacy policy version is available');

@@ -21,13 +21,11 @@ export class UpdateSettingsDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsBoolean()
-  @Type(() => Boolean)
   adsEnabled?: boolean;
 
   @ApiProperty({ required: false, description: 'Explicit consent for minimized wait telemetry.' })
   @IsOptional()
   @IsBoolean()
-  @Type(() => Boolean)
   waitTelemetryEnabled?: boolean;
 
   @ApiProperty({ required: false, maxLength: 64 })
@@ -39,7 +37,6 @@ export class UpdateSettingsDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsBoolean()
-  @Type(() => Boolean)
   quietMode?: boolean;
 
   @ApiProperty({ required: false })

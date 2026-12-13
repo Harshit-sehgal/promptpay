@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 
 import { backgroundJobsEnabled } from '../common/utils/background-jobs';
@@ -14,7 +15,7 @@ export type AdOpportunityExpiryResult = { acquired: boolean; expired: number };
 @Injectable()
 export class AdOpportunityExpiryCron implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AdOpportunityExpiryCron.name);
-  private readonly ownerId = `ad-opportunity-expiry:${process.pid}`;
+  private readonly ownerId = `ad-opportunity-expiry:${randomUUID()}`;
   private readonly intervalMs = clampInterval(process.env.AD_OPPORTUNITY_EXPIRY_INTERVAL_MS);
   private intervalId?: NodeJS.Timeout;
   private running = false;

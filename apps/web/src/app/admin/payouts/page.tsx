@@ -12,6 +12,7 @@ import {
   formatRelativeTime,
   humanizeEnum,
 } from '@/lib/format';
+import { formatPayoutProvider } from '@/lib/payout-provider';
 
 import {
   authoritativePayoutAmountMinor,
@@ -47,6 +48,13 @@ type PayoutAccountAction = {
 
 function normalizePayouts(data: PendingPayoutsResponse): PendingPayout[] {
   return Array.isArray(data) ? data : data.payouts || [];
+}
+
+function toLocalDateTimeInputValue(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
 }
 
 export default function AdminPayoutsPage() {
@@ -120,7 +128,7 @@ export default function AdminPayoutsPage() {
     setReconcileModalFor(p);
     setReconcileProviderTxId('');
     setReconcileAmount(minorToMajorInputValue(authoritativePayoutAmountMinor(p), p.currency));
-    setReconcilePaidAt(new Date().toISOString().slice(0, 16));
+    setReconcilePaidAt(toLocalDateTimeInputValue(new Date()));
   };
 
   const handleReconcile = async () => {
@@ -300,7 +308,8 @@ export default function AdminPayoutsPage() {
                     </p>
                     <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--copy)]">
                       <span>
-                        via {p.payoutAccount.provider}, {p.payoutAccount.destination}
+                        via {formatPayoutProvider(p.payoutAccount.provider)},{' '}
+                        {p.payoutAccount.destination}
                       </span>
                       {p.payoutAccount.isVerified === false && (
                         <span className="font-semibold text-[var(--ink)]">· unverified</span>
@@ -332,6 +341,7 @@ export default function AdminPayoutsPage() {
                     </button>
                     {p.status !== 'processing' && (
                       <button
+                        type="button"
                         onClick={() => setRejectModalFor(p)}
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--secondary dash-btn--sm"
@@ -341,6 +351,7 @@ export default function AdminPayoutsPage() {
                     )}
                     {p.payoutAccount.isVerified === false && (
                       <button
+                        type="button"
                         onClick={() => handleVerifyAccount(p)}
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--primary dash-btn--sm"
@@ -350,6 +361,7 @@ export default function AdminPayoutsPage() {
                     )}
                     {(p.status === 'requested' || p.status === 'under_review') && (
                       <button
+                        type="button"
                         onClick={() => openApproveModal(p)}
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--primary dash-btn--sm"
@@ -359,6 +371,7 @@ export default function AdminPayoutsPage() {
                     )}
                     {p.status === 'approved' && (
                       <button
+                        type="button"
                         onClick={() => handleProcess(p.id)}
                         disabled={processing === p.id || p.payoutAccount.isFrozen}
                         title={
@@ -373,6 +386,7 @@ export default function AdminPayoutsPage() {
                     )}
                     {p.status === 'processing' && (
                       <button
+                        type="button"
                         onClick={() => handleMarkPaid(p)}
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--primary dash-btn--sm"
@@ -382,6 +396,7 @@ export default function AdminPayoutsPage() {
                     )}
                     {p.status === 'processing' && (
                       <button
+                        type="button"
                         onClick={() => openReconcileModal(p)}
                         disabled={processing === p.id}
                         className="dash-btn dash-btn--secondary dash-btn--sm"
@@ -429,7 +444,7 @@ export default function AdminPayoutsPage() {
                 : 'Unfreeze payout account'}
             </h3>
             <p className="mb-1 text-sm text-[var(--copy)]">
-              {accountAction.payout.payoutAccount.provider},{' '}
+              {formatPayoutProvider(accountAction.payout.payoutAccount.provider)},{' '}
               {accountAction.payout.payoutAccount.destination}
             </p>
             <p className="dash-code mb-4 text-xs text-[var(--muted)]">
@@ -484,10 +499,13 @@ export default function AdminPayoutsPage() {
           setRejectModalFor(null);
           setRejectReason('');
         }}
+        labelledBy="reject-payout-title"
       >
         {rejectModalFor && (
           <>
-            <h3 className="mb-2 font-semibold text-[var(--ink)]">Reject payout</h3>
+            <h3 id="reject-payout-title" className="mb-2 font-semibold text-[var(--ink)]">
+              Reject payout
+            </h3>
             <p className="mb-4 text-sm text-[var(--copy)]">
               Reject{' '}
               <span className="text-[var(--ink)]">
@@ -495,7 +513,11 @@ export default function AdminPayoutsPage() {
               </span>
               ?
             </p>
+            <label htmlFor="reject-payout-reason" className="sr-only">
+              Rejection reason
+            </label>
             <textarea
+              id="reject-payout-reason"
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="Reason (shown to the developer)"
@@ -505,6 +527,7 @@ export default function AdminPayoutsPage() {
             />
             <div className="flex items-center justify-end gap-3">
               <button
+                type="button"
                 onClick={() => {
                   setRejectModalFor(null);
                   setRejectReason('');
@@ -514,6 +537,7 @@ export default function AdminPayoutsPage() {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleReject}
                 disabled={!rejectReason.trim() || processing === rejectModalFor.id}
                 className="dash-btn dash-btn--danger dash-btn--md"
@@ -532,10 +556,13 @@ export default function AdminPayoutsPage() {
           setApproveModalFor(null);
           setApproveAmount('');
         }}
+        labelledBy="approve-payout-title"
       >
         {approveModalFor && (
           <>
-            <h3 className="mb-2 font-semibold text-[var(--ink)]">Approve payout</h3>
+            <h3 id="approve-payout-title" className="mb-2 font-semibold text-[var(--ink)]">
+              Approve payout
+            </h3>
             <p className="mb-4 text-sm text-[var(--copy)]">
               Requested{' '}
               <span className="text-[var(--ink)]">
@@ -544,10 +571,11 @@ export default function AdminPayoutsPage() {
               . Leave the amount blank to approve the full requested amount, or enter a lower amount
               for a partial approval.
             </p>
-            <label className="mb-1 block text-xs">
+            <label htmlFor="approve-payout-amount" className="mb-1 block text-xs">
               Approved amount ({approveModalFor.currency})
             </label>
             <input
+              id="approve-payout-amount"
               type="number"
               step={minorToMajorInputValue(1n, approveModalFor.currency)}
               min={minorToMajorInputValue(1n, approveModalFor.currency)}
@@ -561,6 +589,7 @@ export default function AdminPayoutsPage() {
             />
             <div className="flex items-center justify-end gap-3">
               <button
+                type="button"
                 onClick={() => {
                   setApproveModalFor(null);
                   setApproveAmount('');
@@ -570,6 +599,7 @@ export default function AdminPayoutsPage() {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleApproveWithAmount}
                 disabled={processing === approveModalFor.id}
                 className="dash-btn dash-btn--primary dash-btn--md"
@@ -590,10 +620,13 @@ export default function AdminPayoutsPage() {
           setReconcileAmount('');
           setReconcilePaidAt('');
         }}
+        labelledBy="reconcile-payout-title"
       >
         {reconcileModalFor && (
           <>
-            <h3 className="mb-2 font-semibold text-[var(--ink)]">Manual reconciliation</h3>
+            <h3 id="reconcile-payout-title" className="mb-2 font-semibold text-[var(--ink)]">
+              Manual reconciliation
+            </h3>
             <p className="mb-4 text-sm text-[var(--copy)]">
               Record an external provider payment for{' '}
               <span className="text-[var(--ink)]">
@@ -603,8 +636,11 @@ export default function AdminPayoutsPage() {
             </p>
             <div className="mb-4 space-y-3">
               <div>
-                <label className="mb-1 block text-xs">Provider transaction id</label>
+                <label htmlFor="reconcile-provider-tx" className="mb-1 block text-xs">
+                  Provider transaction id
+                </label>
                 <input
+                  id="reconcile-provider-tx"
                   value={reconcileProviderTxId}
                   onChange={(e) => setReconcileProviderTxId(e.target.value)}
                   placeholder="txn_…"
@@ -612,10 +648,11 @@ export default function AdminPayoutsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs">
+                <label htmlFor="reconcile-paid-amount" className="mb-1 block text-xs">
                   Paid amount ({reconcileModalFor.currency})
                 </label>
                 <input
+                  id="reconcile-paid-amount"
                   type="number"
                   step={minorToMajorInputValue(1n, reconcileModalFor.currency)}
                   min={minorToMajorInputValue(1n, reconcileModalFor.currency)}
@@ -629,8 +666,11 @@ export default function AdminPayoutsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs">Paid at</label>
+                <label htmlFor="reconcile-paid-at" className="mb-1 block text-xs">
+                  Paid at
+                </label>
                 <input
+                  id="reconcile-paid-at"
                   type="datetime-local"
                   value={reconcilePaidAt}
                   onChange={(e) => setReconcilePaidAt(e.target.value)}
@@ -640,6 +680,7 @@ export default function AdminPayoutsPage() {
             </div>
             <div className="flex items-center justify-end gap-3">
               <button
+                type="button"
                 onClick={() => {
                   setReconcileModalFor(null);
                   setReconcileProviderTxId('');
@@ -651,6 +692,7 @@ export default function AdminPayoutsPage() {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleReconcile}
                 disabled={processing === reconcileModalFor.id}
                 className="dash-btn dash-btn--primary dash-btn--md"

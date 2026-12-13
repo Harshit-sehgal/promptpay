@@ -65,9 +65,13 @@ export class AdvertiserCampaignTrait {
     if (dto.budget && dto.currency && dto.currency.trim().toUpperCase() !== dto.budget.currency) {
       throw new BadRequestException('currency must match budget.currency when both are supplied');
     }
-    assertSameCurrency(bidMoney, budgetMoney);
-    validatePositiveMoney(bidMoney);
-    validatePositiveMoney(budgetMoney);
+    try {
+      assertSameCurrency(bidMoney, budgetMoney);
+      validatePositiveMoney(bidMoney);
+      validatePositiveMoney(budgetMoney);
+    } catch (err: unknown) {
+      throw new BadRequestException(err instanceof Error ? err.message : 'Invalid monetary input');
+    }
     const currency = bidMoney.currency;
     // Validate budget against the PER-CURRENCY policy (#5). The old global
     // MIN_CAMPAIGN_BUDGET_MINOR/MAX_CAMPAIGN_BUDGET_MINOR constants represent a
@@ -413,26 +417,26 @@ export class AdvertiserCampaignTrait {
     }
     const effectiveBid = dto.bidAmountMinor ?? campaign.bidAmountMinor;
     const effectiveBudget = dto.budgetTotalMinor ?? campaign.budgetTotalMinor;
-    if (dto.budgetTotalMinor !== undefined) {
+    if (dto.budgetTotalMinor !== undefined || dto.currency !== undefined) {
       const minBudget = campaignMinimumBudgetMinor(validationCurrency);
       const maxBudget = campaignMaximumBudgetMinor(validationCurrency);
-      if (dto.budgetTotalMinor < minBudget) {
+      if (effectiveBudget < minBudget) {
         throw new BadRequestException(
           `Minimum budget is ${formatMinorUnits(minBudget, validationCurrency)} (${validationCurrency})`,
         );
       }
-      if (dto.budgetTotalMinor > maxBudget) {
+      if (effectiveBudget > maxBudget) {
         throw new BadRequestException(
           `Maximum budget is ${formatMinorUnits(maxBudget, validationCurrency)} (${validationCurrency})`,
         );
       }
     }
-    if (dto.bidAmountMinor !== undefined) {
-      if (dto.bidAmountMinor <= 0n) {
+    if (dto.bidAmountMinor !== undefined || dto.currency !== undefined) {
+      if (effectiveBid <= 0n) {
         throw new BadRequestException('Bid amount must be positive');
       }
       const minBid = campaignMinimumBidMinor(validationCurrency);
-      if (dto.bidAmountMinor < minBid) {
+      if (effectiveBid < minBid) {
         throw new BadRequestException(
           `Minimum bid is ${formatMinorUnits(minBid, validationCurrency)} (${validationCurrency})`,
         );

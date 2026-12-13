@@ -10,6 +10,7 @@ const readFileSyncMock = vi.hoisted(() => vi.fn());
 const writeFileSyncMock = vi.hoisted(() => vi.fn());
 const renameSyncMock = vi.hoisted(() => vi.fn());
 const chmodSyncMock = vi.hoisted(() => vi.fn());
+const unlinkSyncMock = vi.hoisted(() => vi.fn());
 
 vi.mock('keytar', () => ({
   default: keytarMock,
@@ -24,6 +25,12 @@ vi.mock('fs', async () => {
     writeFileSync: writeFileSyncMock,
     renameSync: renameSyncMock,
     chmodSync: chmodSyncMock,
+    unlinkSync: (...args: Parameters<typeof actual.unlinkSync>) => {
+      unlinkSyncMock(...args);
+      if (String(args[0]).endsWith('.installation.lock')) {
+        return actual.unlinkSync(...args);
+      }
+    },
   };
 });
 
@@ -35,8 +42,17 @@ vi.mock('os', async () => {
   };
 });
 
+vi.mock('./agent-spool', async () => {
+  const actual = (await vi.importActual('./agent-spool')) as typeof import('./agent-spool');
+  return {
+    ...actual,
+    clearAgentTelemetry: vi.fn(),
+  };
+});
+
 import {
   assertInsecureSecretStoreAllowed,
+  clearCredentials,
   getCredentials,
   getOrCreateInstallationId,
 } from './credentials';
@@ -260,5 +276,34 @@ describe('insecure secret-store fail-closed default', () => {
         assertInsecureSecretStoreAllowed({ ATEVA_ALLOW_INSECURE_SECRET_STORE: value }),
       ).toThrow();
     }
+  });
+});
+
+describe('clearCredentials', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('awaits asynchronous keychain deletion for both device secret and tokens before resolving', async () => {
+    const deleteResolvers: Array<() => void> = [];
+    keytarMock.deletePassword.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          deleteResolvers.push(resolve);
+        }),
+    );
+
+    let finished = false;
+    const promise = clearCredentials().then(() => {
+      finished = true;
+    });
+
+    await vi.waitFor(() => expect(keytarMock.deletePassword).toHaveBeenCalledTimes(2));
+    expect(finished).toBe(false);
+
+    deleteResolvers.forEach((r) => r());
+    await promise;
+    expect(finished).toBe(true);
+    expect(unlinkSyncMock).toHaveBeenCalled();
   });
 });

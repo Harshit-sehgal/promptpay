@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner, StatusBadge } from '@/components';
 import { ActionLink, Notice, PageHeader, Panel, Pill, Stat } from '@/components/dash';
+import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { advertiserApi } from '@/lib/api/services';
 import {
@@ -54,14 +55,17 @@ export default function AdvertiserCampaignsPage() {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Campaign | null>(null);
   const [page, setPage] = useState(1);
   const [limit] = useState(20);
+  const refreshRequestIdRef = useRef(0);
 
   const isActionLoading = (action: 'pause' | 'resume' | 'archive', id: string) =>
     actionLoading === `${action}:${id}`;
   const isCampaignBusy = (id: string) => actionLoading?.endsWith(`:${id}`) ?? false;
 
   const refresh = useCallback(async () => {
+    const requestId = ++refreshRequestIdRef.current;
     setLoading(true);
     try {
       // A-074: use the bounded, paginated campaign list endpoint instead of
@@ -71,6 +75,7 @@ export default function AdvertiserCampaignsPage() {
         limit,
         status: statusFilter || undefined,
       });
+      if (refreshRequestIdRef.current !== requestId) return;
       const total = res.data.total ?? 0;
       setData({ campaigns: res.data.campaigns || [], total });
       // A fresh list means the last failure no longer describes the page.
@@ -78,9 +83,10 @@ export default function AdvertiserCampaignsPage() {
       const validPage = clampCampaignPage(page, total, limit);
       if (validPage !== page) setPage(validPage);
     } catch (err: unknown) {
+      if (refreshRequestIdRef.current !== requestId) return;
       setError(getErrorMessage(err, 'Failed to load campaigns'));
     } finally {
-      setLoading(false);
+      if (refreshRequestIdRef.current === requestId) setLoading(false);
     }
   }, [statusFilter, page, limit]);
 
@@ -112,18 +118,17 @@ export default function AdvertiserCampaignsPage() {
     }
   };
 
-  const handleArchive = async (campaign: Campaign) => {
-    if (
-      !window.confirm(
-        `Archive "${campaign.name}"? This permanently stops the campaign. Unspent funds remain in your advertiser balance.`,
-      )
-    ) {
-      return;
-    }
+  const handleArchive = (campaign: Campaign) => {
+    setArchiveTarget(campaign);
+  };
 
-    setActionLoading(`archive:${campaign.id}`);
+  const confirmArchive = async () => {
+    if (!archiveTarget) return;
+    const target = archiveTarget;
+    setArchiveTarget(null);
+    setActionLoading(`archive:${target.id}`);
     try {
-      await advertiserApi.archiveCampaign(campaign.id);
+      await advertiserApi.archiveCampaign(target.id);
       await refresh();
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Failed to archive campaign'));
@@ -171,12 +176,17 @@ export default function AdvertiserCampaignsPage() {
             <Panel label="Total campaigns">
               <Stat label="Total campaigns" value={data.total.toString()} />
             </Panel>
-            <Panel label="Total budget">
-              <Stat label="Total budget" value={formatCurrencyBreakdown(totalBudgetByCurrency)} />
-            </Panel>
-            <Panel label="Budget spent">
+            <Panel label={data.total > data.campaigns.length ? 'Page budget' : 'Total budget'}>
               <Stat
-                label="Budget spent"
+                label={data.total > data.campaigns.length ? 'Page budget' : 'Total budget'}
+                value={formatCurrencyBreakdown(totalBudgetByCurrency)}
+              />
+            </Panel>
+            <Panel
+              label={data.total > data.campaigns.length ? 'Page budget spent' : 'Budget spent'}
+            >
+              <Stat
+                label={data.total > data.campaigns.length ? 'Page budget spent' : 'Budget spent'}
                 value={formatCurrencyBreakdown(totalSpentByCurrency)}
                 detail={
                   singleCurrency && totalBudget > 0n
@@ -330,6 +340,36 @@ export default function AdvertiserCampaignsPage() {
               </button>
             </div>
           )}
+
+          <ModalDialog
+            open={archiveTarget !== null}
+            onClose={() => setArchiveTarget(null)}
+            labelledBy="archive-campaign-title"
+          >
+            <h3 id="archive-campaign-title" className="mb-2 font-semibold text-[var(--ink)]">
+              Archive campaign
+            </h3>
+            <p className="mb-5 text-sm text-[var(--copy)]">
+              Archive &ldquo;{archiveTarget?.name}&rdquo;? This permanently stops the campaign.
+              Unspent funds remain in your advertiser balance.
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setArchiveTarget(null)}
+                className="dash-btn dash-btn--secondary dash-btn--md"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmArchive()}
+                className="dash-btn dash-btn--danger dash-btn--md"
+              >
+                Archive
+              </button>
+            </div>
+          </ModalDialog>
         </>
       )}
     </>

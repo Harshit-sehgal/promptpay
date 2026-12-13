@@ -1,6 +1,12 @@
 import { createClient, RedisClientType } from 'redis';
 import semver from 'semver';
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@ateva/db';
@@ -96,13 +102,14 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
    */
   async onModuleInit(): Promise<void> {
     if (!this.redisUrl) return;
-    // Fail fast when Redis is unreachable: a bounded connect timeout plus a
-    // no-reconnect strategy makes connect() reject promptly instead of
-    // retrying forever, so a Redis outage never hangs API boot. The 30s cache
-    // TTL remains the documented resilience fallback.
+    // Fail fast on initial startup so an unreachable Redis never hangs boot,
+    // then allow bounded exponential backoff reconnects once initially ready
+    // so transient Redis blips do not permanently sever cross-replica invalidation.
+    let initialConnected = false;
     const redisSocket = {
       connectTimeout: this.redisConnectTimeoutMs,
-      reconnectStrategy: false as const,
+      reconnectStrategy: (retries: number) =>
+        initialConnected ? Math.min(250 * 2 ** Math.min(retries, 7), 30_000) : false,
     };
     const publisher = createClient({ url: this.redisUrl, socket: redisSocket });
     const subscriber = createClient({ url: this.redisUrl, socket: redisSocket });
@@ -111,6 +118,12 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     };
     publisher.on('error', onRedisError);
     subscriber.on('error', onRedisError);
+    subscriber.on('ready', () => {
+      if (initialConnected) {
+        // Clear any stale entries potentially missed while disconnected.
+        this.cache.clear();
+      }
+    });
     try {
       await Promise.all([publisher.connect(), subscriber.connect()]);
       await subscriber.subscribe(RUNTIME_CONFIG_INVALIDATION_CHANNEL, (message) => {
@@ -123,6 +136,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
           this.logger.warn('Ignored malformed runtime-config cache invalidation message');
         }
       });
+      initialConnected = true;
       this.redisPublisher = publisher;
       this.redisSubscriber = subscriber;
     } catch (error) {
@@ -344,7 +358,7 @@ export class RuntimeConfigService implements OnModuleInit, OnModuleDestroy {
     try {
       value = JSON.parse(rawValue) as Prisma.InputJsonValue;
     } catch {
-      throw new Error('Value must be valid JSON');
+      throw new BadRequestException('Value must be valid JSON');
     }
     const upserted = await this.prisma.systemSetting.upsert({
       where: { scope_target: { scope, target } },

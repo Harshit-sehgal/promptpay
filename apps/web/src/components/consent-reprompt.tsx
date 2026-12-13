@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/lib/api/client';
 import { useAuth } from '@/lib/auth-context';
+import { getRequiredConsentVersions } from '@/lib/consent-versions';
 
 export default function ConsentRePrompt() {
   const { isAuthenticated } = useAuth();
@@ -16,12 +17,12 @@ export default function ConsentRePrompt() {
 
   const check = useCallback(async () => {
     try {
-      const [staleRes, versionsRes] = await Promise.all([
+      const [staleRes, versions] = await Promise.all([
         api.get<string[]>('/consent/stale'),
-        api.get<Record<string, string>>('/consent/required-versions'),
+        getRequiredConsentVersions(),
       ]);
       setStale(Array.isArray(staleRes.data) ? staleRes.data : []);
-      setRequiredVersions(versionsRes.data ?? {});
+      setRequiredVersions(versions ?? {});
     } catch {
       setStale([]);
       setRequiredVersions({});
@@ -29,7 +30,13 @@ export default function ConsentRePrompt() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) void check();
+    if (isAuthenticated) {
+      void check();
+    } else {
+      setDismissed(false);
+      setFailed(false);
+      setStale([]);
+    }
   }, [isAuthenticated, check]);
 
   const visible = isAuthenticated && stale.length > 0 && !dismissed;

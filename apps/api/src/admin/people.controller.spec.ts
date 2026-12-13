@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 
+import { REQUIRE_ADMIN_MFA_KEY } from '../common/guards/admin-mfa-step-up.guard';
 import { PeopleController } from './people.controller';
 import type { PeopleService } from './people.service';
 import type { PeopleNotesService } from './people-notes.service';
@@ -10,6 +11,7 @@ function makeController() {
   const service = {
     listUsers: vi.fn().mockResolvedValue({ rows: [] }),
     listWaitlist: vi.fn().mockResolvedValue({ rows: [] }),
+    sendWaitlistInvite: vi.fn().mockResolvedValue({ row: {}, emailSent: true }),
     exportPeople: vi.fn().mockResolvedValue({ rows: [] }),
   };
   const notes = {
@@ -104,5 +106,25 @@ describe('PersonSubjectPipe', () => {
     for (const bad of ['user', 'Users', 'summary', '', undefined]) {
       expect(() => pipe.transform(bad)).toThrow(BadRequestException);
     }
+  });
+});
+
+describe('PeopleController MFA metadata', () => {
+  it('marks exportPeople as requiring admin MFA in production', () => {
+    expect(
+      Reflect.getMetadata(REQUIRE_ADMIN_MFA_KEY, PeopleController.prototype.exportPeople),
+    ).toBe(true);
+  });
+
+  it('passes waitlist source filter and invite route cleanly', () => {
+    const { controller, service } = makeController();
+    controller.listWaitlist('acme', 'pending', 'us', '1', '25', undefined, 'developer');
+    expect(service.listWaitlist).toHaveBeenCalledWith(
+      { search: 'acme', status: 'pending', country: 'us', source: 'developer' },
+      { page: 1, limit: 25 },
+    );
+
+    controller.sendWaitlistInvite('wl-1', 'admin-1', 'admin');
+    expect(service.sendWaitlistInvite).toHaveBeenCalledWith('admin-1', 'admin', 'wl-1');
   });
 });

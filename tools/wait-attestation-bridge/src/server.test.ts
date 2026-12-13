@@ -81,5 +81,46 @@ describe('wait-attestation bridge', () => {
     expect(payload.nonce).toBe('test-nonce');
     expect(payload.provider).toBe('stub-bridge');
     expect(payload.attestation_version).toBe('stub-v1');
+    expect(typeof payload.started_at_ms).toBe('number');
+    expect(typeof payload.ended_at_ms).toBe('number');
+    expect((payload.ended_at_ms as number) - (payload.started_at_ms as number)).toBe(5_000);
+    expect(payload.ended_at_ms as number).toBeLessThanOrEqual(Date.now() + 100);
+  });
+
+  it('refuses to start with an empty or whitespace bridgeToken', async () => {
+    await expect(startBridge(createTestConfig({ bridgeToken: '   ' }))).rejects.toThrow(
+      /non-empty bridgeToken/i,
+    );
+  });
+
+  it('rejects arrays and blank required fields with 400 and oversized JSON with 413', async () => {
+    const arrRes = await fetch(`${baseUrl}/attest`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${BRIDGE_TOKEN}` },
+      body: '[]',
+    });
+    expect(arrRes.status).toBe(400);
+
+    const blankRes = await fetch(`${baseUrl}/attest`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${BRIDGE_TOKEN}` },
+      body: JSON.stringify({
+        nonce: '   ',
+        attestationSessionId: 'session-123',
+        userId: 'user-123',
+        deviceId: 'device-123',
+        sessionId: 'client-session-123',
+        waitStateId: 'wait-123',
+        provider: 'stub-bridge',
+      }),
+    });
+    expect(blankRes.status).toBe(400);
+
+    const hugeRes = await fetch(`${baseUrl}/attest`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${BRIDGE_TOKEN}` },
+      body: JSON.stringify({ padding: 'x'.repeat(70 * 1024) }),
+    });
+    expect(hugeRes.status).toBe(413);
   });
 });

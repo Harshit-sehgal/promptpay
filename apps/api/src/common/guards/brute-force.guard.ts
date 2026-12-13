@@ -288,13 +288,15 @@ function recordMemoryFailure(key: string): void {
 }
 
 function resolvePath(req: RequestLike): string {
-  const rawPath = req.originalUrl ?? req.route?.path ?? req.url ?? '';
-  return rawPath.split('?')[0];
+  const rawPath = req.route?.path ?? req.originalUrl ?? req.url ?? '';
+  const withoutQuery = rawPath.split('?')[0].toLowerCase();
+  const trimmed = withoutQuery.replace(/\/+$/, '');
+  return trimmed || '/';
 }
 
 function resolveIp(req: RequestLike): string {
   const bffIdentity = verifiedBffIdentity(req);
-  if (bffIdentity) return `bff-client:${bffIdentity.clientId}`;
+  if (bffIdentity) return `bff-network:${bffIdentity.networkHash}`;
   // req.ip is Express's resolved client IP (honours the `trust proxy` setting).
   // Never read x-forwarded-for directly - an attacker controls that header and
   // can rotate it per request to defeat the counter.
@@ -351,13 +353,20 @@ function isAuthRoute(path: string): boolean {
   // the same route+IP lockout applies.
   // `/auth/step-up` verifies a TOTP code to mint an action-scoped token —
   // TOTP codes are 6 digits and must be brute-force protected the same way.
+  // `/auth/refresh`, `/auth/logout/refresh`, `/auth/link/google`, and
+  // `/extension/register-device` verify secret tokens or recovery passwords
+  // and must participate in brute-force lockouts too.
   return (
     path.includes('/auth/login') ||
     path.includes('/auth/signup') ||
     path.includes('/auth/google') ||
+    path.includes('/auth/link/google') ||
     path.includes('/auth/password') ||
     path.includes('/auth/2fa') ||
     path.includes('/auth/verify-email') ||
-    path.includes('/auth/step-up')
+    path.includes('/auth/step-up') ||
+    path.includes('/auth/refresh') ||
+    path.includes('/auth/logout/refresh') ||
+    path.includes('/extension/register-device')
   );
 }

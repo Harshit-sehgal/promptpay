@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner, StatCard } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Pill, type Tone } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -11,6 +11,7 @@ import {
   formatRelativeTime,
   humanizeEnum,
 } from '@/lib/format';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 interface MoneyIntegrityReport {
   timestamp: string;
@@ -117,41 +118,72 @@ export default function AdminOperationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyTool, setBusyTool] = useState<string | null>(null);
+  const debouncedWebhookProvider = useDebouncedValue(webhookProvider, 300);
 
-  const load = useCallback(() => {
+  const loadRequestIdRef = useRef(0);
+  const webhookRequestIdRef = useRef(0);
+
+  const loadOverview = useCallback(() => {
+    const requestId = ++loadRequestIdRef.current;
     setLoading(true);
     setError(null);
-    Promise.all([
+    return Promise.all([
       adminApi.getMoneyIntegrity(),
       adminApi.getToolIntegrations(),
-      adminApi.getWebhookEvents({
-        page: 1,
-        limit: 20,
-        ...(webhookStatus ? { processingStatus: webhookStatus } : {}),
-        ...(webhookProvider ? { provider: webhookProvider } : {}),
-      }),
       adminApi.getPendingArchiveRefunds({ page: 1, limit: 100 }),
     ])
       .then(
-        ([integrityRes, toolsRes, webhookRes, refundsRes]: [
+        ([integrityRes, toolsRes, refundsRes]: [
           { data: MoneyIntegrityReport },
           { data: ToolIntegration[] },
-          { data: WebhookEventsResponse },
           { data: { items: ArchiveRefundObligation[] } },
         ]) => {
+          if (loadRequestIdRef.current !== requestId) return;
           setIntegrity(integrityRes.data);
           setTools(toolsRes.data);
-          setWebhooks(webhookRes.data);
           setRefunds(refundsRes.data.items);
         },
       )
-      .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load operations data')))
-      .finally(() => setLoading(false));
-  }, [webhookProvider, webhookStatus]);
+      .catch((err: unknown) => {
+        if (loadRequestIdRef.current !== requestId) return;
+        setError(getErrorMessage(err, 'Failed to load operations data'));
+      })
+      .finally(() => {
+        if (loadRequestIdRef.current === requestId) setLoading(false);
+      });
+  }, []);
+
+  const loadWebhooks = useCallback(() => {
+    const requestId = ++webhookRequestIdRef.current;
+    return adminApi
+      .getWebhookEvents({
+        page: 1,
+        limit: 20,
+        ...(webhookStatus ? { processingStatus: webhookStatus } : {}),
+        ...(debouncedWebhookProvider ? { provider: debouncedWebhookProvider } : {}),
+      })
+      .then((webhookRes: { data: WebhookEventsResponse }) => {
+        if (webhookRequestIdRef.current !== requestId) return;
+        setWebhooks(webhookRes.data);
+      })
+      .catch((err: unknown) => {
+        if (webhookRequestIdRef.current !== requestId) return;
+        setError(getErrorMessage(err, 'Failed to load webhook events'));
+      });
+  }, [debouncedWebhookProvider, webhookStatus]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    void loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    void loadWebhooks();
+  }, [loadWebhooks]);
+
+  const load = useCallback(() => {
+    void loadOverview();
+    void loadWebhooks();
+  }, [loadOverview, loadWebhooks]);
 
   const toggleTool = async (tool: ToolIntegration) => {
     setBusyTool(tool.slug);
@@ -185,6 +217,7 @@ export default function AdminOperationsPage() {
         title="Operations"
         actions={
           <button
+            type="button"
             onClick={load}
             disabled={loading}
             className="dash-btn dash-btn--secondary dash-btn--md"
@@ -391,6 +424,8 @@ export default function AdminOperationsPage() {
                 >
                   <option value="">All statuses</option>
                   <option value="pending">Pending</option>
+                  <option value="processing">Processing</option>
+                  <option value="pending_review">Pending review</option>
                   <option value="processed">Processed</option>
                   <option value="failed">Failed</option>
                 </select>

@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     // 2. Fetch the full user profile from /auth/me so the browser gets
     //    trustLevel/status/referralCode without a second client-side round-trip.
     const meRes = await fetchApiJson(`${apiBaseUrl()}/auth/me`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${accessToken}`, ...identity.headers },
     });
     let fullUser = user;
     if (meRes.ok) {

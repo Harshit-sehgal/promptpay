@@ -110,7 +110,13 @@ function PeopleView() {
           <Stat
             label="Waitlist"
             value={figure(waitlist?.total)}
-            detail={waitlist ? `${waitlist.last7d.toLocaleString()} in 7 days` : undefined}
+            detail={
+              waitlist
+                ? waitlist.audiences
+                  ? `${waitlist.audiences.developer.toLocaleString()} developers, ${waitlist.audiences.advertiser.toLocaleString()} advertisers (${waitlist.last7d.toLocaleString()} in 7 days)`
+                  : `${waitlist.last7d.toLocaleString()} in 7 days`
+                : undefined
+            }
           />
         </Panel>
         <Panel label="Waitlist pending">

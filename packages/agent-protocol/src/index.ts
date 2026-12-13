@@ -357,7 +357,7 @@ const sensitiveValuePatterns = [
   /\b(?:password|passwd)\s*[:=]/i,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/i,
   /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
-  /(?:^|[\\/])(?:home|Users|private|workspace)(?:[\\/]|$)/i,
+  /(?:^|[\\/])(?:home|Users|private|workspace)[\\/]|[\\/](?:home|Users|private|workspace)(?:[\\/]|$)/i,
 ];
 
 export type SanitizedHookPayload = {
@@ -516,9 +516,19 @@ export {
   shadowSessionFactSchema,
 } from './shadow-fact-contract';
 
+const MAX_SCAN_DEPTH = 32;
+const MAX_SCAN_NODES = 10_000;
+
 export function scanForbiddenAgentFields(value: unknown): string[] {
   const found = new Set<string>();
-  const visit = (candidate: unknown) => {
+  const seen = new WeakSet<object>();
+  let nodes = 0;
+  const visit = (candidate: unknown, depth: number) => {
+    nodes += 1;
+    if (nodes > MAX_SCAN_NODES || depth > MAX_SCAN_DEPTH) {
+      found.add('<complexity-limit-exceeded>');
+      return;
+    }
     if (typeof candidate === 'string') {
       if (sensitiveValuePatterns.some((pattern) => pattern.test(candidate))) {
         found.add('<sensitive-value>');
@@ -526,14 +536,19 @@ export function scanForbiddenAgentFields(value: unknown): string[] {
       return;
     }
     if (!candidate || typeof candidate !== 'object') return;
-    if (Array.isArray(candidate)) return candidate.forEach(visit);
+    if (seen.has(candidate)) return;
+    seen.add(candidate);
+    if (Array.isArray(candidate)) {
+      for (const item of candidate) visit(item, depth + 1);
+      return;
+    }
     for (const [key, child] of Object.entries(candidate)) {
       const normalized = normalizeFieldName(key);
       if (forbiddenNameSet.has(normalized as (typeof FORBIDDEN_AGENT_FIELD_NAMES)[number]))
         found.add(normalized);
-      visit(child);
+      visit(child, depth + 1);
     }
   };
-  visit(value);
+  visit(value, 0);
   return [...found].sort();
 }

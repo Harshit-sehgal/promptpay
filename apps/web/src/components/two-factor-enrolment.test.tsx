@@ -82,7 +82,7 @@ describe('TwoFactorEnrolment', () => {
     await waitFor(() =>
       expect(authApi.forgotPassword).toHaveBeenCalledWith('google-user@example.com'),
     );
-    expect(screen.getByText(/password setup email is on its way/i)).toBeTruthy();
+    expect(await screen.findByText(/password setup email is on its way/i)).toBeTruthy();
   });
 
   it('delegates backup-code regeneration to the shared TOTP-or-backup step-up flow', async () => {

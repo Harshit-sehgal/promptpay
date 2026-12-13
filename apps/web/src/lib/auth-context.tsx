@@ -71,7 +71,12 @@ interface AuthContextValue {
     idToken: string,
     role?: string,
     twoFactorInput?: string,
-    consent?: { ageConfirmed?: boolean; termsAccepted?: boolean; policyVersion?: string },
+    consent?: {
+      ageConfirmed?: boolean;
+      termsAccepted?: boolean;
+      policyVersion?: string;
+      referrerCode?: string;
+    },
   ) => Promise<User>;
   refreshUser: () => Promise<User>;
   logout: () => Promise<void>;
@@ -171,7 +176,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       idToken: string,
       role?: string,
       twoFactorInput?: string,
-      consent?: { ageConfirmed?: boolean; termsAccepted?: boolean; policyVersion?: string },
+      consent?: {
+        ageConfirmed?: boolean;
+        termsAccepted?: boolean;
+        policyVersion?: string;
+        referrerCode?: string;
+      },
     ) => {
       const data = (await authFetch('/auth/google', {
         idToken,
@@ -182,6 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               ageConfirmed: consent.ageConfirmed,
               termsAccepted: consent.termsAccepted,
               policyVersion: consent.policyVersion,
+              ...(consent.referrerCode ? { referrerCode: consent.referrerCode } : {}),
             }
           : {}),
       })) as { user: Record<string, unknown> };

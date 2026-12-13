@@ -124,6 +124,9 @@ export const advertiserApi = {
 
 export type WaitlistStatus = 'pending' | 'invited' | 'onboarded' | 'declined';
 
+export type WaitlistAudienceFilter =
+  'developer' | 'advertiser' | 'both' | 'developers_page' | 'advertisers_page';
+
 interface PeoplePaging {
   page?: number;
   limit?: number;
@@ -143,6 +146,7 @@ export interface PeopleUsersParams extends PeoplePaging {
 export interface PeopleWaitlistParams extends PeoplePaging {
   search?: string;
   status?: WaitlistStatus;
+  source?: WaitlistAudienceFilter;
   country?: string;
   tag?: string;
 }
@@ -155,6 +159,7 @@ export const adminApi = {
   getUsers: (params?: Record<string, unknown>) => api.get('/admin/users', { params }),
   getWaitlist: (params?: {
     status?: 'pending' | 'invited' | 'onboarded' | 'declined';
+    source?: WaitlistAudienceFilter;
     page?: number;
     limit?: number;
   }) => api.get('/admin/waitlist', { params }),
@@ -165,6 +170,7 @@ export const adminApi = {
     api.get('/admin/people/waitlist', { params }),
   setWaitlistStatus: (id: string, status: WaitlistStatus) =>
     api.post(`/admin/people/waitlist/${id}/status`, { status }),
+  sendWaitlistInvite: (id: string) => api.post(`/admin/people/waitlist/${id}/invite`),
   getPeopleTags: (subject: PeopleSubject) => api.get('/admin/people/tags', { params: { subject } }),
   getPersonNotes: (subject: PeopleSubject, id: string) =>
     api.get(`/admin/people/${subject}/${id}/notes`),

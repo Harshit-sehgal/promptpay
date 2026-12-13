@@ -7,6 +7,7 @@ import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
 import { formatCurrency, formatRelativeTime } from '@/lib/format';
+import { formatPayoutProvider } from '@/lib/payout-provider';
 
 interface FencedAccountOwner {
   id: string;
@@ -179,9 +180,9 @@ export default function AdminFencedPayoutAccountsPage() {
                             {a.user?.email ?? a.user?.id ?? a.userId}
                           </div>
                           <div className="dash-code mt-0.5 text-xs text-[var(--muted)]">
-                            {a.provider}, {a.destination}
+                            {formatPayoutProvider(a.provider)}, {a.destination}
                           </div>
-                          {a.isFrozen && <Pill tone="bad">frozen</Pill>}
+                          {a.isFrozen && <Pill tone="bad">Frozen</Pill>}
                         </td>
                         <td className="dash-code text-xs">{a.initiationPayoutId ?? 'None'}</td>
                         <td className="text-xs">{a.currency}</td>
@@ -243,6 +244,7 @@ export default function AdminFencedPayoutAccountsPage() {
               <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
                 <span>{total === 0 ? 'No results' : `Showing ${start}–${end} of ${total}`}</span>
                 <select
+                  aria-label="Rows per page"
                   value={limit}
                   onChange={(e) => {
                     setLimit(Number(e.target.value));
@@ -291,7 +293,7 @@ export default function AdminFencedPayoutAccountsPage() {
               Release payout-account fence
             </h3>
             <p className="mb-1 text-sm text-[var(--copy)]">
-              {releaseFor.provider}, {releaseFor.destination}
+              {formatPayoutProvider(releaseFor.provider)}, {releaseFor.destination}
             </p>
             <p className="dash-code mb-4 text-xs text-[var(--muted)]">
               {releaseFor.id}

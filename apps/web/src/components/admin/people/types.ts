@@ -11,6 +11,7 @@ export interface PeopleQuery {
   tab: PeopleTab;
   q: string;
   role: string;
+  source: string;
   status: string;
   country: string;
   verified: string;
@@ -31,6 +32,8 @@ export interface PeopleSummary {
   waitlist: {
     total: number;
     byStatus: Record<string, number>;
+    bySource?: Record<string, number>;
+    audiences?: { developer: number; advertiser: number; both: number };
     last7d: number;
     last30d: number;
   };
@@ -87,10 +90,22 @@ export interface WaitlistRow {
   status: WaitlistStatus;
   consent: boolean;
   source: string;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  referrer?: string | null;
   createdAt: string;
   updatedAt: string;
   registeredUserId: string | null;
   tags: string[];
+}
+
+export function audienceLabel(source: string): string {
+  if (source === 'developers_page') return 'Developer';
+  if (source === 'advertisers_page') return 'Advertiser';
+  if (source === 'both') return 'Developer and advertiser';
+  const text = source.replace(/_/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export interface PersonNote {

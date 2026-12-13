@@ -101,7 +101,8 @@ export class WaitStateDetector {
   private waitStateId = '';
   /** The tool/cause that triggered the current wait; retained for endWait. */
   private waitTool = '';
-  private windowFocused = true;
+  private windowFocused = vscode.window?.state?.focused ?? true;
+  private disposed = false;
   /** Tracks consecutive "human-like" edit count during a wait — a single
    *  programmatic insertion (AI inline completion) does NOT terminate the
    *  wait; multiple edits in quick succession (real user typing) do. */
@@ -116,11 +117,6 @@ export class WaitStateDetector {
   private activeTaskCount = 0;
   /** The wait a task started, so only that wait is ended by the task end. */
   private taskWaitId = '';
-
-  // ── Terminal activity detection ──
-  // We track when terminals are opened/closed and watch for AI tool names
-  private terminalWriteCounts = new Map<string, number>();
-  private lastTerminalActiveTime = 0;
 
   constructor(options?: WaitStateDetectorOptions) {
     this.getInactivityTimeoutMs = options?.getInactivityTimeoutMs ?? (() => 15_000);
@@ -143,11 +139,15 @@ export class WaitStateDetector {
   }
 
   start(context: vscode.ExtensionContext) {
+    this.disposed = false;
+    this.windowFocused = vscode.window?.state?.focused ?? true;
     // ── 1. Editor change tracking ──
     this.lastEditTime = Date.now();
     const editListener = vscode.workspace.onDidChangeTextDocument((e) => {
       // Only file/untitled documents — ignore output/terminal schemes.
       if (!(e.document.uri.scheme === 'file' || e.document.uri.scheme === 'untitled')) return;
+      // Ignore save / dirty-state metadata notifications with zero text edits.
+      if (Array.isArray(e.contentChanges) && e.contentChanges.length === 0) return;
 
       // Update baseline even during a wait — this moves the idle clock.
       this.lastEditTime = Date.now();
@@ -235,7 +235,9 @@ export class WaitStateDetector {
     const editorChangeListener = vscode.window.onDidChangeActiveTextEditor((_) => {
       // Switching editors often means the user is navigating while AI works
       this.lastEditTime = Date.now();
-      this.scheduleInactivityCheck();
+      if (!this.inWait) {
+        this.scheduleInactivityCheck();
+      }
     });
     this.disposables.push(editorChangeListener);
 
@@ -244,9 +246,16 @@ export class WaitStateDetector {
 
     context.subscriptions.push({
       dispose: () => {
-        for (const d of this.disposables) d.dispose();
-        if (this.inactivityTimer) clearTimeout(this.inactivityTimer);
-        if (this.burstTimer) clearTimeout(this.burstTimer);
+        this.disposed = true;
+        for (const d of this.disposables.splice(0)) d.dispose();
+        if (this.inactivityTimer) {
+          clearTimeout(this.inactivityTimer);
+          this.inactivityTimer = undefined;
+        }
+        if (this.burstTimer) {
+          clearTimeout(this.burstTimer);
+          this.burstTimer = undefined;
+        }
       },
     });
   }
@@ -266,12 +275,11 @@ export class WaitStateDetector {
   // ── Private implementation ──
 
   private trackTerminal(_terminal: vscode.Terminal) {
-    // We can't read terminal output directly, but we can track its process ID
-    // and watch for terminal state changes via the creation/destruction lifecycle
-    this.lastTerminalActiveTime = Date.now();
+    // We can't read terminal output directly, but we watch creation/close lifecycle.
   }
 
   private scheduleInactivityCheck() {
+    if (this.disposed) return;
     if (this.inactivityTimer) clearTimeout(this.inactivityTimer);
     // Reset the edit-burst counter on each scheduling cycle — any
     // accumulated edit count from the previous window is stale.
@@ -311,6 +319,7 @@ export class WaitStateDetector {
   }
 
   private enterWait(tool: string, manual = false): string {
+    if (this.disposed) return '';
     if (this.inWait) {
       // Already in a wait — don't stack
       return this.waitStateId;
@@ -382,9 +391,9 @@ export class WaitStateDetector {
     const event: WaitStateEvent = {
       startTime: this.waitStart,
       durationMs,
-      tool: 'vscode',
+      tool: this.waitTool || 'vscode',
       waitStateId: this.waitStateId,
-      signals: mapToolToSignals(this.waitTool),
+      signals: mapToolToSignals(this.waitTool, this.getDisabledSources()),
       detectorVersion: DETECTOR_VERSION,
       shadow: this.waitShadow,
       manual: this.waitManual,

@@ -326,7 +326,11 @@ describe('PayoutCronService', () => {
           requestedAmountMinor: 1000n,
           approvedAmountMinor: 1000n,
           processedAt: old,
-          payoutAccount: { provider: 'paypal_payouts', destination: 'dev@x.com' },
+          payoutAccount: {
+            provider: 'paypal_payouts',
+            destination: 'dev@x.com',
+            initiationPayoutId: 'req_old',
+          },
           transactions: [{ providerTxId: 'tx_x' }],
         },
       ]);
@@ -494,6 +498,36 @@ describe('PayoutCronService', () => {
       ]);
     });
 
+    it('treats initiate_pending_* placeholder txId as absent so external-reference lookup runs', async () => {
+      const paidAt = new Date('2026-07-07T12:00:00Z');
+      const mockRefProvider = {
+        checkStatus: vi.fn(),
+        checkStatusByReference: vi.fn().mockResolvedValue({ status: 'paid', paidAt }),
+      };
+      mockPrisma.payoutRequest.findMany.mockResolvedValue([
+        {
+          id: 'req_ambig_placeholder',
+          status: 'processing',
+          currency: 'USD',
+          requestedAmountMinor: 2500n,
+          approvedAmountMinor: null,
+          payoutAccount: { provider: 'paypal_payouts', destination: 'dev@x.com' },
+          transactions: [{ providerTxId: 'initiate_pending_req_ambig_placeholder' }],
+          reconciliationLog: null,
+          escalatedAt: null,
+        },
+      ]);
+      mockPayoutService.getProvider.mockReturnValue(mockRefProvider);
+
+      vi.mocked(service as any).pollProcessingPayouts.mockRestore();
+      const result = await service.pollProcessingPayouts();
+
+      expect(result).toEqual({ checked: 0, completed: 1, failed: 0 });
+      expect(mockRefProvider.checkStatusByReference).toHaveBeenCalledWith('req_ambig_placeholder', {
+        destination: 'dev@x.com',
+      });
+    });
+
     it('resolves a no-provider-txid payout via external-reference lookup when failed (P1.10)', async () => {
       const mockRefProvider = {
         checkStatus: vi.fn(),
@@ -623,6 +657,78 @@ describe('PayoutCronService', () => {
       );
       expect(mockAlerts.alertProviderFailureRate).toHaveBeenCalledWith(
         expect.objectContaining({ provider: 'stripe_connect', count: 5, windowMs: 900_000 }),
+      );
+    });
+
+    it('does not fire payout-fence-age alert when initiationPayoutId does not match the payout', async () => {
+      const old = new Date(Date.now() - 60 * 60 * 1000);
+      mockPrisma.payoutRequest.findMany.mockResolvedValue([
+        {
+          id: 'req_no_fence',
+          status: 'processing',
+          currency: 'USD',
+          processedAt: old,
+          payoutAccount: {
+            provider: 'paypal_payouts',
+            destination: 'dev@x.com',
+            initiationPayoutId: null,
+          },
+          transactions: [{ providerTxId: 'tx_x' }],
+        },
+      ]);
+      mockPayoutService.getProvider.mockReturnValue(mockPayPalProvider);
+      mockPayPalProvider.checkStatus.mockResolvedValue({ status: 'processing' });
+
+      vi.mocked(service as any).pollProcessingPayouts.mockRestore();
+      await service.pollProcessingPayouts();
+
+      expect(mockAlerts.alertPayoutFenceAge).not.toHaveBeenCalled();
+    });
+
+    it('reconciles pending referral rewards even when auto payout processing is disabled', async () => {
+      mockRuntimeConfig.isAutoPayoutProcessingEnabled.mockResolvedValueOnce(false);
+      vi.mocked(service as any).pollProcessingPayouts.mockRestore();
+
+      const result = await service.pollProcessingPayouts();
+
+      expect(mockReferral.reconcilePendingReferralRewards).toHaveBeenCalledWith(100);
+      expect(result).toEqual({ checked: 0, completed: 0, failed: 0 });
+      expect(mockPrisma.payoutRequest.findMany).not.toHaveBeenCalled();
+    });
+
+    it('preserves provider `this` binding when calling checkStatusByReference', async () => {
+      const statefulProvider = {
+        marker: 'bound-ok',
+        checkStatus: vi.fn().mockResolvedValue({ status: 'processing' }),
+        async checkStatusByReference(this: { marker: string }) {
+          if (this?.marker !== 'bound-ok') {
+            throw new TypeError('lost this binding');
+          }
+          return { status: 'paid', paidAt: new Date('2026-08-01T00:00:00.000Z') };
+        },
+      };
+      mockPrisma.payoutRequest.findMany.mockResolvedValue([
+        {
+          id: 'req_ref_this',
+          status: 'processing',
+          currency: 'USD',
+          requestedAmountMinor: 1000n,
+          approvedAmountMinor: 1000n,
+          payoutAccount: { provider: 'paypal_payouts', destination: 'dev@x.com' },
+          transactions: [],
+          reconciliationLog: null,
+          escalatedAt: null,
+        },
+      ]);
+      mockPayoutService.getProvider.mockReturnValue(statefulProvider);
+
+      vi.mocked(service as any).pollProcessingPayouts.mockRestore();
+      const result = await service.pollProcessingPayouts();
+
+      expect(result).toEqual({ checked: 0, completed: 1, failed: 0 });
+      expect(mockPayoutService.markPayoutPaid).toHaveBeenCalledWith(
+        'req_ref_this',
+        expect.any(Object),
       );
     });
   });

@@ -6,6 +6,7 @@ import {
   diagnoseEnvironment,
   diagnoseMigrationState,
   diagnoseMoneySwitches,
+  listOnDiskMigrations,
   probeNetwork,
   probeWeb,
 } from './deploy-doctor.mjs';
@@ -259,4 +260,21 @@ test('fails the web probe when a required route is missing or unreachable', asyn
   assert.equal(unreachable.level, 'FAIL');
   assert.match(unreachable.detail, /\/ unreachable/);
   assert.doesNotMatch(unreachable.detail, /secret/);
+});
+
+test('accepts REDIS_URL with a username (such as Upstash) without exposing credentials', () => {
+  const findings = diagnoseEnvironment({
+    ...BASE,
+    REDIS_URL: 'rediss://default:upstash-secret-token@redis.upstash.io:6379',
+  });
+  const redisFinding = finding(findings, 'redis-config');
+  assert.equal(redisFinding.level, 'PASS');
+  assert.equal(redisFinding.detail, 'rediss://redis.upstash.io:6379');
+  assert.doesNotMatch(redisFinding.detail, /upstash-secret-token|default/);
+});
+
+test('listOnDiskMigrations excludes files such as migration_lock.toml', async () => {
+  const migrations = await listOnDiskMigrations();
+  assert.ok(migrations.length > 0);
+  assert.equal(migrations.includes('migration_lock.toml'), false);
 });

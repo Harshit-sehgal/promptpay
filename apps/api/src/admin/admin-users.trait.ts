@@ -1,8 +1,9 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 
 import { Prisma, UserRole, UserStatus } from '@ateva/db';
 
 import { AuditService } from '../audit/audit.service';
+import { isActiveAccountStatus } from '../common/utils/account-status';
 import { parseEnumQuery } from '../common/utils/enum-query';
 import { PrismaService } from '../config/prisma.service';
 import { DeveloperService } from '../developer/developer.service';
@@ -64,8 +65,17 @@ export class AdminUsersTrait {
   async eraseUser(actorId: string, actorRole: string, targetUserId: string) {
     const target = await this.prisma.user.findUnique({ where: { id: targetUserId } });
     if (!target) throw new BadRequestException('Target user not found');
+    if (target.status === 'deleted') {
+      throw new ConflictException('Cannot change the status of an erased account');
+    }
+    if (target.id === actorId) {
+      throw new BadRequestException('Cannot erase your own admin account');
+    }
     if (target.role === 'super_admin') {
       throw new BadRequestException('Cannot erase a super-admin account');
+    }
+    if (target.role === 'admin' && actorRole !== 'super_admin') {
+      throw new ForbiddenException('Only a super-admin can erase an admin account');
     }
     await this.developerService.deleteAccount(targetUserId, {
       auditActor: {
@@ -83,8 +93,17 @@ export class AdminUsersTrait {
     }
     const target = await this.prisma.user.findUnique({ where: { id: targetUserId } });
     if (!target) throw new BadRequestException('Target user not found');
+    if (target.status === 'deleted') {
+      throw new ConflictException('Cannot change the status of an erased account');
+    }
     if (target.role === 'super_admin') {
       throw new BadRequestException('Cannot change the status of a super-admin account');
+    }
+    if (target.role === 'admin' && actorRole !== 'super_admin') {
+      throw new ForbiddenException('Only a super-admin can change the status of an admin account');
+    }
+    if (target.id === actorId && !isActiveAccountStatus(status)) {
+      throw new BadRequestException('Cannot restrict or ban your own account');
     }
     // Never hand credential columns (password hash, 2FA secret and backup
     // codes) back to the client: return only the public profile fields.
@@ -93,20 +112,35 @@ export class AdminUsersTrait {
       const { id, email, name, role } = target;
       return { id, email, name, role, status: target.status };
     }
-    const updated = await this.prisma.user.update({
-      where: { id: targetUserId },
-      data: { status: status as UserStatus },
-      select: publicFields,
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: targetUserId },
+        data: { status: status as UserStatus },
+        select: publicFields,
+      });
+      if (!isActiveAccountStatus(status)) {
+        await tx.session.updateMany({
+          where: { userId: targetUserId, revoked: false },
+          data: { revoked: true },
+        });
+        await tx.apiKey.updateMany({
+          where: { ownerId: targetUserId, isActive: true },
+          data: { isActive: false },
+        });
+      }
+      await this.audit.logStrict(
+        {
+          actorId,
+          actorRole,
+          action: 'admin_set_user_status',
+          targetType: 'user',
+          targetId: targetUserId,
+          beforeSnap: { status: target.status },
+          afterSnap: { status },
+        },
+        tx,
+      );
+      return updated;
     });
-    await this.audit.log({
-      actorId,
-      actorRole,
-      action: 'admin_set_user_status',
-      targetType: 'user',
-      targetId: targetUserId,
-      beforeSnap: { status: target.status },
-      afterSnap: { status },
-    });
-    return updated;
   }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner } from '@/components';
 import { ActionLink, Notice, PageHeader, Panel, PanelHeader } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -41,6 +41,13 @@ export default function EditCampaignPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   // Campaign basics (editable subset supported by UpdateCampaignDto)
   const [name, setName] = useState('');
@@ -180,6 +187,7 @@ export default function EditCampaignPage() {
       // edited and resubmitted.
       if (status === 'rejected') {
         await advertiserApi.resetCampaign(campaignId);
+        setStatus('draft');
       }
 
       const updatePayload: Record<string, unknown> = {
@@ -187,6 +195,7 @@ export default function EditCampaignPage() {
         bidAmountMinor,
         budgetTotalMinor,
       };
+      if (status === 'draft') updatePayload.currency = currency;
       if (hourCap.value !== undefined) updatePayload.frequencyCapPerHour = hourCap.value;
       if (dayCap.value !== undefined) updatePayload.frequencyCapPerDay = dayCap.value;
       await advertiserApi.updateCampaign(campaignId, updatePayload);
@@ -209,13 +218,14 @@ export default function EditCampaignPage() {
           ctaText: ctaText?.trim() || undefined,
         });
       } else {
-        await campaignApi.createCreative(campaignId, {
+        const created = await campaignApi.createCreative(campaignId, {
           title: headline,
           sponsoredMessage: message,
           destinationUrl: finalCtaUrl,
           displayDomain,
           ctaText: ctaText?.trim() || undefined,
         });
+        setCreativeId(created.data.id);
       }
 
       if (targetCountries.trim()) {
@@ -232,7 +242,7 @@ export default function EditCampaignPage() {
       await advertiserApi.submitCampaign(campaignId);
 
       setSuccess(true);
-      setTimeout(() => router.push('/advertiser/campaigns'), 1500);
+      redirectTimerRef.current = setTimeout(() => router.push('/advertiser/campaigns'), 1500);
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Failed to update campaign'));
     } finally {
@@ -294,8 +304,11 @@ export default function EditCampaignPage() {
           <PanelHeader title="Campaign details" />
           <div className="space-y-4">
             <div>
-              <label className="mb-1.5 block">Campaign name</label>
+              <label htmlFor="edit-campaign-name" className="mb-1.5 block">
+                Campaign name
+              </label>
               <input
+                id="edit-campaign-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -307,8 +320,11 @@ export default function EditCampaignPage() {
             </div>
             {status === 'draft' && (
               <div>
-                <label className="mb-1.5 block">Campaign currency</label>
+                <label htmlFor="edit-campaign-currency" className="mb-1.5 block">
+                  Campaign currency
+                </label>
                 <select
+                  id="edit-campaign-currency"
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
                   className="w-full"
@@ -327,12 +343,22 @@ export default function EditCampaignPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="mb-1.5 block">Bid type</label>
-                <input value={bidType.toUpperCase()} disabled className="w-full" />
+                <label htmlFor="edit-campaign-bid-type" className="mb-1.5 block">
+                  Bid type
+                </label>
+                <input
+                  id="edit-campaign-bid-type"
+                  value={bidType.toUpperCase()}
+                  disabled
+                  className="w-full"
+                />
               </div>
               <div>
-                <label className="mb-1.5 block">Bid amount ({currency})</label>
+                <label htmlFor="edit-campaign-bid-amount" className="mb-1.5 block">
+                  Bid amount ({currency})
+                </label>
                 <input
+                  id="edit-campaign-bid-amount"
                   type="number"
                   step={moneyPolicy.minorUnitStep}
                   min={moneyPolicy.minimumBid}
@@ -347,8 +373,11 @@ export default function EditCampaignPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="mb-1.5 block">Total budget ({currency})</label>
+                <label htmlFor="edit-campaign-budget-total" className="mb-1.5 block">
+                  Total budget ({currency})
+                </label>
                 <input
+                  id="edit-campaign-budget-total"
                   type="number"
                   step={moneyPolicy.minorUnitStep}
                   min={moneyPolicy.minimumBudget}
@@ -363,15 +392,25 @@ export default function EditCampaignPage() {
                 </p>
               </div>
               <div>
-                <label className="mb-1.5 block">Category</label>
-                <input value={campaignCategoryLabel(category)} disabled className="w-full" />
+                <label htmlFor="edit-campaign-category" className="mb-1.5 block">
+                  Category
+                </label>
+                <input
+                  id="edit-campaign-category"
+                  value={campaignCategoryLabel(category)}
+                  disabled
+                  className="w-full"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="mb-1.5 block">Frequency cap / hour</label>
+                <label htmlFor="edit-campaign-freq-hour" className="mb-1.5 block">
+                  Frequency cap / hour
+                </label>
                 <input
+                  id="edit-campaign-freq-hour"
                   type="number"
                   min={FREQUENCY_CAPS.perHour.min}
                   max={FREQUENCY_CAPS.perHour.max}
@@ -387,8 +426,11 @@ export default function EditCampaignPage() {
                 </p>
               </div>
               <div>
-                <label className="mb-1.5 block">Frequency cap / day</label>
+                <label htmlFor="edit-campaign-freq-day" className="mb-1.5 block">
+                  Frequency cap / day
+                </label>
                 <input
+                  id="edit-campaign-freq-day"
                   type="number"
                   min={FREQUENCY_CAPS.perDay.min}
                   max={FREQUENCY_CAPS.perDay.max}
@@ -412,8 +454,11 @@ export default function EditCampaignPage() {
           <PanelHeader title="Ad creative" />
           <div className="space-y-4">
             <div>
-              <label className="mb-1.5 block">Headline</label>
+              <label htmlFor="edit-campaign-headline" className="mb-1.5 block">
+                Headline
+              </label>
               <input
+                id="edit-campaign-headline"
                 type="text"
                 value={headline}
                 onChange={(e) => setHeadline(e.target.value)}
@@ -426,8 +471,11 @@ export default function EditCampaignPage() {
             </div>
 
             <div>
-              <label className="mb-1.5 block">Message</label>
+              <label htmlFor="edit-campaign-message" className="mb-1.5 block">
+                Message
+              </label>
               <textarea
+                id="edit-campaign-message"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 required
@@ -441,8 +489,11 @@ export default function EditCampaignPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="mb-1.5 block">CTA text</label>
+                <label htmlFor="edit-campaign-cta-text" className="mb-1.5 block">
+                  CTA text
+                </label>
                 <input
+                  id="edit-campaign-cta-text"
                   type="text"
                   value={ctaText}
                   onChange={(e) => setCtaText(e.target.value)}
@@ -453,11 +504,15 @@ export default function EditCampaignPage() {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block">CTA URL</label>
+                <label htmlFor="edit-campaign-cta-url" className="mb-1.5 block">
+                  CTA URL
+                </label>
                 <input
+                  id="edit-campaign-cta-url"
                   type="url"
                   value={ctaUrl}
                   onChange={(e) => setCtaUrl(e.target.value)}
+                  required
                   placeholder="https://your-product.com"
                   className="w-full"
                 />
@@ -513,7 +568,7 @@ export default function EditCampaignPage() {
         <div className="flex items-center gap-4">
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || success}
             className="dash-btn dash-btn--primary dash-btn--lg"
           >
             {submitting ? 'Saving…' : status === 'rejected' ? 'Update & resubmit' : 'Save & submit'}

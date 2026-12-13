@@ -211,4 +211,46 @@ describe('AgentSessionCorrelation (WL-050)', () => {
     expect(correlation.values()[0]).not.toHaveProperty('waitStateId');
     expect(correlation.values()[0]).not.toHaveProperty('impressionToken');
   });
+
+  it('compares timezone-offset timestamps by instant and drops lower-priority sequence on upgrade', () => {
+    const correlation = new AgentSessionCorrelation();
+    const wrapper = event({
+      providerSessionHash: 'c'.repeat(64),
+      integrationMode: 'wrapper',
+      provider: 'generic_wrapper',
+      metadata: { executableFamily: 'claude_code' },
+      eventType: 'input.required',
+      occurredAt: '2026-08-05T12:00:00.000Z',
+      sequence: 10,
+    });
+    correlation.accept(wrapper);
+
+    // +05:30 instant 17:29:00 is BEFORE 12:00:00Z, even though "2026-08-05T17..." sorts after!
+    const earlierOffset = correlation.accept(
+      event({
+        providerSessionHash: wrapper.providerSessionHash,
+        integrationMode: 'wrapper',
+        provider: 'generic_wrapper',
+        metadata: { executableFamily: 'claude_code' },
+        eventType: 'turn.failed',
+        occurredAt: '2026-08-05T17:29:00.000+05:30',
+        sequence: 10,
+      }),
+    );
+    expect(earlierOffset.session.status).toBe('waiting_for_input');
+
+    // Upgrading to higher-priority native_hook without a sequence must drop the old wrapper sequence.
+    const nativeNoSeq = correlation.accept(
+      event({
+        providerSessionHash: wrapper.providerSessionHash,
+        integrationMode: 'native_hook',
+        provider: 'claude_code',
+        eventType: 'turn.completed',
+        occurredAt: '2026-08-05T12:00:05.000Z',
+        sequence: undefined,
+      }),
+    );
+    expect(nativeNoSeq.session.status).toBe('completed');
+    expect(nativeNoSeq.session.lastSequence).toBeUndefined();
+  });
 });

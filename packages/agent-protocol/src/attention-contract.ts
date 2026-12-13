@@ -113,6 +113,7 @@ export function evaluateShadowAttention(
   input: ShadowAttentionEvaluationInput,
   policy: ShadowAttentionPolicy,
 ): ShadowAttentionMeasurement {
+  const validPolicy = shadowAttentionPolicySchema.parse(policy);
   assertDurationOrder(input);
   const rawQualifiedMs = input.qualifiedMs ?? Math.min(input.viewableMs, input.aiEligibleMs);
   if (
@@ -123,15 +124,17 @@ export function evaluateShadowAttention(
   ) {
     throw new Error('qualifiedMs must be within both viewable and AI-eligible time');
   }
-  const qualifiedMs = rawQualifiedMs >= policy.minimumQualifiedMs ? rawQualifiedMs : 0;
+  const qualifiedMs = rawQualifiedMs >= validPolicy.minimumQualifiedMs ? rawQualifiedMs : 0;
   const passiveMs = input.viewableMs - qualifiedMs;
-  const ratioCapMs = multiplyPpmFloor(qualifiedMs, policy.passiveCapRatioPpm);
-  const passiveBillableMs = Math.min(passiveMs, ratioCapMs, policy.passiveSessionCapMs);
+  const ratioCapMs = multiplyPpmFloor(qualifiedMs, validPolicy.passiveCapRatioPpm);
+  const passiveBillableMs = Math.min(passiveMs, ratioCapMs, validPolicy.passiveSessionCapMs);
   const weightedBillablePpmMs =
-    BigInt(qualifiedMs) * ATTENTION_PPM_SCALE + BigInt(passiveBillableMs) * policy.alphaPpm;
+    BigInt(qualifiedMs) * ATTENTION_PPM_SCALE + BigInt(passiveBillableMs) * validPolicy.alphaPpm;
 
   return shadowAttentionMeasurementSchema.parse({
-    ...input,
+    renderedMs: input.renderedMs,
+    viewableMs: input.viewableMs,
+    aiEligibleMs: input.aiEligibleMs,
     qualifiedMs,
     passiveMs,
     passiveBillableMs,

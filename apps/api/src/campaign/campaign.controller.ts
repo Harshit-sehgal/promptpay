@@ -1,3 +1,5 @@
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { Request } from 'express';
 import {
   BadRequestException,
@@ -27,7 +29,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Audit, AuditInterceptor } from '../common/interceptors/audit.interceptor';
 import { PrismaService } from '../config/prisma.service';
 import { CampaignService, type ServiceActor } from './campaign.service';
-import { CreateCreativeDto, UpdateCreativeDto } from './dto';
+import { CreateCreativeDto, RejectCreativeDto, UpdateCreativeDto } from './dto';
 
 interface CampaignRequest extends Request {
   apiKey?: {
@@ -171,13 +173,12 @@ export class CampaignController {
   @Roles('admin', 'super_admin')
   rejectCreative(
     @Param('creativeId', ParseUUIDPipe) creativeId: string,
-    @Body('reason') reason: string,
-    @Body('reviewedUpdatedAt') reviewedUpdatedAt?: unknown,
+    @Body() dto: RejectCreativeDto,
   ) {
     return this.campaignService.rejectCreative(
       creativeId,
-      reason,
-      parseReviewedUpdatedAt(reviewedUpdatedAt),
+      dto.reason,
+      parseReviewedUpdatedAt(dto.reviewedUpdatedAt),
     );
   }
 
@@ -194,9 +195,29 @@ export class CampaignController {
     @Req() req: CampaignRequest,
   ) {
     // The endpoint accepts either an array of targeting entries or a single
-    // entry object. Normalize to an array so callers cannot crash the server
-    // by sending `{ countryCode, include }` instead of `[{ ... }]`.
-    const targets = Array.isArray(body) ? body : [body];
+    // entry object. Normalize and run class-validator explicitly because a
+    // TypeScript union parameter emits `Object` metadata, causing Nest's
+    // global ValidationPipe to skip element validation.
+    if (body === null || typeof body !== 'object') {
+      throw new BadRequestException(
+        'Country targeting payload must be an object or an array of objects',
+      );
+    }
+    const rawTargets: unknown[] = Array.isArray(body) ? body : [body];
+    const targets: CreateCountryTargetingDto[] = rawTargets.map((item) => {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+        throw new BadRequestException('Each country targeting entry must be an object');
+      }
+      const dto = plainToInstance(CreateCountryTargetingDto, item);
+      const errors = validateSync(dto, { whitelist: true, forbidNonWhitelisted: true });
+      if (errors.length > 0) {
+        const messages = errors.flatMap((err) => Object.values(err.constraints ?? {}));
+        throw new BadRequestException(
+          messages.length > 0 ? messages.join('; ') : 'Invalid country targeting entry',
+        );
+      }
+      return dto;
+    });
 
     // Admins manage targeting on any campaign; non-admins must own it.
     const actor = resolveCampaignActor(req, userId, role);

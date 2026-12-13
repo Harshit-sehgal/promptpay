@@ -1,14 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Pill, Stat } from '@/components/dash';
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
 import { formatNumber, formatRelativeTime, humanizeEnum } from '@/lib/format';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 // ── Types ──
+
+function formatTimestamp(iso: string): string {
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Unknown date';
+}
 
 interface FraudUser {
   id: string;
@@ -121,10 +128,13 @@ export default function AdminFraudPage() {
     decision: 'confirmed' | 'invalid';
   } | null>(null);
   const [noteText, setNoteText] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
+  const fetchRequestIdRef = useRef(0);
 
   // ── Data Fetching ──
 
   const fetchData = useCallback(() => {
+    const requestId = ++fetchRequestIdRef.current;
     setLoading(true);
     setError(null);
 
@@ -133,46 +143,31 @@ export default function AdminFraudPage() {
     if (tab === 'resolved') params.status = 'resolved_valid,resolved_invalid';
     if (severityFilter) params.severity = severityFilter;
     if (flagTypeFilter) params.flagType = flagTypeFilter;
-    if (searchQuery.trim()) params.search = searchQuery.trim();
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
 
     Promise.all([adminApi.getFraudFlags(params), adminApi.getFraudStats()])
       .then(([flagsRes, statsRes]) => {
+        if (fetchRequestIdRef.current !== requestId) return;
         const flagsData = flagsRes.data as FraudFlagsResponse;
         setFlags(flagsData.flags || []);
         setTotal(flagsData.total || 0);
         setTotalPages(flagsData.totalPages || 1);
         setStats(statsRes.data as FraudStats);
       })
-      .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load fraud data')))
-      .finally(() => setLoading(false));
-  }, [tab, severityFilter, flagTypeFilter, searchQuery, page]);
+      .catch((err: unknown) => {
+        if (fetchRequestIdRef.current !== requestId) return;
+        setError(getErrorMessage(err, 'Failed to load fraud data'));
+      })
+      .finally(() => {
+        if (fetchRequestIdRef.current === requestId) setLoading(false);
+      });
+  }, [tab, severityFilter, flagTypeFilter, debouncedSearch, page]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
-  // Reset to page 1 when filters change
-  useEffect(() => {
-    setPage(1);
-  }, [tab, severityFilter, flagTypeFilter, searchQuery]);
-
   // ── Actions ──
-
-  const handleResolve = async (id: string, decision: 'confirmed' | 'invalid') => {
-    setResolving(id);
-    try {
-      await adminApi.resolveFraudFlag(
-        id,
-        decision,
-        decision === 'confirmed' ? 'Confirmed via admin review' : 'False positive, released',
-      );
-      fetchData();
-    } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Resolve failed'));
-    } finally {
-      setResolving(null);
-    }
-  };
 
   const handleEscalate = async (id: string) => {
     setResolving(id);
@@ -190,7 +185,10 @@ export default function AdminFraudPage() {
     if (!noteModal) return;
     setResolving(noteModal.id);
     try {
-      await adminApi.resolveFraudFlag(noteModal.id, noteModal.decision, noteText || undefined);
+      const note =
+        noteText.trim() ||
+        (noteModal.decision === 'confirmed' ? 'Confirmed via admin review' : undefined);
+      await adminApi.resolveFraudFlag(noteModal.id, noteModal.decision, note);
       setNoteModal(null);
       setNoteText('');
       fetchData();
@@ -261,7 +259,7 @@ export default function AdminFraudPage() {
                 value={
                   statsSummary.avgResolutionMinutes < 60
                     ? `${statsSummary.avgResolutionMinutes}m`
-                    : `${Math.round(statsSummary.avgResolutionMinutes / 60)}h ${statsSummary.avgResolutionMinutes % 60}m`
+                    : `${Math.floor(statsSummary.avgResolutionMinutes / 60)}h ${statsSummary.avgResolutionMinutes % 60}m`
                 }
               />
             </Panel>
@@ -275,9 +273,7 @@ export default function AdminFraudPage() {
               <div className="space-y-3">
                 {(['critical', 'high', 'medium', 'low'] as const).map((sev) => (
                   <div key={sev} className="flex items-center justify-between text-sm">
-                    <span className="capitalize text-[var(--copy)]">
-                      {SEVERITY_LABELS[sev].label}
-                    </span>
+                    <span className="text-[var(--copy)]">{SEVERITY_LABELS[sev].label}</span>
                     <span className="dash-mono text-[var(--ink)]">
                       {formatNumber(statsSummary.bySeverity[sev])}
                     </span>
@@ -293,7 +289,7 @@ export default function AdminFraudPage() {
                 <p className="text-sm text-[var(--muted)]">No active flags.</p>
               ) : stats ? (
                 <div className="max-h-48 space-y-3 overflow-y-auto pr-1">
-                  {stats.byFlagType
+                  {[...stats.byFlagType]
                     .sort((a, b) => b.count - a.count)
                     .slice(0, 10)
                     .map((t) => (
@@ -314,7 +310,11 @@ export default function AdminFraudPage() {
         {/* Tab bar */}
         <div className="dash-bar flex w-full items-center gap-2">
           <button
-            onClick={() => setTab('open')}
+            type="button"
+            onClick={() => {
+              setTab('open');
+              setPage(1);
+            }}
             aria-pressed={tab === 'open'}
             className={`dash-btn dash-btn--sm ${
               tab === 'open' ? 'dash-btn--primary' : 'dash-btn--secondary'
@@ -323,7 +323,11 @@ export default function AdminFraudPage() {
             Active flags {activeCount > 0 && `(${activeCount})`}
           </button>
           <button
-            onClick={() => setTab('resolved')}
+            type="button"
+            onClick={() => {
+              setTab('resolved');
+              setPage(1);
+            }}
             aria-pressed={tab === 'resolved'}
             className={`dash-btn dash-btn--sm ${
               tab === 'resolved' ? 'dash-btn--primary' : 'dash-btn--secondary'
@@ -340,7 +344,11 @@ export default function AdminFraudPage() {
             {['', 'critical', 'high', 'medium', 'low'].map((s) => (
               <button
                 key={s || 'all'}
-                onClick={() => setSeverityFilter(severityFilter === s ? '' : s)}
+                type="button"
+                onClick={() => {
+                  setSeverityFilter(severityFilter === s ? '' : s);
+                  setPage(1);
+                }}
                 aria-pressed={severityFilter === s}
                 className={`dash-btn dash-btn--sm ${
                   severityFilter === s ? 'dash-btn--primary' : 'dash-btn--secondary'
@@ -358,7 +366,10 @@ export default function AdminFraudPage() {
               className="w-full sm:w-auto"
               aria-label="Filter by flag type"
               value={flagTypeFilter}
-              onChange={(e) => setFlagTypeFilter(e.target.value)}
+              onChange={(e) => {
+                setFlagTypeFilter(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="">All types</option>
               {FLAG_TYPES.map((ft) => (
@@ -375,7 +386,10 @@ export default function AdminFraudPage() {
               aria-label="Search fraud flags by user email"
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search by user email…"
               className="w-full pl-3 pr-8"
             />
@@ -383,7 +397,10 @@ export default function AdminFraudPage() {
               <button
                 type="button"
                 aria-label="Clear fraud flag user search"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setPage(1);
+                }}
                 className="absolute inset-y-0 right-2 my-auto h-fit text-[var(--muted)] hover:text-[var(--ink)]"
               >
                 ✕
@@ -402,6 +419,7 @@ export default function AdminFraudPage() {
           role="alert"
           actions={
             <button
+              type="button"
               onClick={() => setError(null)}
               className="dash-btn dash-btn--ghost dash-btn--sm"
             >
@@ -436,14 +454,16 @@ export default function AdminFraudPage() {
                 return (
                   <div key={flag.id} className={isActive ? '' : 'opacity-80'}>
                     {/* Flag header */}
-                    <div
-                      className="cursor-pointer"
+                    <button
+                      type="button"
                       onClick={() => setExpandedFlag(isExpanded ? null : flag.id)}
+                      aria-expanded={isExpanded}
+                      className="w-full text-left"
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex min-w-0 flex-1 items-center gap-3">
                           <StatusBadge status={flag.severity} />
-                          <span className="truncate text-xs capitalize text-[var(--copy)]">
+                          <span className="truncate text-xs text-[var(--copy)]">
                             {flagTypeLabel(flag.flagType)}
                           </span>
                           {flag.status !== 'open' && flag.status !== 'reviewing' && (
@@ -462,21 +482,20 @@ export default function AdminFraudPage() {
 
                       {/* Reason */}
                       <p className="mt-2 line-clamp-1 text-sm text-[var(--ink)]">{flag.reason}</p>
+                    </button>
 
-                      {/* User info & trust level */}
-                      <div className="mt-2 flex items-center gap-3">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs text-[var(--muted)]">User:</span>
-                          <a
-                            href={`/admin/users?search=${encodeURIComponent(flag.user?.email || flag.userId)}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="max-w-[180px] truncate text-xs text-[var(--ink)] underline"
-                          >
-                            {flag.user?.email || flag.user?.name || flag.userId.slice(0, 8)}
-                          </a>
-                        </div>
-                        {flag.user?.trustLevel && <Pill>{humanizeEnum(flag.user.trustLevel)}</Pill>}
+                    {/* User info & trust level (outside button to avoid nested interactives) */}
+                    <div className="mt-2 flex items-center gap-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-[var(--muted)]">User:</span>
+                        <Link
+                          href={`/admin/users?search=${encodeURIComponent(flag.user?.email || flag.userId)}`}
+                          className="max-w-[180px] truncate text-xs text-[var(--ink)] underline"
+                        >
+                          {flag.user?.email || flag.user?.name || flag.userId.slice(0, 8)}
+                        </Link>
                       </div>
+                      {flag.user?.trustLevel && <Pill>{humanizeEnum(flag.user.trustLevel)}</Pill>}
                     </div>
 
                     {/* Expanded details */}
@@ -487,7 +506,12 @@ export default function AdminFraudPage() {
                           <div>
                             <p className="dash-eyebrow mb-1">Evidence</p>
                             <pre className="dash-code max-h-40 overflow-x-auto overflow-y-auto rounded-xl border border-[var(--hair)] bg-[var(--page)] p-3 text-xs text-[var(--ink)]">
-                              {JSON.stringify(flag.evidence, null, 2)}
+                              {JSON.stringify(
+                                flag.evidence,
+                                (_, value) =>
+                                  typeof value === 'bigint' ? value.toString() : value,
+                                2,
+                              )}
                             </pre>
                           </div>
                         )}
@@ -497,26 +521,24 @@ export default function AdminFraudPage() {
                           <div>
                             <p className="text-[var(--muted)]">Flag ID</p>
                             <p className="dash-code truncate text-[var(--ink)]">
-                              {flag.id.slice(0, 12)}...
+                              {flag.id.slice(0, 12)}…
                             </p>
                           </div>
                           <div>
                             <p className="text-[var(--muted)]">User ID</p>
                             <p className="dash-code truncate text-[var(--ink)]">
-                              {flag.userId.slice(0, 12)}...
+                              {flag.userId.slice(0, 12)}…
                             </p>
                           </div>
                           <div>
                             <p className="text-[var(--muted)]">Created</p>
-                            <p className="text-[var(--ink)]">
-                              {new Date(flag.createdAt).toLocaleString()}
-                            </p>
+                            <p className="text-[var(--ink)]">{formatTimestamp(flag.createdAt)}</p>
                           </div>
                           {flag.resolvedAt && (
                             <div>
                               <p className="text-[var(--muted)]">Resolved</p>
                               <p className="text-[var(--ink)]">
-                                {new Date(flag.resolvedAt).toLocaleString()}
+                                {formatTimestamp(flag.resolvedAt)}
                               </p>
                             </div>
                           )}
@@ -537,6 +559,7 @@ export default function AdminFraudPage() {
                           {isActive && (
                             <>
                               <button
+                                type="button"
                                 onClick={() => setNoteModal({ id: flag.id, decision: 'invalid' })}
                                 disabled={resolving === flag.id}
                                 className="dash-btn dash-btn--secondary dash-btn--sm"
@@ -545,6 +568,7 @@ export default function AdminFraudPage() {
                               </button>
                               {flag.status !== 'escalated' && (
                                 <button
+                                  type="button"
                                   onClick={() => handleEscalate(flag.id)}
                                   disabled={resolving === flag.id}
                                   className="dash-btn dash-btn--secondary dash-btn--sm"
@@ -553,7 +577,8 @@ export default function AdminFraudPage() {
                                 </button>
                               )}
                               <button
-                                onClick={() => handleResolve(flag.id, 'confirmed')}
+                                type="button"
+                                onClick={() => setNoteModal({ id: flag.id, decision: 'confirmed' })}
                                 disabled={resolving === flag.id}
                                 className="dash-btn dash-btn--danger dash-btn--sm"
                               >
@@ -562,6 +587,7 @@ export default function AdminFraudPage() {
                             </>
                           )}
                           <button
+                            type="button"
                             onClick={() => handleRecomputeTrust(flag.userId)}
                             disabled={recomputeUserId === flag.userId}
                             className="dash-btn dash-btn--ghost dash-btn--sm sm:ml-auto"
@@ -585,6 +611,7 @@ export default function AdminFraudPage() {
               </p>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page <= 1}
                   className="dash-btn dash-btn--secondary dash-btn--sm"
@@ -611,6 +638,7 @@ export default function AdminFraudPage() {
                   );
                 })}
                 <button
+                  type="button"
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={page >= totalPages}
                   className="dash-btn dash-btn--secondary dash-btn--sm"
@@ -641,7 +669,11 @@ export default function AdminFraudPage() {
               ? "This will reverse the associated earnings and penalize the user's trust score."
               : "This will release any held earnings and restore the user's trust score."}
           </p>
+          <label htmlFor="admin-fraud-resolution-note" className="sr-only">
+            Resolution note
+          </label>
           <textarea
+            id="admin-fraud-resolution-note"
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
             placeholder="Optional internal note (the user never sees it)"
@@ -651,6 +683,7 @@ export default function AdminFraudPage() {
           />
           <div className="flex items-center justify-end gap-3">
             <button
+              type="button"
               onClick={() => {
                 setNoteModal(null);
                 setNoteText('');
@@ -660,6 +693,7 @@ export default function AdminFraudPage() {
               Cancel
             </button>
             <button
+              type="button"
               onClick={handleResolveWithNote}
               disabled={resolving === noteModal.id}
               className={`dash-btn dash-btn--md ${

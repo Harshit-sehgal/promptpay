@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SiteHeader } from '@/components/site-header';
 import { getErrorMessage } from '@/lib/api/errors';
 import { systemApi } from '@/lib/api/services';
@@ -23,32 +23,46 @@ export default function StatusPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const fetchRequestIdRef = useRef(0);
+  const inFlightRef = useRef(false);
 
-  const fetchHealth = async () => {
+  const fetchHealth = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    const requestId = ++fetchRequestIdRef.current;
     setLoading(true);
     try {
       const res = await systemApi.getHealth();
+      if (fetchRequestIdRef.current !== requestId) return;
       setData(res.data as HealthData);
       setLastUpdatedAt(new Date());
       setError(null);
     } catch (requestError) {
+      if (fetchRequestIdRef.current !== requestId) return;
       setError(getErrorMessage(requestError, 'Check again in a moment.'));
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (fetchRequestIdRef.current === requestId) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchHealth();
-    const interval = setInterval(fetchHealth, 15000);
-    return () => clearInterval(interval);
-  }, []);
+    void fetchHealth();
+    const interval = setInterval(() => void fetchHealth(), 15000);
+    return () => {
+      fetchRequestIdRef.current += 1;
+      clearInterval(interval);
+    };
+  }, [fetchHealth]);
 
   const dbConnected = data?.database === 'connected';
   const redisState = data?.redis?.status;
   const overallHealthy =
     data?.status === 'ok' && dbConnected && (!redisState || redisState !== 'error');
-  const displayTime = lastUpdatedAt ?? (data ? new Date(data.timestamp) : null);
+  const parsedTimestamp = data ? new Date(data.timestamp) : null;
+  const validTimestamp =
+    parsedTimestamp && Number.isFinite(parsedTimestamp.getTime()) ? parsedTimestamp : null;
+  const displayTime = lastUpdatedAt ?? validTimestamp;
 
   type ServiceState = 'available' | 'outage' | 'off';
   const services: { name: string; state: ServiceState }[] = data

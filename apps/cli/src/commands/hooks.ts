@@ -76,33 +76,47 @@ export async function runHookIngest(options: HookIngestOptions): Promise<boolean
   }
 }
 
+const STDIN_READ_TIMEOUT_MS = 1_500;
+
 async function readStdin(): Promise<string> {
   if (process.stdin.isTTY) return '';
   return new Promise((resolve) => {
-    let raw = '';
+    const chunks: Buffer[] = [];
     let bytes = 0;
-    const onData = (chunk: Buffer | string) => {
-      const text = chunk.toString();
-      bytes += Buffer.byteLength(text, 'utf8');
-      if (bytes <= maxHookInputBytes()) raw += text;
-      if (bytes > maxHookInputBytes()) {
-        cleanup();
-        resolve('');
+    let settled = false;
+    const finish = (value: string, abortStream = false) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      cleanup();
+      if (abortStream) {
+        process.stdin.pause();
+        process.stdin.destroy?.();
       }
+      resolve(value);
+    };
+    const onData = (chunk: Buffer | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
+      bytes += buf.byteLength;
+      if (bytes > maxHookInputBytes()) {
+        finish('', true);
+        return;
+      }
+      chunks.push(buf);
     };
     const onEnd = () => {
-      cleanup();
-      resolve(raw);
+      finish(Buffer.concat(chunks).toString('utf8'));
     };
     const onError = () => {
-      cleanup();
-      resolve('');
+      finish('', true);
     };
     const cleanup = () => {
       process.stdin.off('data', onData);
       process.stdin.off('end', onEnd);
       process.stdin.off('error', onError);
     };
+    const timer = setTimeout(() => finish('', true), STDIN_READ_TIMEOUT_MS);
+    timer.unref?.();
     process.stdin.on('data', onData);
     process.stdin.once('end', onEnd);
     process.stdin.once('error', onError);

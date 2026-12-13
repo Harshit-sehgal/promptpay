@@ -128,4 +128,40 @@ describe('StatusBar — state updates', () => {
     expect(() => bar.setEarnings(1n, 'USD')).not.toThrow();
     expect(mock.created).toHaveLength(0);
   });
+
+  it('preserves cached earnings when returning to idle and clears them on logout', () => {
+    const bar = new StatusBar();
+    bar.register(makeContext());
+
+    bar.setEarnings(1250n, 'USD');
+    bar.showAdServing();
+    expect(mock.item.text).toBe('$(zap) Ateva: showing ad');
+
+    bar.showIdle();
+    expect(mock.item.text).toBe('$(zap) Ateva: $12.50');
+    expect(mock.item.command).toBe('ateva.showEarnings');
+
+    bar.setLoggedOut();
+    expect(mock.item.text).toBe('$(zap) Ateva: logged out');
+    expect(mock.item.command).toBe('ateva.login');
+  });
+
+  it('clears a transient environment mismatch back to the prior auth/earnings state', () => {
+    const bar = new StatusBar();
+    bar.register(makeContext());
+
+    bar.setLoggedOut();
+    bar.showEnvironmentMismatch('production', 'unverified');
+    expect(mock.item.text).toBe('$(warning) Ateva: ENVIRONMENT MISMATCH');
+
+    bar.clearEnvironmentMismatch();
+    expect(bar.isEnvironmentVerified()).toBe(true);
+    expect(mock.item.text).toBe('$(zap) Ateva: logged out');
+    expect(mock.item.command).toBe('ateva.login');
+
+    bar.setEarnings(500n, 'USD');
+    bar.showEnvironmentMismatch('production', 'unverified');
+    bar.clearEnvironmentMismatch(true);
+    expect(mock.item.text).toBe('$(zap) Ateva: $5.00');
+  });
 });

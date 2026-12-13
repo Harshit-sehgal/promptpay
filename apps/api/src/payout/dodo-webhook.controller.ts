@@ -68,7 +68,11 @@ export class DodoWebhookController implements OnModuleInit {
   async runReclaimProcessing(event: DodoWebhookEvent, webhookId: string): Promise<void> {
     await this.processEvent(event, event.type ?? '', webhookId);
     await this.prisma.webhookEvent.updateMany({
-      where: { provider: 'dodo', eventId: webhookId, processingStatus: 'pending' },
+      where: {
+        provider: 'dodo',
+        eventId: webhookId,
+        processingStatus: { in: ['pending', 'processing'] },
+      },
       data: { processingStatus: 'processed', processedAt: new Date() },
     });
   }
@@ -162,6 +166,7 @@ export class DodoWebhookController implements OnModuleInit {
       .update(Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody))
       .digest('hex');
     const dataObject = (event.data ?? {}) as Record<string, unknown>;
+    const minimizedEvent = minimizeDodoEvent(event);
     const minimizedPayload = {
       id: webhookId,
       type: eventType,
@@ -170,9 +175,10 @@ export class DodoWebhookController implements OnModuleInit {
       payoutId: stringifyOrNull(dataObject.payout_id),
       status: stringifyOrNull(dataObject.status),
       rawHash,
-      // Retain the full event so WebhookReclaimCronService can re-process a
-      // stalled delivery from durable storage (Dodo has no event-retrieval API).
-      event,
+      // Retain only non-PII triage/reconciliation fields (never customer
+      // email, name, card, or billing details) so reclaim and reconciliation
+      // can replay safely from durable storage (Dodo has no event-retrieval API).
+      event: minimizedEvent,
     };
     assertSafeJson(minimizedPayload, `dodo.${webhookId}`);
 
@@ -183,16 +189,59 @@ export class DodoWebhookController implements OnModuleInit {
           eventId: webhookId,
           eventType,
           payload: minimizedPayload as unknown as Prisma.InputJsonValue,
-          processingStatus: 'pending',
+          processingStatus: 'processing',
         },
       });
     } catch (err: unknown) {
       if (getErrorCode(err) === 'P2002') {
-        // Same delivery id recorded twice (a network duplicate, or a crash
-        // between persist and the 200). Re-process idempotently rather than
-        // acknowledging a row that may still be 'pending'.
+        const existing = await this.prisma.webhookEvent.findUnique({
+          where: { provider_eventId: { provider: 'dodo', eventId: webhookId } },
+          select: { processingStatus: true, updatedAt: true },
+        });
+        if (
+          existing?.processingStatus === 'processed' ||
+          existing?.processingStatus === 'pending_review'
+        ) {
+          return { received: true, duplicate: true };
+        }
+        const STALL_MS = 30 * 60 * 1000;
+        if (existing?.processingStatus === 'processing') {
+          const updatedAt = existing.updatedAt ? new Date(existing.updatedAt).getTime() : NaN;
+          if (!Number.isFinite(updatedAt) || Date.now() - updatedAt < STALL_MS) {
+            return { received: true, duplicate: true };
+          }
+          const reclaim = await this.prisma.webhookEvent.updateMany({
+            where: {
+              provider: 'dodo',
+              eventId: webhookId,
+              processingStatus: 'processing',
+              updatedAt: existing.updatedAt,
+            },
+            data: { updatedAt: new Date() },
+          });
+          if (reclaim.count === 0) {
+            return { received: true, duplicate: true };
+          }
+        } else if (existing?.processingStatus === 'pending') {
+          const claim = await this.prisma.webhookEvent.updateMany({
+            where: { provider: 'dodo', eventId: webhookId, processingStatus: 'pending' },
+            data: { processingStatus: 'processing' },
+          });
+          if (claim.count === 0) {
+            return { received: true, duplicate: true };
+          }
+        }
+        // Re-process idempotently rather than acknowledging an incomplete row.
         this.logger.warn(`Dodo webhook ${webhookId} already recorded — re-processing`);
-        await this.runReclaimProcessing(event, webhookId);
+        try {
+          await this.runReclaimProcessing(event, webhookId);
+        } catch (err2: unknown) {
+          await this.prisma.webhookEvent.updateMany({
+            where: { provider: 'dodo', eventId: webhookId, processingStatus: 'processing' },
+            data: { processingStatus: 'pending' },
+          });
+          throw err2;
+        }
         return { received: true, reason: 'reprocessed' };
       }
       this.logger.error(`Failed to persist Dodo webhook ${webhookId}: ${getErrorMessage(err)}`);
@@ -207,7 +256,7 @@ export class DodoWebhookController implements OnModuleInit {
     } catch (err: unknown) {
       this.logger.error(`Processing failed for Dodo event ${eventType}: ${getErrorMessage(err)}`);
       await this.prisma.webhookEvent.updateMany({
-        where: { provider: 'dodo', eventId: webhookId, processingStatus: 'pending' },
+        where: { provider: 'dodo', eventId: webhookId, processingStatus: 'processing' },
         data: { processingStatus: 'pending' },
       });
       throw new HttpException(
@@ -216,12 +265,15 @@ export class DodoWebhookController implements OnModuleInit {
       );
     }
 
-    // Only converge a row the handler left `pending`. Handlers that route an
-    // event to `pending_review` (refund/dispute overlap, advertiser not found,
-    // unhandled types) keep that review state — this updateMany must not
-    // overwrite it.
+    // Only converge a row still in `pending`/`processing`. Handlers that route
+    // an event to `pending_review` keep that review state — this updateMany must
+    // not overwrite it.
     await this.prisma.webhookEvent.updateMany({
-      where: { provider: 'dodo', eventId: webhookId, processingStatus: 'pending' },
+      where: {
+        provider: 'dodo',
+        eventId: webhookId,
+        processingStatus: { in: ['pending', 'processing'] },
+      },
       data: { processingStatus: 'processed', processedAt: new Date() },
     });
     return { received: true };
@@ -372,50 +424,99 @@ export class DodoWebhookController implements OnModuleInit {
       return;
     }
 
-    // Advertiser credit — idempotent by Dodo payment id. The payment id is
-    // stored in `dodoPaymentId` so the refund/dispute handlers can locate the
-    // deposit without re-scanning by amount (Stripe parity).
+    // Advertiser credit + platform-side cash double-entry inside a single
+    // atomic transaction so both legs commit or roll back together.
     const idempotencyKey = `dodo_deposit_${paymentId}`;
-    try {
-      await this.prisma.advertiserLedger.create({
-        data: {
-          advertiserId: advertiser.id,
-          dodoPaymentId: paymentId,
-          entryType: 'credit',
-          status: 'confirmed',
-          amountMinor,
-          currency: currency.toUpperCase(),
-          idempotencyKey,
-          description: `Dodo deposit — payment ${paymentId}`,
-        },
-      });
-    } catch (err: unknown) {
-      if (getErrorCode(err) === 'P2002') {
-        this.logger.warn(`Duplicate deposit for Dodo payment ${paymentId} — skipping`);
-      } else {
+    const platKey = `dodo_deposit_plat_${paymentId}`;
+    const normalizedCurrency = currency.toUpperCase();
+    let depositCreated = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          const existingAdv = await tx.advertiserLedger.findUnique({
+            where: { idempotencyKey },
+            select: { id: true },
+          });
+          if (!existingAdv) {
+            await tx.advertiserLedger.create({
+              data: {
+                advertiserId: advertiser.id,
+                dodoPaymentId: paymentId,
+                entryType: 'credit',
+                status: 'confirmed',
+                amountMinor,
+                currency: normalizedCurrency,
+                idempotencyKey,
+                description: `Dodo deposit — payment ${paymentId}`,
+              },
+            });
+            depositCreated = true;
+          } else {
+            this.logger.warn(`Duplicate deposit for Dodo payment ${paymentId} — skipping`);
+          }
+
+          const existingPlat = await tx.platformLedger.findUnique({
+            where: { idempotencyKey: platKey },
+            select: { id: true },
+          });
+          if (!existingPlat) {
+            await tx.platformLedger.create({
+              data: {
+                entryType: 'credit',
+                status: 'confirmed',
+                amountMinor,
+                currency: normalizedCurrency,
+                bucket: 'cash',
+                referenceId: paymentId,
+                idempotencyKey: platKey,
+                description: `Dodo deposit cash received — payment ${paymentId}`,
+              },
+            });
+          } else {
+            this.logger.warn(
+              `Duplicate platform cash entry for Dodo payment ${paymentId} — skipping`,
+            );
+          }
+        });
+        break;
+      } catch (err: unknown) {
+        if (getErrorCode(err) === 'P2002' && attempt === 0) {
+          continue;
+        }
+        if (getErrorCode(err) === 'P2002') {
+          this.logger.warn(`Duplicate deposit for Dodo payment ${paymentId} — skipping`);
+          break;
+        }
         throw err;
       }
     }
 
-    // Platform-side cash double-entry — idempotent by payment id.
-    try {
-      await this.prisma.platformLedger.create({
-        data: {
-          entryType: 'credit',
-          status: 'confirmed',
-          amountMinor,
-          currency: currency.toUpperCase(),
+    // Reconcile out-of-order refunds that arrived before `payment.succeeded`.
+    if (depositCreated && this.prisma.platformLedger?.findMany) {
+      const earlierCashRefunds = await this.prisma.platformLedger.findMany({
+        where: {
           bucket: 'cash',
+          entryType: 'refund',
+          status: 'confirmed',
           referenceId: paymentId,
-          idempotencyKey: `dodo_deposit_plat_${paymentId}`,
-          description: `Dodo deposit cash received — payment ${paymentId}`,
         },
+        select: { id: true, amountMinor: true, currency: true },
       });
-    } catch (err: unknown) {
-      if (getErrorCode(err) === 'P2002') {
-        this.logger.warn(`Duplicate platform cash entry for Dodo payment ${paymentId} — skipping`);
-      } else {
-        throw err;
+      for (const cashRefund of earlierCashRefunds) {
+        await this.prisma.advertiserLedger.upsert({
+          where: { idempotencyKey: `dodo_refund_catchup_${cashRefund.id}` },
+          create: {
+            advertiserId: advertiser.id,
+            dodoPaymentId: paymentId,
+            entryType: 'refund',
+            status: 'confirmed',
+            amountMinor: cashRefund.amountMinor,
+            currency: cashRefund.currency,
+            idempotencyKey: `dodo_refund_catchup_${cashRefund.id}`,
+            description: `Out-of-order Dodo refund reconciled after deposit — ${paymentId}`,
+          },
+          update: {},
+        });
       }
     }
 
@@ -499,13 +600,28 @@ export class DodoWebhookController implements OnModuleInit {
       return;
     }
 
-    // Platform-side cash double-entry — ONE refund row per Dodo refund,
-    // idempotent on (paymentId, refundId), written regardless of whether an
-    // advertiser credit exists to reverse (Dodo moved money out).
-    const platKey = `dodo_refund_plat_${paymentId}_${refundId}`;
-    try {
-      await this.prisma.platformLedger.create({
-        data: {
+    // Serialize refunds per paymentId alongside dispute holds so concurrent
+    // dispute+refund webhooks cannot double-drain or race platform cash.
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`dodo-payment:${paymentId}`}))`;
+
+      const activeHolds = await tx.advertiserLedger.findMany({
+        where: {
+          dodoPaymentId: paymentId,
+          entryType: 'hold',
+          status: 'held',
+        },
+        select: { id: true },
+        take: 1,
+      });
+      if (activeHolds.length > 0) {
+        return { kind: 'overlaps_dispute' as const };
+      }
+
+      const platKey = `dodo_refund_plat_${paymentId}_${refundId}`;
+      await tx.platformLedger.upsert({
+        where: { idempotencyKey: platKey },
+        create: {
           entryType: 'refund',
           status: 'confirmed',
           amountMinor,
@@ -515,25 +631,50 @@ export class DodoWebhookController implements OnModuleInit {
           idempotencyKey: platKey,
           description: `Dodo refund cash returned — refund ${refundId}`,
         },
+        update: {},
       });
-    } catch (err: unknown) {
-      if (getErrorCode(err) !== 'P2002') throw err;
-      this.logger.warn(`Duplicate platform refund for ${platKey} — skipping`);
-    }
 
-    // A refund overlapping an open dispute is a money-sensitive edge case
-    // (the disputed slice must be restored before it can be reversed). Route
-    // it to operator review rather than guessing the interaction.
-    const activeHolds = await this.prisma.advertiserLedger.findMany({
-      where: {
-        dodoPaymentId: paymentId,
-        entryType: 'hold',
-        status: 'held',
-      },
-      select: { id: true },
-      take: 1,
+      // Reverse all positive deposit credits for this payment, including credits
+      // restored after a won dispute (non-null dodoDisputeId).
+      const entries = await tx.advertiserLedger.findMany({
+        where: {
+          dodoPaymentId: paymentId,
+          entryType: 'credit',
+          status: { notIn: ['reversed', 'void'] },
+          amountMinor: { gt: 0n },
+        },
+      });
+
+      if (entries.length === 0) {
+        return { kind: 'orphan' as const };
+      }
+
+      let remaining = amountMinor;
+      for (const entry of entries) {
+        if (remaining <= 0n) break;
+        const reversalAmount = entry.amountMinor < remaining ? entry.amountMinor : remaining;
+        remaining -= reversalAmount;
+        const idempotencyKey = `dodo_refund_${paymentId}_${refundId}_${entry.id}`;
+        await tx.advertiserLedger.upsert({
+          where: { idempotencyKey },
+          create: {
+            advertiserId: entry.advertiserId,
+            campaignId: entry.campaignId,
+            dodoPaymentId: paymentId,
+            entryType: 'refund',
+            status: 'confirmed',
+            amountMinor: reversalAmount,
+            currency: currency.toUpperCase(),
+            idempotencyKey,
+            description: `Refund for Dodo payment ${paymentId} — refund ${refundId}`,
+          },
+          update: {},
+        });
+      }
+      return { kind: 'reversed' as const };
     });
-    if (activeHolds.length > 0) {
+
+    if (outcome.kind === 'overlaps_dispute') {
       this.logger.warn(
         `Dodo refund ${refundId} overlaps an open dispute hold on payment ${paymentId} — retaining for review`,
       );
@@ -541,17 +682,7 @@ export class DodoWebhookController implements OnModuleInit {
       return;
     }
 
-    // Reverse the active (undisputed) deposit credits for this payment.
-    const entries = await this.prisma.advertiserLedger.findMany({
-      where: {
-        dodoPaymentId: paymentId,
-        entryType: 'credit',
-        status: { notIn: ['reversed', 'void'] },
-        dodoDisputeId: null,
-      },
-    });
-
-    if (entries.length === 0) {
+    if (outcome.kind === 'orphan') {
       this.logger.warn(
         `No active ledger entries for Dodo payment ${paymentId} in refund ${refundId} — cash side recorded, advertiser side skipped`,
       );
@@ -564,32 +695,6 @@ export class DodoWebhookController implements OnModuleInit {
         beforeSnap: { amountMinor: String(amountMinor), currency, refundId },
       });
       return;
-    }
-
-    let remaining = amountMinor;
-    for (const entry of entries) {
-      if (remaining <= 0n) break;
-      const reversalAmount = entry.amountMinor < remaining ? entry.amountMinor : remaining;
-      remaining -= reversalAmount;
-      const idempotencyKey = `dodo_refund_${paymentId}_${refundId}_${entry.id}`;
-      try {
-        await this.prisma.advertiserLedger.create({
-          data: {
-            advertiserId: entry.advertiserId,
-            campaignId: entry.campaignId,
-            dodoPaymentId: paymentId,
-            entryType: 'refund',
-            status: 'confirmed',
-            amountMinor: reversalAmount,
-            currency: currency.toUpperCase(),
-            idempotencyKey,
-            description: `Refund for Dodo payment ${paymentId} — refund ${refundId}`,
-          },
-        });
-      } catch (err: unknown) {
-        if (getErrorCode(err) !== 'P2002') throw err;
-        this.logger.warn(`Duplicate refund entry for ${idempotencyKey} — skipping`);
-      }
     }
 
     this.logger.log(
@@ -633,7 +738,7 @@ export class DodoWebhookController implements OnModuleInit {
         dodoPaymentId: paymentId,
         entryType: 'credit',
         status: { notIn: ['reversed', 'void'] },
-        dodoDisputeId: null,
+        amountMinor: { gt: 0n },
       },
     });
     if (entries.length === 0) {
@@ -745,8 +850,12 @@ export class DodoWebhookController implements OnModuleInit {
             campaignId: hold.campaignId,
             dodoPaymentId: hold.dodoPaymentId,
             dodoDisputeId: disputeId,
-            entryType: outcome === 'won' ? 'credit' : 'refund',
-            status: 'confirmed',
+            // Lost dispute already decremented the parent deposit credit in
+            // `handleDisputeOpened`; write a non-spendable 'reversal' with
+            // status 'reversed' (Stripe parity) so `getAdvertiserBalance` does
+            // not subtract the disputed amount a second time.
+            entryType: outcome === 'won' ? 'credit' : 'reversal',
+            status: outcome === 'won' ? 'confirmed' : 'reversed',
             amountMinor: hold.amountMinor,
             currency: hold.currency,
             idempotencyKey:
@@ -832,4 +941,36 @@ function extractAdvertiserId(data: Record<string, unknown>): string | null {
     stringifyOrNull(data.advertiserId) ??
     stringifyOrNull(data.advertiser_id)
   );
+}
+
+/**
+ * Strip customer PII (email, name, billing address, card details) from stored
+ * webhook payloads while keeping the exact identifiers, amounts, and
+ * metadata needed by WebhookReclaimCronService and dodo-reconciliation.mjs.
+ */
+function minimizeDodoEvent(event: DodoWebhookEvent): Record<string, unknown> {
+  const data = (event.data ?? {}) as Record<string, unknown>;
+  const advertiserId = extractAdvertiserId(data);
+  const minimizedData: Record<string, unknown> = {};
+  for (const key of [
+    'id',
+    'payment_id',
+    'refund_id',
+    'dispute_id',
+    'payout_id',
+    'total_amount',
+    'tax',
+    'amount',
+    'currency',
+    'status',
+  ] as const) {
+    if (data[key] !== undefined) minimizedData[key] = data[key];
+  }
+  if (advertiserId) {
+    minimizedData.metadata = { advertiserId };
+  }
+  const out: Record<string, unknown> = { data: minimizedData };
+  if (event.type !== undefined) out.type = event.type;
+  if (event.id !== undefined) out.id = event.id;
+  return out;
 }

@@ -21,13 +21,12 @@ function base32Encode(buffer: Buffer): string {
 }
 
 function base32Decode(input: string): Buffer {
-  // Trim base32 padding by index rather than with `/=+$/`. An anchored `+` on
-  // a long run of the padding character backtracks quadratically, so a crafted
-  // all-`=` string turns a cheap decode into a CPU sink. Scanning from the end
-  // is linear and does the same job.
-  let end = input.length;
-  while (end > 0 && input.charCodeAt(end - 1) === 61 /* '=' */) end -= 1;
-  const cleaned = input.slice(0, end).toUpperCase().replace(/\s/g, '');
+  // Trim whitespace before stripping base32 `=` padding by index so trailing
+  // newlines/spaces cannot leave `=` inside the decoded slice.
+  const withoutWhitespace = input.toUpperCase().replace(/\s/g, '');
+  let end = withoutWhitespace.length;
+  while (end > 0 && withoutWhitespace.charCodeAt(end - 1) === 61 /* '=' */) end -= 1;
+  const cleaned = withoutWhitespace.slice(0, end);
   let bits = 0;
   let value = 0;
   const bytes: number[] = [];
@@ -67,6 +66,9 @@ export function buildOtpAuthUrl(secret: string, account: string, issuer = 'Ateva
 }
 
 function hotp(secret: string, counter: number, digits: number, algorithm: string): string {
+  if (!Number.isInteger(counter) || counter < 0) {
+    throw new RangeError(`HOTP counter must be a non-negative integer: ${counter}`);
+  }
   const key = base32Decode(secret);
   const buf = Buffer.alloc(8);
   // Write counter as a 64-bit big-endian unsigned integer.
@@ -107,6 +109,7 @@ export function matchTotpStep(
   if (!/^\d+$/.test(cleaned) || cleaned.length !== digits) return null;
   const counter = Math.floor(at / 1000 / step);
   for (let i = -window; i <= window; i++) {
+    if (counter + i < 0) continue;
     const expected = hotp(secret, counter + i, digits, algorithm);
     if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(cleaned))) {
       return counter + i;

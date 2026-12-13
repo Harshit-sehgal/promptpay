@@ -19,7 +19,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PrismaClient } from '@ateva/db';
+import { createPrismaAdapter, PrismaClient } from '@ateva/db';
 
 import {
   assertPayoutDestinationKeysConfigured,
@@ -37,6 +37,7 @@ interface LegacyPayoutAccountRow {
   provider: string;
   destination: string;
   currency: string;
+  user?: { status: string };
 }
 
 interface PayoutAccountBackfillStore {
@@ -128,9 +129,10 @@ export async function backfillLegacyPayoutDestinations(
     iterations++;
 
     const rows = await prisma.payoutAccount.findMany({
-      where: plaintextDestinationWhere,
+      where: cursor
+        ? { ...plaintextDestinationWhere, id: { gt: cursor } }
+        : plaintextDestinationWhere,
       take: batchSize,
-      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
       orderBy: { id: 'asc' },
       select: {
         id: true,
@@ -146,7 +148,7 @@ export async function backfillLegacyPayoutDestinations(
     for (const row of rows) {
       const didUpdate = await prisma.$transaction(async (tx) => {
         // Re-read the row under the transaction to avoid TOCTOU with a
-        // concurrent addPayoutMethod call.
+        // concurrent addPayoutMethod or GDPR account-erasure call.
         const current = await tx.payoutAccount.findUnique({
           where: { id: row.id },
           select: {
@@ -155,9 +157,13 @@ export async function backfillLegacyPayoutDestinations(
             provider: true,
             destination: true,
             currency: true,
+            user: { select: { status: true } },
           },
         });
         if (!current) return false;
+        if (current.user?.status === 'deleted') {
+          return false;
+        }
         if (isEncryptedDestination(current.destination)) {
           // Another process backfilled this row already.
           return false;
@@ -203,7 +209,9 @@ export async function backfillLegacyPayoutDestinations(
 }
 
 async function main() {
-  const prisma = new PrismaClient();
+  const prisma = new PrismaClient({
+    adapter: createPrismaAdapter(process.env.DATABASE_URL ?? ''),
+  });
   try {
     await backfillLegacyPayoutDestinations(prisma as unknown as PayoutAccountBackfillStore);
   } finally {

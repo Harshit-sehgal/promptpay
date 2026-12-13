@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Notice } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { authApi } from '@/lib/api/services';
+import { triggerBlobDownload } from '@/lib/download';
 
 type Mode = 'idle' | 'setup' | 'disable' | 'regenerate';
 
@@ -181,12 +182,7 @@ export function TwoFactorEnrolment({
       ],
       { type: 'text/plain' },
     );
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'ateva-2fa-backup-codes.txt';
-    anchor.click();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, 'ateva-2fa-backup-codes.txt');
     setBackupCodesSaved(true);
     setSuccess('Backup codes downloaded. Store the file somewhere private.');
   };

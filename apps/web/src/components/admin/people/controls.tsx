@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Tone } from '@/components/dash';
+import { triggerBlobDownload } from '@/lib/download';
 
 /** A text filter that reports its value after the operator pauses typing. */
 export function DebouncedInput({
@@ -162,15 +163,7 @@ export function formatDateTime(iso: string | null | undefined): string {
 export function downloadCsv(filename: string, csv: string): void {
   // The BOM makes Excel read the file as UTF-8.
   const blob = new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  // Revoking in the same task can cancel the download in Safari and Firefox.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  triggerBlobDownload(blob, filename);
 }
 
 export function userStatusTone(status: string): Tone {

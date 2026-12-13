@@ -55,7 +55,10 @@ const mockPrisma = {
   payoutAccount: { updateMany: vi.fn() },
   userSettings: { updateMany: vi.fn() },
   waitStateEvent: { updateMany: vi.fn() },
+  adReport: { updateMany: vi.fn() },
   auditLog: { updateMany: vi.fn() },
+  auditOutbox: { updateMany: vi.fn() },
+  emailQueue: { deleteMany: vi.fn() },
   personNote: { deleteMany: vi.fn() },
   personTag: { deleteMany: vi.fn() },
   $executeRaw: vi.fn(),
@@ -86,6 +89,7 @@ describe('DeveloperService', () => {
     mockPrisma.session.updateMany.mockResolvedValue({ count: 2 });
     mockPrisma.apiKey.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 0n } });
+    mockPrisma.earningsLedger.groupBy.mockResolvedValue([]);
     mockPrisma.earningsLedger.findFirst.mockResolvedValue(null);
     mockPrisma.recoveryDebtCase.findFirst.mockResolvedValue(null);
     mockPrisma.payoutRequest.findFirst.mockResolvedValue(null);
@@ -101,7 +105,10 @@ describe('DeveloperService', () => {
     mockPrisma.waitStateEvent.updateMany.mockResolvedValue({ count: 0 });
     mockPrisma.adImpression.updateMany.mockResolvedValue({ count: 0 });
     mockPrisma.adClick.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.adReport.updateMany.mockResolvedValue({ count: 0 });
     mockPrisma.auditLog.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.auditOutbox.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.emailQueue.deleteMany.mockResolvedValue({ count: 0 });
     mockPrisma.personNote.deleteMany.mockResolvedValue({ count: 0 });
     mockPrisma.personTag.deleteMany.mockResolvedValue({ count: 0 });
     mockPrisma.$executeRaw.mockResolvedValue(1);
@@ -318,9 +325,9 @@ describe('DeveloperService', () => {
         googleId: null,
         status: 'active',
       });
-      mockPrisma.earningsLedger.aggregate.mockResolvedValue({
-        _sum: { amountMinor: 100n },
-      });
+      mockPrisma.earningsLedger.groupBy.mockResolvedValueOnce([
+        { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 100n } },
+      ]);
 
       await expect(
         service.deleteAccount('user_123', {
@@ -452,6 +459,23 @@ describe('DeveloperService', () => {
       expect(summary.lifetimeEarningsByCurrency).toEqual({ USD: 875n, EUR: 300n });
       expect(summary.lifetimeEarnings).toBe(300n);
       expect(summary.heldEarningsByCurrency).toEqual({ EUR: 300n });
+    });
+
+    it('populates reversedEarnings scalar and excludes void credits/debits from lifetime and recoveryDebt', async () => {
+      mockPrisma.earningsLedger.groupBy.mockResolvedValueOnce([
+        { status: 'reversed', entryType: 'credit', currency: 'USD', _sum: { amountMinor: 400n } },
+        { status: 'void', entryType: 'credit', currency: 'USD', _sum: { amountMinor: 999n } },
+        { status: 'void', entryType: 'debit', currency: 'USD', _sum: { amountMinor: 500n } },
+        { status: 'confirmed', entryType: 'debit', currency: 'USD', _sum: { amountMinor: 150n } },
+      ]);
+
+      const summary = await service.getEarningsSummary('user_123');
+
+      expect(summary.reversedEarnings).toBe(400n);
+      expect(summary.reversedEarningsByCurrency).toEqual({ USD: 400n });
+      expect(summary.recoveryDebtMinor).toBe(150n);
+      expect(summary.recoveryDebtByCurrency).toEqual({ USD: 150n });
+      expect(summary.lifetimeEarnings).toBe(0n);
     });
   });
 });

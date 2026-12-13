@@ -1,13 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner, StatusBadge } from '@/components';
+import { audienceLabel } from '@/components/admin/people/types';
 import { Notice, PageHeader, Panel } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
-import { formatRelativeTime, humanizeEnum } from '@/lib/format';
+import { formatRelativeTime } from '@/lib/format';
 
 type WaitlistStatus = 'pending' | 'invited' | 'onboarded' | 'declined';
+type AudienceFilter = '' | 'developer' | 'advertiser' | 'both';
+
+const AUDIENCE_OPTIONS: Array<{ value: AudienceFilter; label: string }> = [
+  { value: '', label: 'All audiences' },
+  { value: 'developer', label: 'Developers' },
+  { value: 'advertiser', label: 'Advertisers' },
+  { value: 'both', label: 'Both' },
+];
 
 interface WaitlistEntry {
   id: string;
@@ -37,6 +46,11 @@ const STATUS_OPTIONS: Array<{ value: '' | WaitlistStatus; label: string }> = [
   { value: 'declined', label: 'Declined' },
 ];
 
+function formatWaitlistTooltipTimestamp(iso: string): string {
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Unknown date';
+}
+
 function formatStatus(status: WaitlistStatus): string {
   return status.replace(/_/g, ' ');
 }
@@ -46,34 +60,40 @@ export default function AdminWaitlistPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<'' | WaitlistStatus>('');
+  const [sourceFilter, setSourceFilter] = useState<AudienceFilter>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   const loadWaitlist = useCallback(() => {
+    const requestId = ++loadRequestIdRef.current;
     setLoading(true);
     setError(null);
 
     adminApi
       .getWaitlist({
         ...(statusFilter ? { status: statusFilter } : {}),
+        ...(sourceFilter ? { source: sourceFilter } : {}),
         page,
         limit: PAGE_SIZE,
       })
       .then((res: { data: WaitlistResponse }) => {
+        if (loadRequestIdRef.current !== requestId) return;
         setEntries(res.data.rows || []);
         setTotal(res.data.total || 0);
       })
-      .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load waitlist')))
-      .finally(() => setLoading(false));
-  }, [page, statusFilter]);
+      .catch((err: unknown) => {
+        if (loadRequestIdRef.current !== requestId) return;
+        setError(getErrorMessage(err, 'Failed to load waitlist'));
+      })
+      .finally(() => {
+        if (loadRequestIdRef.current === requestId) setLoading(false);
+      });
+  }, [page, statusFilter, sourceFilter]);
 
   useEffect(() => {
     loadWaitlist();
   }, [loadWaitlist]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -87,11 +107,32 @@ export default function AdminWaitlistPage() {
           <select
             id="admin-waitlist-status"
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as '' | WaitlistStatus)}
+            onChange={(event) => {
+              setStatusFilter(event.target.value as '' | WaitlistStatus);
+              setPage(1);
+            }}
             className="h-9 px-4 py-0 text-sm"
           >
             {STATUS_OPTIONS.map((option) => (
               <option key={option.value || 'all'} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="dash-eyebrow mb-1.5 block">Audience</span>
+          <select
+            id="admin-waitlist-audience"
+            value={sourceFilter}
+            onChange={(event) => {
+              setSourceFilter(event.target.value as AudienceFilter);
+              setPage(1);
+            }}
+            className="h-9 px-4 py-0 text-sm"
+          >
+            {AUDIENCE_OPTIONS.map((option) => (
+              <option key={option.value || 'all-audiences'} value={option.value}>
                 {option.label}
               </option>
             ))}
@@ -151,7 +192,7 @@ export default function AdminWaitlistPage() {
                     <td className="whitespace-nowrap text-xs tabular-nums">
                       <time
                         dateTime={entry.createdAt}
-                        title={new Date(entry.createdAt).toLocaleString()}
+                        title={formatWaitlistTooltipTimestamp(entry.createdAt)}
                       >
                         {formatRelativeTime(entry.createdAt)}
                       </time>
@@ -163,7 +204,7 @@ export default function AdminWaitlistPage() {
                       <StatusBadge status={formatStatus(entry.status)} />
                     </td>
                     <td>{entry.consent ? 'Granted' : 'Not given'}</td>
-                    <td className="text-xs">{humanizeEnum(entry.source)}</td>
+                    <td className="text-xs">{audienceLabel(entry.source)}</td>
                   </tr>
                 ))}
               </tbody>

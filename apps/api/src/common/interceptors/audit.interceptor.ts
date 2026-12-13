@@ -63,6 +63,11 @@ interface AuditedRequest {
  * Usage: @UseInterceptors(AuditInterceptor) on individual handler methods,
  *        or apply class-wide on AdminController.
  */
+function normalizeAuditUrl(rawUrl: string): string {
+  const withoutQuery = rawUrl.split('?')[0];
+  return withoutQuery.replace(/^\/api\/v\d+(?=\/)/, '');
+}
+
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
   constructor(
@@ -74,7 +79,7 @@ export class AuditInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler<unknown>): Observable<unknown> {
     const req = context.switchToHttp().getRequest<AuditedRequest>();
     const method = req.method;
-    const url: string = req.route?.path ?? req.url ?? '';
+    const url = normalizeAuditUrl(req.route?.path ?? req.url ?? '');
 
     const auditMeta = this.reflector.get<AuditMetadata | undefined>(
       AUDIT_METADATA_KEY,

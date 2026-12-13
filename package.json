@@ -43,8 +43,8 @@
     "scenario:repeat": "node scripts/scenario-repeat.mjs",
     "scenario:triage": "node scripts/scenario-triage.mjs",
     "test:compiled-entrypoints": "node --test scripts/compiled-runtime-entrypoints.test.mjs",
-    "start:api": "pnpm --filter ateva-api build && node apps/api/dist/apps/api/src/main.js",
-    "start:web": "pnpm --filter ateva-web build && cd apps/web && next start",
+    "start:api": "pnpm --filter \"ateva-api...\" build && node apps/api/dist/apps/api/src/main.js",
+    "start:web": "pnpm --filter \"ateva-web...\" build && pnpm --filter ateva-web start",
     "payout:encrypt-legacy": "pnpm exec tsx scripts/encrypt-legacy-payout-destinations.ts",
     "prepare": "husky",
     "erase:waitlist": "node scripts/erase-waitlist-signup.mjs"

@@ -16,6 +16,7 @@ import { FraudFlagType, FraudSeverity, RATE_LIMITS, TRUST_SCORE } from '@ateva/s
 
 import { parseEnumQuery } from '../common/utils/enum-query';
 import { PrismaService } from '../config/prisma.service';
+import { PLATFORM_BUCKETS } from '../ledger/ledger.constants';
 import { LedgerService } from '../ledger/ledger.service';
 import { AlertsService } from '../observability/alerts.service';
 import {
@@ -811,6 +812,7 @@ export class FraudService {
             await tx.earningsLedger.updateMany({
               where: {
                 userId: params.userId,
+                entryType: 'credit',
                 status: { in: ['estimated', 'pending', 'confirmed'] },
                 heldByFlagId: null,
               },
@@ -845,6 +847,7 @@ export class FraudService {
         await tx.earningsLedger.updateMany({
           where: {
             userId: params.userId,
+            entryType: 'credit',
             status: { in: ['estimated', 'pending', 'confirmed'] },
             heldByFlagId: null,
           },
@@ -892,13 +895,29 @@ export class FraudService {
             where: {
               payoutRequest: { status: 'processing' },
               earningsEntry: current.clickId
-                ? { clickId: current.clickId }
-                : { impressionId: current.impressionId },
+                ? { clickId: current.clickId, entryType: 'credit' }
+                : { impressionId: current.impressionId, entryType: 'credit' },
             },
           });
           if (inFlightAllocations > 0) {
             throw new ConflictException(
               'Fraud confirmation is waiting for an in-flight payout to settle; reconcile the payout and retry',
+            );
+          }
+        } else if (isValid && current.userId) {
+          const inFlightAllocations = await tx.payoutAllocation.count({
+            where: {
+              payoutRequest: { status: 'processing' },
+              earningsEntry: {
+                userId: current.userId,
+                heldByFlagId: current.id,
+                entryType: 'credit',
+              },
+            },
+          });
+          if (inFlightAllocations > 0) {
+            throw new ConflictException(
+              'Behavioral fraud confirmation is waiting for an in-flight payout to settle; reconcile the payout and retry',
             );
           }
         }
@@ -942,6 +961,9 @@ export class FraudService {
             `Fraud confirmed: ${current.flagType}`,
             tx,
           );
+          // Release any unrelated earnings rows that were also stamped `held` by
+          // this critical flag so innocent rows are not stranded permanently.
+          await this.ledger.releaseEarnings(current.userId, { flagId: current.id }, tx);
         } else if (isValid && current.userId) {
           // behavioral critical flags (SHARED_PAYOUT_DESTINATION,
           // IMPOSSIBLE_VOLUME, SELF_CLICKING without a click/impression) have no
@@ -957,14 +979,51 @@ export class FraudService {
           // The developer forfeits held funds on their side; platform cash stays.
           // count===0 is idempotent: the hold grabbed nothing (account was empty
           // at flag time) or a prior resolution already settled these rows.
+          const heldByCurrency = await tx.earningsLedger.groupBy({
+            by: ['currency'],
+            where: {
+              userId: current.userId,
+              heldByFlagId: current.id,
+              status: 'held',
+              entryType: 'credit',
+            },
+            _sum: { amountMinor: true },
+          });
           await tx.earningsLedger.updateMany({
-            where: { userId: current.userId, heldByFlagId: current.id, status: 'held' },
+            where: {
+              userId: current.userId,
+              heldByFlagId: current.id,
+              status: 'held',
+              entryType: 'credit',
+            },
             data: {
               status: 'reversed',
               heldByFlagId: null,
               description: `Forfeited: confirmed behavioral fraud ${current.flagType} (${current.id})`,
             },
           });
+          // Balance forfeited credits into the platform fraud reserve so the
+          // revenue-split conservation invariant remains exact.
+          for (const row of heldByCurrency) {
+            const amountMinor = BigInt(row._sum.amountMinor ?? 0n);
+            if (amountMinor <= 0n) continue;
+            const currency = row.currency ?? 'USD';
+            const idempotencyKey = `fraud-forfeit-${current.id}-${currency}`;
+            await tx.platformLedger.upsert({
+              where: { idempotencyKey },
+              create: {
+                entryType: 'credit',
+                status: 'confirmed',
+                amountMinor,
+                currency,
+                bucket: PLATFORM_BUCKETS.FRAUD_RESERVE,
+                referenceId: current.id,
+                idempotencyKey,
+                description: `Behavioral fraud forfeiture for flag ${current.id} (${currency})`,
+              },
+              update: {},
+            });
+          }
         } else if (!isValid && current.userId) {
           await this.ledger.releaseEarnings(
             current.userId,

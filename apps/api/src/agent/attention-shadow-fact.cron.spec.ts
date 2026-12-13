@@ -30,13 +30,17 @@ describe('AttentionShadowFactCron', () => {
     process.env.ATEVA_ENVIRONMENT_KIND = 'test';
     process.env.ATTENTION_SHADOW_PSEUDONYM_KEY = ['shadow-fact', 'fixture'].join('-');
 
-    const findManySessions = vi.fn((args: { where: { shadowFact?: null } }) => {
-      expect(args.where.shadowFact).toBeNull();
-      // Model the database relation filter: an older materialized session is
-      // present, but it must not consume the batch ahead of this new session.
-      return Promise.resolve([newSession]);
-    });
+    const findManySessions = vi.fn(
+      (args: { where: { shadowFact?: null; policyAssignment?: { isNot: null } } }) => {
+        expect(args.where.shadowFact).toBeNull();
+        expect(args.where.policyAssignment).toEqual({ isNot: null });
+        // Model the database relation filter: an older materialized session is
+        // present, but it must not consume the batch ahead of this new session.
+        return Promise.resolve([newSession]);
+      },
+    );
     const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([{ key: 'attention-shadow-fact' }]),
       agentSession: { findMany: findManySessions },
       attentionSessionFact: {
         findUnique: vi.fn().mockResolvedValue(null),
@@ -114,6 +118,7 @@ describe('AttentionShadowFactCron', () => {
       return Promise.resolve([]);
     });
     const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([{ key: 'attention-shadow-fact' }]),
       agentSession: { findMany: findManySessions },
       attentionSessionFact: { findUnique: vi.fn() },
       attentionSessionPolicyAssignment: { findUnique: vi.fn() },
@@ -125,6 +130,24 @@ describe('AttentionShadowFactCron', () => {
 
     expect(result).toMatchObject({ scanned: 0, created: 0, financialSideEffects: false });
     expect(findManySessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips tick when another replica holds the cron lease', async () => {
+    process.env.ATEVA_ENVIRONMENT_KIND = 'test';
+    process.env.ATTENTION_SHADOW_PSEUDONYM_KEY = ['shadow-fact', 'fixture'].join('-');
+
+    const findManySessions = vi.fn();
+    const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      agentSession: { findMany: findManySessions },
+    };
+
+    const cron = new AttentionShadowFactCron(prisma as never, { persist: vi.fn() } as never);
+    const result = await cron.tick();
+
+    expect(result).toMatchObject({ scanned: 0, created: 0, financialSideEffects: false });
+    expect(findManySessions).not.toHaveBeenCalled();
+    expect(cron.getStatus().lastRunStatus).toBe('never');
   });
 });
 

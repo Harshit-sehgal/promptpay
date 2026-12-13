@@ -124,6 +124,9 @@ export function convertMoney(m: Money, quote: ConversionQuote): Money {
   if (quote.denominator <= 0n) {
     throw new Error(`conversion denominator must be positive: ${quote.denominator}`);
   }
+  if (quote.rateMinor < 0n) {
+    throw new Error(`conversion rate must be non-negative: ${quote.rateMinor}`);
+  }
   requireSupported(quote.to);
   const converted = (m.amountMinor * quote.rateMinor) / quote.denominator;
   return { amountMinor: converted, currency: quote.to };

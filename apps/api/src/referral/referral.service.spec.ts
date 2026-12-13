@@ -8,18 +8,30 @@ function makePrisma() {
   return {
     referral: {
       findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn(),
+      count: vi.fn().mockResolvedValue(0),
+      create: vi.fn().mockResolvedValue({}),
       update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    user: {
+      findUnique: vi.fn(),
     },
     referralReward: {
       findFirst: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
+      groupBy: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue({}),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    platformLedger: { create: vi.fn().mockResolvedValue({}) },
+    platformLedger: {
+      create: vi.fn().mockResolvedValue({}),
+      upsert: vi.fn().mockResolvedValue({}),
+    },
     earningsLedger: {
       create: vi.fn().mockResolvedValue({}),
+      upsert: vi.fn().mockResolvedValue({}),
       findUnique: vi.fn().mockResolvedValue(null),
       update: vi.fn().mockResolvedValue({}),
     },
@@ -52,6 +64,7 @@ describe('ReferralService.processReferralRewards payoutable earnings (A-041)', (
     });
     prisma.payoutRequest.count.mockResolvedValue(1);
     prisma.payoutRequest.findFirst.mockResolvedValue({
+      currency: 'USD',
       allocations: [{ amountMinor: BigInt(REFERRAL.FIRST_PAYOUT_THRESHOLD_MINOR + 100) }],
     });
     prisma.$transaction = vi.fn(async (cb: any) => cb(prisma));
@@ -96,6 +109,29 @@ describe('ReferralService.processReferralRewards payoutable earnings (A-041)', (
     // Idempotent no-op must NOT emit a second audit row.
     expect(audit.log).toHaveBeenCalledTimes(1);
   });
+
+  it('enforces per-currency payout thresholds (blocks 1000 INR paise, rewards 85000 INR paise)', async () => {
+    prisma.payoutRequest.findFirst.mockResolvedValueOnce({
+      currency: 'INR',
+      allocations: [{ amountMinor: 1_000n }], // ₹10 << ₹850 threshold
+    });
+    await expect(service.processReferralRewards('referred-1')).resolves.toBeNull();
+    expect(prisma.earningsLedger.create).not.toHaveBeenCalled();
+
+    prisma.payoutRequest.findFirst.mockResolvedValueOnce({
+      currency: 'INR',
+      allocations: [{ amountMinor: 85_000n }], // ₹850 meets INR threshold
+    });
+    await expect(service.processReferralRewards('referred-1')).resolves.not.toBeNull();
+    expect(prisma.earningsLedger.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('still awards a pending referral on retry after a second payout settles', async () => {
+    prisma.payoutRequest.count.mockResolvedValueOnce(2);
+    const result = await service.processReferralRewards('referred-1');
+    expect(result).not.toBeNull();
+    expect(prisma.earningsLedger.create).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('ReferralService.reverseReferralReward (Round 36) — fraud/ban clawback', () => {
@@ -136,9 +172,9 @@ describe('ReferralService.reverseReferralReward (Round 36) — fraud/ban clawbac
         heldByFlagId: null,
       }),
     });
-    // 3. Compensating platformLedger reversal in the referral_bonus bucket.
-    expect(prisma.platformLedger.create).toHaveBeenCalledTimes(1);
-    const platArg = prisma.platformLedger.create.mock.calls[0][0].data;
+    // 3. Compensating platformLedger reversal in the referral_bonus bucket (upsert so tx never aborts on P2002).
+    expect(prisma.platformLedger.upsert).toHaveBeenCalledTimes(1);
+    const platArg = prisma.platformLedger.upsert.mock.calls[0][0].create;
     expect(platArg).toMatchObject({
       entryType: 'reversal',
       bucket: 'referral_bonus',
@@ -156,13 +192,14 @@ describe('ReferralService.reverseReferralReward (Round 36) — fraud/ban clawbac
     expect(result).toEqual({ reversed: 0, paidSkipped: 0 });
     // No earnings row should be touched, no platform reversal written.
     expect(prisma.earningsLedger.update).not.toHaveBeenCalled();
-    expect(prisma.platformLedger.create).not.toHaveBeenCalled();
+    expect(prisma.platformLedger.upsert).not.toHaveBeenCalled();
   });
 
-  it('surfaces paidSkipped when the earnings has already been paid out (cannot claw back)', async () => {
+  it('writes idempotent recovery debt when paid referral earnings are reversed (preserves conservation)', async () => {
     prisma.referralReward.updateMany.mockResolvedValueOnce({ count: 1 });
     prisma.earningsLedger.findUnique.mockResolvedValueOnce({
       id: 'earn-1',
+      userId: 'referrer-1',
       amountMinor: BigInt(REFERRAL.REWARD_AMOUNT_MINOR),
       currency: REFERRAL.CURRENCY,
       status: 'paid',
@@ -171,9 +208,52 @@ describe('ReferralService.reverseReferralReward (Round 36) — fraud/ban clawbac
     const result = await service.reverseReferralReward('ref-1', 'late ban');
 
     expect(result).toEqual({ reversed: 1, paidSkipped: 1 });
-    // The paid earnings row must NOT be flipped — that money already left the
-    // building and must be recovered via recovery-debt, not a ledger reversal.
+    // The paid earnings credit stays immutable while a confirmed debit balances platform_ledger.
     expect(prisma.earningsLedger.update).not.toHaveBeenCalled();
+    expect(prisma.earningsLedger.upsert).toHaveBeenCalledWith({
+      where: { idempotencyKey: 'ref-rew-paid-debt-ref-1-earn-1' },
+      create: expect.objectContaining({
+        userId: 'referrer-1',
+        entryType: 'debit',
+        status: 'confirmed',
+        amountMinor: BigInt(REFERRAL.REWARD_AMOUNT_MINOR),
+        currency: REFERRAL.CURRENCY,
+      }),
+      update: {},
+    });
+  });
+
+  it('masks referrerEmail in applyReferralCode', async () => {
+    prisma.user.findUnique.mockResolvedValueOnce({
+      id: 'referrer-1',
+      email: 'bob.referrer@example.com',
+      status: 'active',
+    });
+    prisma.referral.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    prisma.referral.create.mockResolvedValueOnce({ id: 'ref-applied' });
+
+    const result = await service.applyReferralCode('referred-1', 'CODE123');
+    expect(result.referrerEmail).not.toContain('bob.referrer@example.com');
+    expect(result.referrerEmail).toContain('***');
+  });
+
+  it('filters inactive referrers and rotates no-op pending referrals in reconcilePendingReferralRewards', async () => {
+    prisma.referral.findMany.mockResolvedValueOnce([{ id: 'ref-low', referredId: 'u-low' }]);
+    const processSpy = vi.spyOn(service, 'processReferralRewards').mockResolvedValueOnce(null);
+
+    const result = await service.reconcilePendingReferralRewards(50);
+
+    expect(result).toEqual({ checked: 1, rewarded: 0, failed: 0, hasMore: false });
+    expect(prisma.referral.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: 'pending', referrer: { status: 'active' } }),
+      }),
+    );
+    expect(prisma.referral.updateMany).toHaveBeenCalledWith({
+      where: { id: 'ref-low', status: 'pending' },
+      data: { updatedAt: expect.any(Date) },
+    });
+    processSpy.mockRestore();
   });
 
   it('reverseAllReferralRewardsForUser iterates all confirmed rewards for a referrer', async () => {
@@ -201,5 +281,27 @@ describe('ReferralService.reverseReferralReward (Round 36) — fraud/ban clawbac
       where: { userId: 'referrer-1', status: 'confirmed' },
       select: { referralId: true },
     });
+  });
+
+  it('masks referredEmail in getReferralInfo and getReferralHistory', async () => {
+    prisma.user.findUnique.mockResolvedValue({ referralCode: 'REF123' });
+    prisma.referral.count.mockResolvedValue(1);
+    prisma.referral.findMany.mockResolvedValue([
+      {
+        id: 'ref-email-1',
+        code: 'REF123',
+        status: 'pending',
+        createdAt: new Date('2026-08-01T00:00:00.000Z'),
+        referred: { email: 'alice.secret@example.com', name: 'Alice' },
+        rewards: [],
+      },
+    ]);
+
+    const info = await service.getReferralInfo('referrer-1');
+    const history = await service.getReferralHistory('referrer-1');
+
+    expect(info.referrals[0]?.referredEmail).toBe('a***@example.com');
+    expect(history[0]?.referredEmail).toBe('a***@example.com');
+    expect(JSON.stringify({ info, history })).not.toContain('alice.secret@example.com');
   });
 });

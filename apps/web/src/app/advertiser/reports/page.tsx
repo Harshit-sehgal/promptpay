@@ -5,6 +5,7 @@ import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { advertiserApi } from '@/lib/api/services';
+import { triggerBlobDownload } from '@/lib/download';
 import { formatCurrency, formatCurrencyBreakdown, formatNumber, formatPercent } from '@/lib/format';
 
 // ── Types ──
@@ -42,7 +43,9 @@ interface ReportsData {
 // ── Date helpers ──
 
 function formatDateShort(iso: string): string {
-  const d = new Date(iso + 'T00:00:00');
+  const normalized = iso.includes('T') ? iso : `${iso}T00:00:00`;
+  const d = new Date(normalized);
+  if (!Number.isFinite(d.getTime())) return 'Unknown date';
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
@@ -78,14 +81,16 @@ function MiniBar({
   values,
   maxValue,
   color,
+  label,
 }: {
   values: number[];
   maxValue: number;
   color: string;
+  label: string;
 }) {
   const max = Math.max(maxValue, 1);
   return (
-    <div className="flex h-8 items-end gap-[2px]">
+    <div role="img" aria-label={label} className="flex h-8 items-end gap-[2px]">
       {values.map((v, i) => (
         <div
           key={i}
@@ -102,6 +107,7 @@ function MiniBar({
 export default function AdvertiserReportsPage() {
   const [data, setData] = useState<ReportsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
@@ -140,29 +146,31 @@ export default function AdvertiserReportsPage() {
   // expired session, a refused range) as campaign-report.csv. Going through
   // the API client also refreshes an expired session like every other call.
   const handleExportCsv = useCallback(async () => {
-    if (!dateRange) return;
+    if (!dateRange || exporting) return;
     const params: Record<string, string> = { from: dateRange.from, to: dateRange.to };
     if (campaignFilter) params.campaignId = campaignFilter;
     setError(null);
+    setExporting(true);
     try {
       const res = await advertiserApi.exportReportsCsv(params);
-      const url = URL.createObjectURL(res.data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'campaign-report.csv';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      triggerBlobDownload(res.data, 'campaign-report.csv');
     } catch (err: unknown) {
       setError(
         `Could not export the report: ${getErrorMessage(err, 'check your connection and try again.')}`,
       );
+    } finally {
+      setExporting(false);
     }
-  }, [dateRange, campaignFilter]);
+  }, [dateRange, campaignFilter, exporting]);
 
   const fetchReports = useCallback(() => {
-    if (!dateRange) return;
+    if (!dateRange) {
+      if (customRangeError) {
+        setData(null);
+        setLoading(false);
+      }
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -196,7 +204,7 @@ export default function AdvertiserReportsPage() {
       .finally(() => {
         if (fetchReportsRequestIdRef.current === requestId) setLoading(false);
       });
-  }, [dateRange, campaignFilter]);
+  }, [dateRange, campaignFilter, customRangeError]);
 
   useEffect(() => {
     fetchReports();
@@ -237,6 +245,7 @@ export default function AdvertiserReportsPage() {
         {PRESETS.map((p) => (
           <button
             key={p.key}
+            type="button"
             onClick={() => setPeriod(p.key)}
             aria-pressed={period === p.key}
             className={`dash-btn dash-btn--sm ${
@@ -247,6 +256,7 @@ export default function AdvertiserReportsPage() {
           </button>
         ))}
         <button
+          type="button"
           onClick={() => setPeriod('custom')}
           aria-pressed={period === 'custom'}
           className={`dash-btn dash-btn--sm ${
@@ -298,10 +308,10 @@ export default function AdvertiserReportsPage() {
         <button
           type="button"
           onClick={handleExportCsv}
-          disabled={!dateRange}
+          disabled={!dateRange || exporting}
           className="dash-btn dash-btn--secondary dash-btn--md ml-auto"
         >
-          Export CSV
+          {exporting ? 'Exporting…' : 'Export CSV'}
         </button>
       </div>
 
@@ -312,7 +322,11 @@ export default function AdvertiserReportsPage() {
           tone="bad"
           role="alert"
           actions={
-            <button onClick={fetchReports} className="dash-btn dash-btn--secondary dash-btn--sm">
+            <button
+              type="button"
+              onClick={fetchReports}
+              className="dash-btn dash-btn--secondary dash-btn--sm"
+            >
               Retry
             </button>
           }
@@ -321,7 +335,7 @@ export default function AdvertiserReportsPage() {
         </Notice>
       )}
 
-      {data && (
+      {data && !customRangeError && (
         <>
           {/* Summary stats */}
           <div className="dash-grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5">
@@ -364,6 +378,7 @@ export default function AdvertiserReportsPage() {
                     values={data.dailyTrend.map((d) => d.impressions)}
                     maxValue={maxDailyImpressions}
                     color="bg-[var(--ink)]"
+                    label={`Daily impressions across ${data.dailyTrend.length} days, total ${formatNumber(displayStats!.impressions)}`}
                   />
                 </div>
                 <div className="flex justify-between text-xs text-[var(--muted)]">
@@ -383,6 +398,7 @@ export default function AdvertiserReportsPage() {
                     values={data.dailyTrend.map((d) => d.clicks)}
                     maxValue={maxDailyClicks}
                     color="bg-[var(--ink)]"
+                    label={`Daily clicks across ${data.dailyTrend.length} days, total ${formatNumber(displayStats!.clicks)}`}
                   />
                 </div>
                 <div className="flex justify-between text-xs text-[var(--muted)]">

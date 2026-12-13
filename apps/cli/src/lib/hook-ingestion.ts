@@ -11,6 +11,7 @@ import {
   sanitizeHookPayload,
 } from '@ateva/agent-protocol';
 
+import { resolveAgentEnvironmentKind } from './environment-kind';
 import { isHeadlessEnvironment } from './presentation-context';
 
 const MAX_HOOK_INPUT_BYTES = 256 * 1024;
@@ -62,6 +63,9 @@ const SAFE_INPUT_KEYS = new Set([
   'changedFileCountBucket',
   'changed_file_count_bucket',
   'toolFamily',
+  'tool_family',
+  'executableFamily',
+  'executable_family',
 ]);
 
 const EVENT_TYPE_BY_NAME: Record<string, AgentEventType> = {
@@ -187,9 +191,9 @@ export function normalizeHookEvent(
 
   return {
     schemaVersion: 1,
-    eventId: `00000000-0000-4000-8000-${replayHash.slice(0, 12)}`,
+    eventId: uuidFromHex(replayHash),
     idempotencyKey: `hook:${replayHash}`,
-    environmentKind: options.environmentKind ?? resolveEnvironmentKind(),
+    environmentKind: options.environmentKind ?? resolveAgentEnvironmentKind(),
     environmentId: options.environmentId ?? process.env.ATEVA_ENVIRONMENT_ID ?? 'local',
     installationId: options.installationId,
     deviceId: options.deviceId,
@@ -213,8 +217,14 @@ export function normalizeHookEvent(
     correlationId,
     adapterVersion: options.adapterVersion ?? AGENT_ADAPTER_VERSION,
     clientVersion: options.clientVersion ?? AGENT_ADAPTER_VERSION,
-    ...(readSafeString(options.input, ['providerVersion', 'provider_version'])
-      ? { providerVersion: readSafeString(options.input, ['providerVersion', 'provider_version']) }
+    ...(readSafeString(options.input, ['providerVersion', 'provider_version'], 64)
+      ? {
+          providerVersion: readSafeString(
+            options.input,
+            ['providerVersion', 'provider_version'],
+            64,
+          ),
+        }
       : {}),
     // Stamped from this process's own environment, never from the provider
     // payload. A hook firing inside CI records the agent work but must not let
@@ -253,6 +263,8 @@ export function projectSafeInput(input: Record<string, unknown>): Record<string,
     ['exit_code_category', 'exitCodeCategory'],
     ['operating_system', 'operatingSystem'],
     ['changed_file_count_bucket', 'changedFileCountBucket'],
+    ['tool_family', 'toolFamily'],
+    ['executable_family', 'executableFamily'],
   ]) {
     if (projected[target] === undefined && projected[source] !== undefined) {
       projected[target] = projected[source];
@@ -318,12 +330,28 @@ function readSequence(input: Record<string, unknown>): number | undefined {
   return undefined;
 }
 
-function readSafeString(input: Record<string, unknown>, keys: string[]): string | undefined {
+function readSafeString(
+  input: Record<string, unknown>,
+  keys: string[],
+  maxLength = 256,
+): string | undefined {
   for (const key of keys) {
     const value = input[key];
-    if (typeof value === 'string' && value.trim() && value.length <= 256) return value.trim();
+    if (typeof value === 'string' && value.trim()) {
+      const trimmed = value.trim();
+      if (trimmed.length <= maxLength) return trimmed;
+      if (maxLength < 256 && trimmed.length <= 256) return trimmed.slice(0, maxLength);
+    }
   }
   return undefined;
+}
+
+function uuidFromHex(shaHex: string): string {
+  const hex = shaHex.slice(0, 32).split('');
+  hex[12] = '4';
+  hex[16] = ['8', '9', 'a', 'b'][Number.parseInt(hex[16], 16) % 4];
+  const compact = hex.join('');
+  return `${compact.slice(0, 8)}-${compact.slice(8, 12)}-${compact.slice(12, 16)}-${compact.slice(16, 20)}-${compact.slice(20)}`;
 }
 
 function isProvider(value: string): value is AgentProvider {
@@ -340,18 +368,4 @@ function isUuid(value: string): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
-}
-
-function resolveEnvironmentKind(): AgentLifecycleEventV1['environmentKind'] {
-  const candidate = process.env.ATEVA_ENVIRONMENT_KIND;
-  if (
-    candidate === 'development' ||
-    candidate === 'test' ||
-    candidate === 'sandbox' ||
-    candidate === 'staging' ||
-    candidate === 'production'
-  ) {
-    return candidate;
-  }
-  return 'development';
 }

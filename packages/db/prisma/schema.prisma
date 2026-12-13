@@ -400,6 +400,7 @@ model Device {
   // 20260721130000; the code explicitly checks for other users with the same
   // fingerprint, creates a fraud flag, and restricts the new account's trust.
   @@index([userId])
+  @@index([fingerprintHash])
   @@map("devices")
 }
 
@@ -738,6 +739,7 @@ model WaitStateEvent {
   @@index([deviceId, createdAt])
   @@index([confidence], map: "wait_state_events_confidence_idx")
   @@index([isFalsePositive], map: "wait_state_events_false_positive_idx")
+  @@index([userId, sessionId])
   @@map("wait_state_events")
 }
 
@@ -920,6 +922,7 @@ model AgentSession {
   @@unique([userId, deviceId, provider, providerSessionHash], map: "agent_sessions_userId_deviceId_provider_provider_session_hash_k")
   @@index([userId, startedAt])
   @@index([deviceId, status])
+  @@index([status, updatedAt], map: "agent_sessions_status_updated_at_idx")
   @@map("agent_sessions")
 }
 
@@ -1253,7 +1256,6 @@ model WaitAttestation {
 
   @@unique([userId, deviceId, waitStateId])
   @@index([provider, createdAt])
-  @@index([userId, deviceId, waitStateId])
   @@map("wait_attestations")
 }
 
@@ -1319,6 +1321,8 @@ model AdImpression {
   // FK back-reference scan: AdCreative.impressions 1:N — creativeId scan used
   // for creative-performance dashboard queries and re-render of same creative.
   @@index([creativeId])
+  @@index([userId, createdAt])
+  @@index([waitStateId])
   @@map("ad_impressions")
 }
 
@@ -1436,6 +1440,7 @@ model EarningsLedger {
   @@index([heldByFlagId])
   @@index([impressionId])
   @@index([clickId])
+  @@index([userId, createdAt])
   @@map("earnings_ledger")
 }
 
@@ -1480,6 +1485,7 @@ model AdvertiserLedger {
   // Dodo refund/dispute correlation lookups.
   @@index([dodoPaymentId])
   @@index([dodoDisputeId])
+  @@index([stripePaymentIntentId])
   @@map("advertiser_ledger")
 }
 
@@ -1501,6 +1507,7 @@ model PlatformLedger {
   @@index([bucket, status])
   @@index([campaignId])
   @@index([createdAt])
+  @@index([referenceId])
   @@map("platform_ledger")
 }
 
@@ -1551,6 +1558,8 @@ model PayoutRequest {
   @@index([userId, status])
   @@index([payoutAccountId])
   @@index([idempotencyKey], map: "payout_requests_idempotency_key_idx")
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
   @@map("payout_requests")
 }
 
@@ -1599,6 +1608,7 @@ model PayoutTransaction {
   // Single-column index for txId-only lookups from provider callbacks.
   @@index([providerTxId])
   @@index([providerFundingTxId], map: "payout_transactions_provider_funding_tx_id_idx")
+  @@index([status, createdAt])
   @@map("payout_transactions")
 }
 
@@ -1800,6 +1810,7 @@ model WebhookEvent {
   @@unique([provider, eventId])
   @@index([provider, eventType])
   @@index([processingStatus])
+  @@index([processingStatus, updatedAt])
   @@map("webhook_events")
 }
 
@@ -1875,6 +1886,8 @@ model AuditOutbox {
   @@index([nextRetryAt])
   @@index([createdAt])
   @@index([failedAt], map: "audit_outbox_failed_at_idx")
+  @@index([processedAt, failedAt, nextRetryAt], map: "audit_outbox_drain_idx")
+  @@index([resolvedAt, failedAt], map: "audit_outbox_dead_letter_idx")
   @@map("audit_outbox")
 }
 
@@ -1922,7 +1935,6 @@ model Referral {
   // check-then-create is racy; this unique index closes that race.
   @@unique([referredId])
   @@index([referrerId])
-  @@index([referredId])
   @@map("referrals")
 }
 
@@ -1979,6 +1991,7 @@ model Consent {
   @@index([userId, purpose])
   @@index([purpose, version])
   @@index([visitorIdHash])
+  @@index([userId, createdAt])
   @@map("consents")
 }
 
@@ -2067,18 +2080,23 @@ model AdvertiserWaitlist {
   status    AdvertiserWaitlistStatus @default(pending)
   // GDPR marketing-consent flag. Signup refuses `consent: false`; the stored
   // value documents that the address may be contacted.
-  consent   Boolean                  @default(false)
-  source    String                   @default("advertisers_page")
+  consent     Boolean                  @default(false)
+  source      String                   @default("advertisers_page")
+  utmSource   String?                  @map("utm_source")
+  utmMedium   String?                  @map("utm_medium")
+  utmCampaign String?                  @map("utm_campaign")
+  referrer    String?                  @map("referrer")
   // Privacy pseudonym of the submitter IP (privacyPseudonym), never the raw
   // IP. The admin surface omits it.
-  ipHash    String?                  @map("ip_hash")
-  createdAt DateTime                 @default(now()) @map("created_at")
-  updatedAt DateTime                 @updatedAt @map("updated_at")
+  ipHash      String?                  @map("ip_hash")
+  createdAt   DateTime                 @default(now()) @map("created_at")
+  updatedAt   DateTime                 @updatedAt @map("updated_at")
 
   @@index([status, createdAt])
   // The People CRM lists signups newest first across all statuses; the
   // index above leads with `status`.
   @@index([createdAt])
+  @@index([source, createdAt], map: "advertiser_waitlist_source_created_at_idx")
   @@map("advertiser_waitlist")
 }
 
@@ -2114,5 +2132,6 @@ model PersonTag {
 
   @@id([subjectType, subjectId, tag])
   @@index([tag])
+  @@index([subjectType, tag])
   @@map("person_tags")
 }

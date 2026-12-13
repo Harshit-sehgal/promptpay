@@ -1,7 +1,7 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
 
-export class AdPanel {
+export class AdPanel implements vscode.Disposable {
   private panel?: vscode.WebviewPanel;
   // Per-ad completion state. Each `show()` creates a fresh closure so a STALE
   // panel (one orphaned by a sub-2s wait that never emitted wait_end, then
@@ -11,7 +11,11 @@ export class AdPanel {
   // `this.completed = false` in the next `show()` would un-arm the prior
   // panel's dispose. Callers descend through this ref so `hide()` can invoke
   // the current ad's completion if the panel was never interacted with.
-  private active?: { fire: (clicked: boolean) => void; dispose: () => void };
+  private active?: {
+    waitStateId?: string;
+    fire: (clicked: boolean) => void;
+    dispose: () => void;
+  };
 
   constructor(
     private context: vscode.ExtensionContext,
@@ -29,7 +33,8 @@ export class AdPanel {
       ctaUrl: string;
       impressionToken: string;
     },
-    onComplete: (clicked: boolean) => void,
+    onComplete: (clicked: boolean, visibleDurationMs: number) => void,
+    waitStateId?: string,
   ) {
     // Dispose any panel left over from a prior ad before creating a new one.
     // Without this, the old WebviewPanel is orphaned (its onDidReceiveMessage /
@@ -43,10 +48,11 @@ export class AdPanel {
     const panel = vscode.window.createWebviewPanel(
       'atevaAd',
       'Ateva ad',
-      vscode.ViewColumn.Beside,
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       {
         enableScripts: true,
         retainContextWhenHidden: true,
+        localResourceRoots: [],
       },
     );
     this.panel = panel;
@@ -54,6 +60,35 @@ export class AdPanel {
     const ctaUri = safeExternalUri(ad.ctaUrl);
 
     panel.webview.html = renderHtml(ad, panel.webview, Boolean(ctaUri));
+
+    const isViewable = () => (panel.visible ?? true) && (vscode.window?.state?.focused ?? true);
+    let viewableSince: number | null = isViewable() ? Date.now() : null;
+    let accumulatedVisibleMs = 0;
+
+    const syncViewable = () => {
+      const now = Date.now();
+      const viewable = isViewable();
+      if (viewable && viewableSince === null) {
+        viewableSince = now;
+      } else if (!viewable && viewableSince !== null) {
+        accumulatedVisibleMs += Math.max(0, now - viewableSince);
+        viewableSince = null;
+      }
+    };
+
+    const getVisibleDurationMs = () => {
+      syncViewable();
+      const current = viewableSince !== null ? Math.max(0, Date.now() - viewableSince) : 0;
+      return accumulatedVisibleMs + current;
+    };
+
+    const listenerDisposables: Array<{ dispose?: () => void } | undefined> = [];
+
+    const disposeListeners = () => {
+      for (const d of listenerDisposables.splice(0)) {
+        d?.dispose?.();
+      }
+    };
 
     // Per-ad one-shot guard. The dispose handler races with the click handler
     // — VS Code may dispose the panel after a click has already fired (or vice
@@ -65,8 +100,11 @@ export class AdPanel {
     const fireComplete = (clicked: boolean) => {
       if (completed) return;
       completed = true;
+      const visibleDurationMs = getVisibleDurationMs();
+      disposeListeners();
+      if (this.panel === panel) this.panel = undefined;
       try {
-        onComplete(clicked);
+        onComplete(clicked, visibleDurationMs);
       } finally {
         // Clear the active ref only if it still points at THIS ad — a newer
         // show() may have already swapped it out, and we must not clobber it.
@@ -74,29 +112,54 @@ export class AdPanel {
       }
     };
 
-    panel.webview.onDidReceiveMessage((msg) => {
-      if (msg.type === 'click') {
-        if (ctaUri) {
-          vscode.env.openExternal(ctaUri);
+    listenerDisposables.push(
+      panel.webview.onDidReceiveMessage((msg) => {
+        if (msg.type === 'click') {
+          if (ctaUri) {
+            vscode.env.openExternal(ctaUri);
+          }
+          fireComplete(true);
+          panel.dispose();
         }
-        fireComplete(true);
-      }
-    });
-    panel.onDidDispose(() => {
-      fireComplete(false);
-    });
+      }),
+      panel.onDidDispose(() => {
+        fireComplete(false);
+      }),
+      panel.onDidChangeViewState?.(() => {
+        syncViewable();
+      }),
+      vscode.window?.onDidChangeWindowState?.(() => {
+        syncViewable();
+      }),
+    );
 
     this.active = {
+      waitStateId,
       fire: fireComplete,
-      dispose: () => panel.dispose(),
+      dispose: () => {
+        try {
+          panel.dispose();
+        } finally {
+          disposeListeners();
+          if (this.panel === panel) this.panel = undefined;
+        }
+      },
     };
   }
 
-  hide() {
+  hide(waitStateId?: string) {
+    if (!this.active) return;
+    if (waitStateId !== undefined && this.active.waitStateId !== waitStateId) {
+      return;
+    }
     // Reaching into `active` instead of `panel` ensures we only dispose if
     // the panel is still the current ad's panel, and that a stale dispose (no
     // completion callback) is captured by the per-ad guard above.
-    this.active?.dispose();
+    this.active.dispose();
+  }
+
+  dispose(): void {
+    this.hide();
   }
 }
 

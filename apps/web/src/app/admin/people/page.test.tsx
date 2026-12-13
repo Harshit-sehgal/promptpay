@@ -18,6 +18,7 @@ vi.mock('@/lib/api/services', () => ({
     getPeopleUser: vi.fn(),
     getPeopleWaitlist: vi.fn(),
     setWaitlistStatus: vi.fn(),
+    sendWaitlistInvite: vi.fn(),
     exportPeople: vi.fn(),
     getPeopleTags: vi.fn(),
     getPersonNotes: vi.fn(),
@@ -40,6 +41,7 @@ const summary = {
   waitlist: {
     total: 77,
     byStatus: { pending: 50, invited: 20, onboarded: 5, declined: 2 },
+    audiences: { developer: 45, advertiser: 35, both: 3 },
     last7d: 9,
     last30d: 30,
   },
@@ -186,7 +188,7 @@ describe('AdminPeoplePage', () => {
     expect(within(dialog).getByText('Acme Ads')).toBeTruthy();
     expect(within(dialog).getByText('bill@acme.test')).toBeTruthy();
     expect(within(dialog).getByText('Analytics')).toBeTruthy();
-    expect(within(dialog).getByText('vscode')).toBeTruthy();
+    expect(within(dialog).getByText('Vscode')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'friend@example.com' })).toBeTruthy();
     expect(within(dialog).getByText('4')).toBeTruthy();
   });
@@ -286,6 +288,39 @@ describe('Waitlist tab', () => {
     const alert = await screen.findByText(/Could not change sponsor@example.com to declined/);
     expect(alert).toBeTruthy();
     expect(select.disabled).toBe(false);
+  });
+
+  it('shows waitlist audience counts and filters by developer/advertiser audience', async () => {
+    render(<AdminPeoplePage />);
+    expect(await screen.findByText(/45 developers, 35 advertisers \(9 in 7 days\)/)).toBeTruthy();
+    await screen.findByText('sponsor@example.com');
+
+    const audienceGroup = screen.getByRole('group', { name: 'Waitlist audience' });
+    expect(within(audienceGroup).getByText('45')).toBeTruthy();
+    fireEvent.click(within(audienceGroup).getByRole('button', { name: /Developers/ }));
+
+    await waitFor(() =>
+      expect(adminApi.getPeopleWaitlist).toHaveBeenLastCalledWith({
+        source: 'developer',
+        page: 1,
+        limit: 25,
+      }),
+    );
+  });
+
+  it('sends a 1-click waitlist invite and handles email-not-sent warnings', async () => {
+    vi.mocked(adminApi.sendWaitlistInvite).mockResolvedValueOnce({
+      data: { row: { ...waitRow, status: 'invited' }, emailSent: true },
+    } as never);
+    render(<AdminPeoplePage />);
+    const inviteBtn = await screen.findByRole('button', { name: 'Invite sponsor@example.com' });
+    fireEvent.click(inviteBtn);
+
+    expect(adminApi.sendWaitlistInvite).toHaveBeenCalledWith('w-1');
+    expect(await screen.findByText(/Invited sponsor@example.com and queued/)).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Resend invite to sponsor@example.com' }),
+    ).toBeTruthy();
   });
 });
 
@@ -417,6 +452,7 @@ describe('URL query', () => {
       tab: 'waitlist',
       q: 'acme',
       role: '',
+      source: '',
       status: 'invited',
       country: 'IN',
       verified: '',
@@ -424,6 +460,9 @@ describe('URL query', () => {
       page: 3,
     });
     expect(serialiseQuery(query)).toBe('tab=waitlist&q=acme&status=invited&country=IN&page=3');
+    const sourced = parseQuery(new URLSearchParams('tab=waitlist&source=developer'));
+    expect(sourced.source).toBe('developer');
+    expect(serialiseQuery(sourced)).toBe('tab=waitlist&source=developer');
     const tagged = parseQuery(new URLSearchParams('tag=vip&page=2'));
     expect(tagged.tag).toBe('vip');
     expect(serialiseQuery(tagged)).toBe('tag=vip&page=2');

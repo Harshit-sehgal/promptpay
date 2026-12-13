@@ -12,6 +12,7 @@ import {
   formatRelativeTime,
   humanizeEnum,
 } from '@/lib/format';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 /**
  * Strictly parse the "min cents" filter: empty or non-numeric input means
@@ -25,16 +26,6 @@ function parseMinAmountMinor(raw: string): number | undefined {
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed)) return undefined;
   return Math.max(1, Math.floor(parsed));
-}
-
-/** Debounce a fast-changing value (min-amount input) before it drives fetches. */
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
 }
 
 type RecoveryDebtCaseStatus = 'open' | 'in_collections' | 'recovered' | 'written_off' | 'closed';
@@ -113,18 +104,18 @@ export default function AdminRecoveryDebtPage() {
   const [note, setNote] = useState('');
   const [processing, setProcessing] = useState(false);
 
-  // Debounce the min-amount keystrokes so a full 400ms pause is needed
-  // before a fetch fires (typing "1234" no longer issues 4 requests).
+  // Debounce both text filters so typing does not issue a fetch per keystroke.
   const debouncedMinAmountMinor = useDebouncedValue(minAmountMinor, 400);
+  const debouncedCurrency = useDebouncedValue(currency, 300);
 
   const params = useMemo(
     () => ({
       page,
       limit: 25,
       minAmountMinor: parseMinAmountMinor(debouncedMinAmountMinor),
-      currency: currency.trim() || undefined,
+      currency: debouncedCurrency.trim() || undefined,
     }),
-    [currency, debouncedMinAmountMinor, page],
+    [debouncedCurrency, debouncedMinAmountMinor, page],
   );
 
   const fetchDebt = useCallback(() => {
@@ -272,7 +263,7 @@ export default function AdminRecoveryDebtPage() {
                         <span className="mx-2">·</span>
                         User status {row.user?.status ? humanizeEnum(row.user.status) : 'unknown'}
                         <span className="mx-2">·</span>
-                        Trust {formatStatus(row.user?.trustLevel)}
+                        Trust {row.user?.trustLevel ? humanizeEnum(row.user.trustLevel) : 'Unknown'}
                       </p>
                       {latestCase && (
                         <p className="mt-1 text-xs text-[var(--muted)]">
@@ -369,6 +360,7 @@ export default function AdminRecoveryDebtPage() {
       {data && data.total > data.limit && (
         <div className="dash-bar flex items-center justify-between">
           <button
+            type="button"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
             className="dash-btn dash-btn--secondary dash-btn--md"
@@ -379,6 +371,7 @@ export default function AdminRecoveryDebtPage() {
             Page {page} of {totalPages}
           </p>
           <button
+            type="button"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={page >= totalPages}
             className="dash-btn dash-btn--secondary dash-btn--md"
@@ -425,12 +418,14 @@ export default function AdminRecoveryDebtPage() {
           </label>
           <div className="flex items-center justify-end gap-3">
             <button
+              type="button"
               onClick={() => setAction(null)}
               className="dash-btn dash-btn--secondary dash-btn--md"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={submitAction}
               disabled={processing}
               className="dash-btn dash-btn--primary dash-btn--md"

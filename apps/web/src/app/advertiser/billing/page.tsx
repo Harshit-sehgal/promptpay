@@ -6,7 +6,8 @@ import { Notice, PageHeader, Panel, PanelHeader, Pill, Stat, type Tone } from '@
 import { Button } from '@/components/ui/button';
 import { getErrorMessage } from '@/lib/api/errors';
 import { advertiserApi } from '@/lib/api/services';
-import { formatCurrency, formatRelativeTime } from '@/lib/format';
+import { formatCurrency, formatRelativeTime, humanizeEnum } from '@/lib/format';
+import { getPlatformHealth, type PlatformHealth } from '@/lib/platform-health';
 
 import {
   CURRENCY_POLICY,
@@ -87,7 +88,7 @@ export function parseDepositAmountMinor(value: string, currency: string): bigint
 }
 
 function entryTone(entryType: string): Tone {
-  if (entryType === 'credit') return 'ok';
+  if (entryType === 'credit' || entryType === 'reversal') return 'ok';
   if (entryType === 'refund') return 'warn';
   return 'neutral';
 }
@@ -105,19 +106,35 @@ export default function AdvertiserBillingPage() {
     useState<(typeof DEPOSIT_CURRENCIES)[number]['code']>('usd');
   const [depositing, setDepositing] = useState(false);
   const [depositError, setDepositError] = useState<string | null>(null);
+  const [depositsHealth, setDepositsHealth] = useState<PlatformHealth['deposits'] | null>(null);
   const displayDepositCurrency = depositCurrency.toUpperCase();
   const depositInputPolicy = depositAmountInputPolicy(displayDepositCurrency);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(null);
     advertiserApi
       .getBilling()
       .then((res) => {
-        setData(res.data as BillingData);
+        if (active) setData(res.data as BillingData);
       })
-      .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load billing')))
-      .finally(() => setLoading(false));
+      .catch((err: unknown) => {
+        if (active) setError(getErrorMessage(err, 'Failed to load billing'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    void getPlatformHealth().then((health) => {
+      if (active && health.ok) {
+        setDepositsHealth(health.data.deposits ?? null);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const getDepositAmount = (): bigint | null => {
@@ -214,6 +231,15 @@ export default function AdvertiserBillingPage() {
             <p className="mb-5 text-sm text-[var(--copy)]">
               Add funds through Dodo Payments. Your campaigns spend from this balance.
             </p>
+            {depositsHealth && (!depositsHealth.enabled || !depositsHealth.ready) && (
+              <div className="mb-5">
+                <Notice tone="warn">
+                  {!depositsHealth.enabled
+                    ? 'Deposits are currently paused during beta. Submitting a deposit will not charge you.'
+                    : 'Deposit checkout is currently unavailable because no payment processor is active.'}
+                </Notice>
+              </div>
+            )}
 
             <div className="mb-4">
               <label htmlFor="deposit-currency" className="mb-1.5 block text-sm font-medium">
@@ -362,14 +388,16 @@ export default function AdvertiserBillingPage() {
                     {data.entries.map((entry) => (
                       <tr key={entry.id}>
                         <td className="text-xs">{formatRelativeTime(entry.createdAt)}</td>
-                        <td>{entry.description || entry.entryType.replace(/_/g, ' ')}</td>
+                        <td>{entry.description || humanizeEnum(entry.entryType)}</td>
                         <td>
                           <Pill tone={entryTone(entry.entryType)}>
-                            {entry.entryType.replace(/_/g, ' ')}
+                            {humanizeEnum(entry.entryType)}
                           </Pill>
                         </td>
                         <td className="dash-mono text-right">
-                          {entry.entryType === 'credit' ? '+' : '−'}
+                          {entry.entryType === 'credit' || entry.entryType === 'reversal'
+                            ? '+'
+                            : '−'}
                           {formatCurrency(entry.amountMinor, entry.currency)}
                         </td>
                       </tr>

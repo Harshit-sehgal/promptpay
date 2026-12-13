@@ -22,6 +22,7 @@ const DEFAULT_ALERT_COOLDOWN_MS = 15 * 60 * 1000;
 export type AlertEvent =
   | 'ledger_discrepancy'
   | 'negative_advertiser_balance'
+  | 'negative_developer_balance'
   | 'campaign_over_budget'
   | 'payout_paid_without_provider_tx'
   | 'payout_fence_age'
@@ -176,6 +177,9 @@ export class AlertsService {
   }
   alertNegativeAdvertiserBalance(ctx: Record<string, unknown> = {}): void {
     this.alert('negative_advertiser_balance', ctx);
+  }
+  alertNegativeDeveloperBalance(ctx: Record<string, unknown> = {}): void {
+    this.alert('negative_developer_balance', ctx);
   }
   alertCampaignOverBudget(ctx: Record<string, unknown> = {}): void {
     this.alert('campaign_over_budget', ctx);

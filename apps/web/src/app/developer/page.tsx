@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadingSpinner } from '@/components';
 import {
   ActionLink,
@@ -18,6 +18,8 @@ import SandboxCreditPanel from '@/components/sandbox-credit-panel';
 import { getErrorMessage } from '@/lib/api/errors';
 import { developerApi, referralApi } from '@/lib/api/services';
 import { formatCurrencyBreakdown } from '@/lib/format';
+
+import { payoutMinimumMinor } from '@ateva/shared';
 
 interface DashboardData {
   estimatedEarnings: bigint;
@@ -93,10 +95,11 @@ function moneyBreakdown(
 function hasThresholdAmount(
   byCurrency: Record<string, bigint | number> | undefined,
   legacyUsd: bigint,
-  thresholdMinor: bigint,
+  thresholdMinor?: bigint,
 ): boolean {
-  return Object.values(byCurrency ?? { USD: legacyUsd }).some(
-    (amountMinor) => BigInt(amountMinor) >= thresholdMinor,
+  return Object.entries(byCurrency ?? { USD: legacyUsd }).some(
+    ([currency, amountMinor]) =>
+      BigInt(amountMinor) >= (thresholdMinor ?? payoutMinimumMinor(currency)),
   );
 }
 
@@ -106,6 +109,7 @@ export default function DeveloperDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { mode: launchMode } = useWaitLaunchMode();
   const earningsLive = earningsAreLive(launchMode);
 
@@ -131,6 +135,9 @@ export default function DeveloperDashboard() {
 
   useEffect(() => {
     loadDashboard();
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
   }, []);
 
   const trust = data ? trustConfig(data.trustLevel) : trustConfig('new');
@@ -154,11 +161,16 @@ export default function DeveloperDashboard() {
   }, [data]);
 
   const copyReferral = () => {
-    if (!referral?.referralLink) return;
+    if (!referral?.referralLink || !navigator.clipboard?.writeText) return;
 
-    navigator.clipboard.writeText(referral.referralLink);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    void navigator.clipboard
+      .writeText(referral.referralLink)
+      .then(() => {
+        setCopied(true);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {});
   };
 
   return (
@@ -216,24 +228,24 @@ export default function DeveloperDashboard() {
           </div>
 
           {(data.payoutHoldStatus.isHeld ||
-            hasThresholdAmount(
-              data.availableForPayoutByCurrency,
-              data.availableForPayoutMinor,
-              1000n,
-            )) && (
+            (earningsLive &&
+              hasThresholdAmount(
+                data.availableForPayoutByCurrency,
+                data.availableForPayoutMinor,
+              ))) && (
             <div className="flex flex-wrap items-center gap-2">
               {data.payoutHoldStatus.isHeld && (
                 <ActionLink href="/developer/trust">Improve trust</ActionLink>
               )}
-              {hasThresholdAmount(
-                data.availableForPayoutByCurrency,
-                data.availableForPayoutMinor,
-                1000n,
-              ) && (
-                <ActionLink href="/developer/payouts" variant="primary">
-                  Request payout
-                </ActionLink>
-              )}
+              {earningsLive &&
+                hasThresholdAmount(
+                  data.availableForPayoutByCurrency,
+                  data.availableForPayoutMinor,
+                ) && (
+                  <ActionLink href="/developer/payouts" variant="primary">
+                    Request payout
+                  </ActionLink>
+                )}
             </div>
           )}
 

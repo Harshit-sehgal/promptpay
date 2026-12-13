@@ -42,3 +42,20 @@ test('keeps denied licenses fatal', () => {
   assert.equal(result.offenders.length, 1);
   assert.equal(result.unresolvedReviews.length, 0);
 });
+
+test('evaluates SPDX OR/AND expressions with boolean semantics and precedence', () => {
+  assert.equal(classify('(MIT OR GPL-3.0)'), 'accepted');
+  assert.equal(classify('(MIT AND GPL-3.0)'), 'denied');
+  assert.equal(classify('(MIT AND UnknownCustomLicense)'), 'review');
+  assert.equal(classify('((MIT OR Apache-2.0) AND ISC)'), 'accepted');
+  assert.equal(classify('(GPL-3.0 OR AGPL-3.0)'), 'denied');
+  assert.equal(classify('MIT OR Apache-2.0 AND GPL-3.0'), 'accepted');
+  assert.equal(classify('(MIT OR UnknownCustomLicense)'), 'accepted');
+  assert.equal(classify('(GPL-3.0 OR UnknownCustomLicense)'), 'review');
+  assert.equal(classify('(MIT WITH LLVM-exception OR GPL-3.0)'), 'accepted');
+});
+
+test('fails closed on malformed SPDX expressions', () => {
+  assert.equal(classify('(MIT OR'), 'review');
+  assert.equal(classify('(MIT AND GPL-3.0'), 'denied');
+});

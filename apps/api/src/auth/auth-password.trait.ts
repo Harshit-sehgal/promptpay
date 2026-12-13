@@ -60,6 +60,7 @@ export class AuthPasswordTrait {
       {
         algorithm: 'RS256',
         expiresIn: '1h',
+        ...this.primaryKeyIdOption(),
       },
     );
     await this.email.sendPasswordReset(user.email, token);
@@ -78,9 +79,8 @@ export class AuthPasswordTrait {
   async resetPassword(token: string, newPassword: string) {
     let payload: PasswordResetPayload;
     try {
-      // Verify with RS256 using the public key (asymmetric verification).
-      payload = await this.jwt.verifyAsync<PasswordResetPayload>(token, {
-        algorithms: ['RS256'],
+      // Verify with RS256 against the configured verification keyset (supports rotation overlap).
+      payload = await this.verifyAuthJwt<PasswordResetPayload>(token, {
         issuer: this.config.get<string>('JWT_ISSUER', 'ateva'),
         audience: 'password-reset',
       });

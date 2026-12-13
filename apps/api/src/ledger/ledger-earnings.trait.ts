@@ -217,11 +217,20 @@ export class LedgerEarningsTrait {
   /** Mature estimated earnings to confirmed after hold period */
   async matureEarnings() {
     const batchSize = Math.min(
-      Math.max(Number(process.env.MATURE_EARNINGS_BATCH_SIZE) || 500, 1),
+      Math.max(
+        Number(
+          process.env.LEDGER_MATURATION_BATCH_SIZE ?? process.env.MATURE_EARNINGS_BATCH_SIZE,
+        ) || 500,
+        1,
+      ),
       1_000,
     );
     const runLimit = Math.min(
-      Math.max(Number(process.env.MATURE_EARNINGS_RUN_LIMIT) || 5_000, batchSize),
+      Math.max(
+        Number(process.env.LEDGER_MATURATION_RUN_CAP ?? process.env.MATURE_EARNINGS_RUN_LIMIT) ||
+          5_000,
+        batchSize,
+      ),
       20_000,
     );
     const cutoff = new Date();
@@ -312,6 +321,7 @@ export class LedgerEarningsTrait {
     return this.prisma.earningsLedger.updateMany({
       where: {
         userId,
+        entryType: 'credit',
         status: { in: ['estimated', 'pending', 'confirmed'] },
         heldByFlagId: null,
       },
@@ -342,25 +352,28 @@ export class LedgerEarningsTrait {
     transactionClient?: Prisma.TransactionClient,
   ) {
     const client = transactionClient ?? this.prisma;
-    if (opts?.flagId) {
-      return client.earningsLedger.updateMany({
-        where: { userId, heldByFlagId: opts.flagId, status: 'held' },
-        data: { status: 'confirmed', heldByFlagId: null },
-      });
-    }
-    if (opts?.impressionId) {
-      return client.earningsLedger.updateMany({
-        where: {
-          userId,
-          impressionId: opts.impressionId,
-          status: 'held',
-          heldByFlagId: null,
-        },
-        data: { status: 'confirmed', heldByFlagId: null },
-      });
-    }
+    const scopeWhere: Prisma.EarningsLedgerWhereInput | null = opts?.flagId
+      ? { userId, heldByFlagId: opts.flagId, status: 'held' }
+      : opts?.impressionId
+        ? { userId, impressionId: opts.impressionId, status: 'held', heldByFlagId: null }
+        : null;
     // Without either scope, fail closed rather than release unrelated holds.
-    return { count: 0 } satisfies { count: number };
+    if (!scopeWhere) {
+      return { count: 0 } satisfies { count: number };
+    }
+    const now = new Date();
+    // Respect hold maturation periods (`availableAt`): only rows that have
+    // reached or have no `availableAt` become `confirmed`; unmatured rows
+    // return to `estimated` so they cannot bypass the maturation window.
+    const matured = await client.earningsLedger.updateMany({
+      where: { ...scopeWhere, OR: [{ availableAt: null }, { availableAt: { lte: now } }] },
+      data: { status: 'confirmed', heldByFlagId: null },
+    });
+    const unmatured = await client.earningsLedger.updateMany({
+      where: { ...scopeWhere, availableAt: { gt: now } },
+      data: { status: 'estimated', heldByFlagId: null },
+    });
+    return { count: matured.count + unmatured.count } satisfies { count: number };
   }
 
   /**
@@ -445,12 +458,13 @@ export class LedgerEarningsTrait {
         tx.platformLedger.findUnique({ where: { idempotencyKey: pltBase } }),
         tx.platformLedger.findUnique({ where: { idempotencyKey: resBase } }),
       ]);
-      // 1. Flip the developer's earnings rows to `reversed` — intrinsically
-      //    idempotent: rows already `reversed` simply don't match the
-      //    `status in (...)` filter.
+      // 1. Flip the developer's credit earnings rows to `reversed` — intrinsically
+      //    idempotent: rows already `reversed` simply don't match the filter.
+      //    Filtering `entryType: 'credit'` prevents matching recovery-debt `debit` rows.
       const reversed = await tx.earningsLedger.updateMany({
         where: {
           [entityCol]: entityId,
+          entryType: 'credit',
           status: { in: ['estimated', 'pending', 'confirmed', 'held'] },
         },
         data: {
@@ -459,20 +473,11 @@ export class LedgerEarningsTrait {
           description: reason ? `Reversed: ${reason}` : undefined,
         },
       });
-      // 2. Advertiser compensating credit — full bid back to the advertiser.
-      //    The original `debit` row is preserved for audit (irreversible
-      //    accounting), but we write a matching credit to restore the
-      //    advertiser's spendable balance to pre-fraud level.
-      //
-      //    entryType is intentionally `credit` (NOT `refund`). The centralised
-      //    getAdvertiserBalance formula sums: confirmed credits − confirmed
-      //    debits − confirmed refunds. A `refund` entryType is a cash-outflow
-      //    row (Stripe archive refunds) that is subtracted from balance —
-      //    writing `refund` here would DOUBLE-PENALISE the advertiser by
-      //    keeping the original debit AND subtracting the compensation, net
-      //    draining 2× the fraud bid from the deposit pool. A `credit` entry
-      //    simply offsets the original debit (x − x = 0), restoring
-      //    the correct pre-fraud balance.
+      // 2. Advertiser compensating reversal — full bid back to the advertiser.
+      //    The original `debit` row is preserved for audit, and this confirmed
+      //    `reversal` row adds +amountMinor back to spendable balance while
+      //    subtracting -amountMinor from net advertiser spend in all ledger
+      //    conservation checks (money-integrity, health, backup verification).
       //
       //    Skipped when the original row never recorded a matching
       //    advertiser debit (e.g. a hypothetical entry without a spend,
@@ -483,7 +488,7 @@ export class LedgerEarningsTrait {
           create: {
             advertiserId: advDebit.advertiserId,
             campaignId: advDebit.campaignId,
-            entryType: 'credit',
+            entryType: 'reversal',
             status: 'confirmed',
             amountMinor: advDebit.amountMinor,
             currency: advDebit.currency,
@@ -569,6 +574,39 @@ export class LedgerEarningsTrait {
           },
           update: {},
         });
+      }
+      // 6. If the developer's credit was previously forfeited to FRAUD_RESERVE
+      //    (behavioral fraud confirmation or GDPR erasure), release that reserve
+      //    chunk so full entity reversal does not double-count into FRAUD_RESERVE.
+      if (reversed.count === 0 && paidEntries.length === 0 && advDebit) {
+        const forfeitedCredits = await tx.earningsLedger.findMany({
+          where: {
+            [entityCol]: entityId,
+            entryType: 'credit',
+            status: 'reversed',
+            description: { startsWith: 'Forfeited:' },
+          },
+          select: { id: true, amountMinor: true, currency: true, campaignId: true },
+        });
+        if (Array.isArray(forfeitedCredits)) {
+          for (const entry of forfeitedCredits) {
+            await tx.platformLedger.upsert({
+              where: { idempotencyKey: `${prefix}-${entityId}-forfeit-res-rev-${entry.id}` },
+              create: {
+                campaignId: entry.campaignId,
+                entryType: 'reversal',
+                status: 'confirmed',
+                amountMinor: entry.amountMinor,
+                currency: entry.currency,
+                bucket: PLATFORM_BUCKETS.FRAUD_RESERVE,
+                referenceId: entityId,
+                idempotencyKey: `${prefix}-${entityId}-forfeit-res-rev-${entry.id}`,
+                description: `Forfeited reserve release — ${entityLabel} ${entityId} reversed${reason ? `: ${reason}` : ''}`,
+              },
+              update: {},
+            });
+          }
+        }
       }
       return { reversed: reversed.count, paidSkipped: paidEntries.length };
     };

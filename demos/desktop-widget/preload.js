@@ -1,7 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('ateva', {
-  onTick: (fn) => ipcRenderer.on('tick', (_e, data) => fn(data)),
+  onTick: (fn) => {
+    const handler = (_e, data) => fn(data);
+    ipcRenderer.on('tick', handler);
+    return () => ipcRenderer.removeListener('tick', handler);
+  },
   hide: () => ipcRenderer.send('hide'),
   info: () => ipcRenderer.invoke('info'),
 });

@@ -6,6 +6,7 @@ import api from '@/lib/api/client';
 import { useAuth } from '@/lib/auth-context';
 import { disableClientMonitoring, enableClientMonitoring } from '@/lib/client-monitoring';
 import { readStoredCookieConsent, writeStoredCookieConsent } from '@/lib/consent-preferences';
+import { getRequiredConsentVersions } from '@/lib/consent-versions';
 
 import { useToast } from '@ateva/ui';
 
@@ -20,14 +21,21 @@ type Choice = 'accepted' | 'declined';
  * logged-out (anonymous) server-side consent (A-009). The raw id never leaves
  * the browser beyond this hashed value; the API only stores its sha256.
  */
+let memoryVisitorId = '';
+
 function getVisitorId(): string {
   if (typeof window === 'undefined') return '';
-  let id = window.localStorage.getItem(VISITOR_ID_KEY);
-  if (!id) {
-    id = crypto.randomUUID();
-    window.localStorage.setItem(VISITOR_ID_KEY, id);
+  try {
+    let id = window.localStorage.getItem(VISITOR_ID_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      window.localStorage.setItem(VISITOR_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    if (!memoryVisitorId) memoryVisitorId = crypto.randomUUID();
+    return memoryVisitorId;
   }
-  return id;
 }
 
 /**
@@ -67,8 +75,8 @@ export default function CookieConsent() {
     // consent matches the current policy version (rather than a hard-coded
     // constant that drifts from the backend).
     try {
-      const res = await api.get<Record<string, string>>('/consent/required-versions');
-      const version = res.data?.marketing_cookies;
+      const versions = await getRequiredConsentVersions();
+      const version = versions?.marketing_cookies;
       if (!version) throw new Error('Missing marketing cookie consent version');
       setMarketingVersion(version);
       const stored = readStoredCookieConsent();

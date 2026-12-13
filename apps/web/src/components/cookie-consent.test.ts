@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/lib/api/client';
 import { COOKIE_CONSENT_STORAGE_KEY } from '@/lib/consent-preferences';
+import { resetRequiredConsentVersionsCache } from '@/lib/consent-versions';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import CookieConsent from './cookie-consent';
@@ -24,13 +25,17 @@ vi.mock('@ateva/ui', () => ({
 
 describe('CookieConsent version handling', () => {
   beforeEach(() => {
+    resetRequiredConsentVersionsCache();
     window.localStorage.clear();
     window.sessionStorage.clear();
     vi.mocked(api.get).mockReset();
     vi.mocked(api.post).mockReset();
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    resetRequiredConsentVersionsCache();
+    cleanup();
+  });
 
   it('waits for the required version and re-prompts a stale anonymous choice', async () => {
     window.localStorage.setItem(

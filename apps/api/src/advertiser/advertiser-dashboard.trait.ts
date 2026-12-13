@@ -182,7 +182,7 @@ export class AdvertiserDashboardTrait {
         by: ['currency', 'entryType'],
         where: {
           advertiserId,
-          entryType: { in: ['credit', 'debit', 'refund'] },
+          entryType: { in: ['credit', 'debit', 'refund', 'reversal'] },
           status: 'confirmed',
         },
         _sum: { amountMinor: true },
@@ -201,6 +201,8 @@ export class AdvertiserDashboardTrait {
           description: true,
           stripePaymentIntentId: true,
           stripeDisputeId: true,
+          dodoPaymentId: true,
+          dodoDisputeId: true,
           createdAt: true,
         },
       }),
@@ -211,6 +213,7 @@ export class AdvertiserDashboardTrait {
         currency: string;
         balanceMinor: bigint;
         totalDepositsMinor: bigint;
+        totalReversalsMinor: bigint;
         totalChargesMinor: bigint;
         totalRefundsMinor: bigint;
       }
@@ -221,16 +224,21 @@ export class AdvertiserDashboardTrait {
         currency,
         balanceMinor: 0n,
         totalDepositsMinor: 0n,
+        totalReversalsMinor: 0n,
         totalChargesMinor: 0n,
         totalRefundsMinor: 0n,
       };
       const amount = row._sum.amountMinor ?? 0n;
       if (row.entryType === 'credit') current.totalDepositsMinor += amount;
+      if (row.entryType === 'reversal') current.totalReversalsMinor += amount;
       if (row.entryType === 'debit') current.totalChargesMinor += amount;
       if (row.entryType === 'refund') current.totalRefundsMinor += amount;
-      // Use the centralized formula: credits − debits − refunds (A-066, A-054).
+      // Centralized formula: credits + reversals − debits − refunds (matches getAdvertiserBalance).
       current.balanceMinor =
-        current.totalDepositsMinor - current.totalChargesMinor - current.totalRefundsMinor;
+        current.totalDepositsMinor +
+        current.totalReversalsMinor -
+        current.totalChargesMinor -
+        current.totalRefundsMinor;
       byCurrency.set(currency, current);
     }
     const balances = Array.from(byCurrency.values()).sort((a, b) => {
@@ -242,6 +250,7 @@ export class AdvertiserDashboardTrait {
       currency: 'USD',
       balanceMinor: 0n,
       totalDepositsMinor: 0n,
+      totalReversalsMinor: 0n,
       totalChargesMinor: 0n,
       totalRefundsMinor: 0n,
     };

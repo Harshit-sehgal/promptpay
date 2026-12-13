@@ -113,7 +113,7 @@ describe('Waitlist-only signups (real app, real DB)', () => {
     app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
     // The same error envelope as main.ts: clients branch on the `code` this
     // filter forwards, so the spec must see what production returns.
-    app.useGlobalFilters(new PrismaExceptionFilter(), new HttpExceptionFilter());
+    app.useGlobalFilters(new HttpExceptionFilter(), new PrismaExceptionFilter());
     await app.init();
     prisma = app.get(PrismaService);
     runtimeConfig = app.get(RuntimeConfigService);

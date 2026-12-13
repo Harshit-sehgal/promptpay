@@ -344,26 +344,44 @@ export class AuditService {
   async retryDeadLetter(id: string, actor: { actorId: string; actorRole: string }): Promise<void> {
     const row = await this.prisma.auditOutbox.findUnique({ where: { id } });
     if (!row) throw new NotFoundException(`Audit outbox row ${id} not found`);
+    if (row.resolvedAt) {
+      throw new ConflictException(`Audit outbox row ${id} is already resolved`);
+    }
     if (row.failedAt === null) return; // not in dead-letter; nothing to retry
 
-    await this.prisma.auditOutbox.update({
-      where: { id },
-      data: {
-        retryCount: 0,
-        failedAt: null,
-        lastError: null,
-        nextRetryAt: new Date(),
-      },
-    });
+    await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.auditOutbox.updateMany({
+        where: { id, failedAt: { not: null }, resolvedAt: null },
+        data: {
+          retryCount: 0,
+          failedAt: null,
+          lastError: null,
+          nextRetryAt: new Date(),
+        },
+      });
+      if (claim.count === 0) {
+        const latest = await tx.auditOutbox.findUnique({
+          where: { id },
+          select: { resolvedAt: true, failedAt: true },
+        });
+        if (latest?.resolvedAt) {
+          throw new ConflictException(`Audit outbox row ${id} is already resolved`);
+        }
+        return;
+      }
 
-    await this.logStrict({
-      actorId: actor.actorId,
-      actorRole: actor.actorRole,
-      action: 'audit_dead_letter_retry',
-      targetType: 'audit_outbox',
-      targetId: id,
-      beforeSnap: { lastError: row.lastError } as Prisma.InputJsonValue,
-      afterSnap: { status: 'requeued' } as Prisma.InputJsonValue,
+      await this.logStrict(
+        {
+          actorId: actor.actorId,
+          actorRole: actor.actorRole,
+          action: 'audit_dead_letter_retry',
+          targetType: 'audit_outbox',
+          targetId: id,
+          beforeSnap: { lastError: row.lastError } as Prisma.InputJsonValue,
+          afterSnap: { status: 'requeued' } as Prisma.InputJsonValue,
+        },
+        tx,
+      );
     });
   }
 

@@ -229,4 +229,21 @@ describe('WebhookReclaimCronService (A-062)', () => {
     expect(stripe.getEvent).not.toHaveBeenCalled();
     expect(eventBus.dispatch).not.toHaveBeenCalled();
   });
+
+  it('does not schedule timer onApplicationBootstrap when DISABLE_BACKGROUND_JOBS=true', () => {
+    const prevDisable = process.env.DISABLE_BACKGROUND_JOBS;
+    process.env.DISABLE_BACKGROUND_JOBS = 'true';
+    process.env.WEBHOOK_RECLAIM_CRON = 'true';
+    try {
+      const { prisma, eventBus, stripe } = makeMocks();
+      const service = new WebhookReclaimCronService(prisma, eventBus, stripe);
+      const spy = vi.spyOn(service, 'reclaimOrphanedWebhooks');
+      service.onApplicationBootstrap();
+      expect(spy).not.toHaveBeenCalled();
+      expect(prisma.webhookEvent.findMany).not.toHaveBeenCalled();
+    } finally {
+      if (prevDisable === undefined) delete process.env.DISABLE_BACKGROUND_JOBS;
+      else process.env.DISABLE_BACKGROUND_JOBS = prevDisable;
+    }
+  });
 });

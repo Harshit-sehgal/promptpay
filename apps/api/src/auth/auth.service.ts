@@ -12,7 +12,7 @@ import { AuthEmailTrait } from './auth-email.trait';
 import { AuthPasswordTrait } from './auth-password.trait';
 import { AuthSessionTrait } from './auth-session.trait';
 import { AuthTotpTrait } from './auth-totp.trait';
-import { normalizePem } from './jwt-keys';
+import { loadVerificationKeySet, normalizePem, VerificationKeySet } from './jwt-keys';
 import { SignupGateService } from './signup-gate.service';
 import { GoogleTokenVerifier } from './strategies/google-token-verifier';
 
@@ -31,6 +31,7 @@ export class AuthService {
   // expects to be public (TS2430).
   readonly logger = new Logger(AuthService.name);
   readonly publicKey: string;
+  readonly verificationKeySet: VerificationKeySet;
 
   constructor(
     public prisma: PrismaService,
@@ -65,6 +66,7 @@ export class AuthService {
     // are documented to use. `this.publicKey` feeds token verification and key
     // derivation; an escaped value silently breaks both.
     this.publicKey = normalizePem(publicKey);
+    this.verificationKeySet = loadVerificationKeySet(this.config);
     this.jwtSecret = hmacSecret;
     this.totpEncryptionKey = this.buildTotpEncryptionKey();
   }

@@ -111,7 +111,7 @@ describe('WaitlistSignup', () => {
     fetchMock.mockResolvedValue({ ok: false });
     const { container } = render(<WaitlistSignup audience="developer" />);
 
-    fireEvent.change(container.querySelector('#wl-website')!, {
+    fireEvent.change(container.querySelector('input[name="website"]')!, {
       target: { value: 'https://spam.example' },
     });
     fillAndSubmit('bot@example.com', /join the developer waitlist/i);
@@ -130,5 +130,38 @@ describe('WaitlistSignup', () => {
     await screen.findByText(/on the advertiser waitlist/i);
     expect(sentBody()).not.toHaveProperty('audience');
     expect(sentBody()).not.toHaveProperty('website');
+  });
+
+  it('captures UTM params and strips query/hash from external document.referrer', async () => {
+    fetchMock.mockResolvedValue({ ok: true });
+    const prevUrl = window.location.href;
+    const prevReferrer = Object.getOwnPropertyDescriptor(document, 'referrer');
+    window.history.replaceState(
+      null,
+      '',
+      '/?utm_source=hn&utm_medium=social&utm_campaign=waitlist-launch',
+    );
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: 'https://news.ycombinator.com/item?id=12345#comments',
+    });
+    try {
+      render(<WaitlistSignup audience="developer" />);
+      fillAndSubmit('utm@example.com', /join the developer waitlist/i);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentBody()).toEqual({
+        email: 'utm@example.com',
+        consent: true,
+        audience: 'developer',
+        utmSource: 'hn',
+        utmMedium: 'social',
+        utmCampaign: 'waitlist-launch',
+        referrer: 'https://news.ycombinator.com/item',
+      });
+    } finally {
+      window.history.replaceState(null, '', prevUrl);
+      if (prevReferrer) Object.defineProperty(document, 'referrer', prevReferrer);
+    }
   });
 });

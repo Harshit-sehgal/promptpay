@@ -153,8 +153,8 @@ function checkRedisUrl(env, production) {
   }
   try {
     const url = new URL(env.REDIS_URL);
-    if (!['redis:', 'rediss:'].includes(url.protocol) || url.username) {
-      return [fail('redis-config', 'REDIS_URL must use redis:// or rediss:// without a username')];
+    if (!['redis:', 'rediss:'].includes(url.protocol)) {
+      return [fail('redis-config', 'REDIS_URL must use redis:// or rediss://')];
     }
     return [
       pass('redis-config', `${url.protocol}//${url.hostname}${url.port ? `:${url.port}` : ''}`),
@@ -466,6 +466,16 @@ export function diagnoseMigrationState({ onDisk, applied, failed }) {
   return pass('database-migrations', `${applied.size} migration(s) applied; schema up to date`);
 }
 
+export async function listOnDiskMigrations(
+  migrationsDir = new URL('../packages/db/prisma/migrations', import.meta.url),
+) {
+  const entries = await readdir(migrationsDir, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map((entry) => entry.name)
+    .sort();
+}
+
 async function probeDatabase(env) {
   if (!env.DATABASE_URL) return [fail('database-reachability', 'DATABASE_URL is unavailable')];
   try {
@@ -489,8 +499,7 @@ async function probeDatabase(env) {
       let onDisk = [];
       let migrationReadError = null;
       try {
-        const migrationsDir = new URL('../packages/db/prisma/migrations', import.meta.url);
-        onDisk = (await readdir(migrationsDir)).filter((name) => !name.startsWith('.'));
+        onDisk = await listOnDiskMigrations();
       } catch {
         migrationReadError = new Error('unable to read the migrations directory');
       }

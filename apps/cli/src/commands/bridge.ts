@@ -1,7 +1,13 @@
 import chalk from 'chalk';
 
 import { getBridgeStatus, startAgentBridge } from '../lib/agent-bridge';
-import { clearAgentEventSpool, getSpoolPaths, readSpoolStatus } from '../lib/agent-spool';
+import {
+  clearAgentEventSpool,
+  flushAgentEventSpool,
+  getSpoolPaths,
+  readSpoolStatus,
+} from '../lib/agent-spool';
+import { ApiClient } from '../lib/api-client';
 import { getCredentials } from '../lib/credentials';
 
 export async function runBridge(options: { action?: string } = {}) {
@@ -28,17 +34,29 @@ export async function runBridge(options: { action?: string } = {}) {
   }
 
   if (action === 'flush') {
-    const bridge = await startAgentBridge({ credentials: creds, paths });
-    try {
-      const result = await bridge.flush();
-      console.log(
-        chalk.green(
-          `✓ Flushed ${result.accepted + result.duplicates} events (${result.rejected} quarantined).`,
-        ),
+    // Flush drains existing spooled batches without binding the bridge IPC sockets
+    // so it works both when the bridge daemon is running and when stopped.
+    const api = new ApiClient(creds);
+    let totalAccepted = 0;
+    let totalDuplicates = 0;
+    let totalRejected = 0;
+    for (;;) {
+      const result = await flushAgentEventSpool(
+        async ({ installationId, deviceId, events }) =>
+          api.ingestAgentEvents({ installationId, deviceId, events }),
+        paths,
       );
-    } finally {
-      await bridge.stop();
+      totalAccepted += result.accepted;
+      totalDuplicates += result.duplicates;
+      totalRejected += result.rejected;
+      if (result.claimed === 0 || result.remaining === 0) break;
+      if (result.accepted + result.duplicates + result.rejected === 0) break;
     }
+    console.log(
+      chalk.green(
+        `✓ Flushed ${totalAccepted + totalDuplicates} events (${totalRejected} quarantined).`,
+      ),
+    );
     return;
   }
 

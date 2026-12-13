@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 /**
@@ -35,6 +35,7 @@ const COPY: Record<Audience, { form: string; consent: string; button: string; se
 };
 
 export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audience }) {
+  const id = useId();
   const copy = COPY[audience];
   const isDeveloper = audience === 'developer';
   const [email, setEmail] = useState('');
@@ -60,6 +61,7 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
     setSubmitting(true);
     setFailed(false);
     try {
+      const attribution = readWaitlistAttribution();
       const res = await fetch('/api/marketing/waitlist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -71,6 +73,7 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
           consent,
           ...(isDeveloper ? { audience } : {}),
           ...(website ? { website } : {}),
+          ...attribution,
         }),
       });
       if (!res.ok) throw new Error('waitlist submit failed');
@@ -111,11 +114,14 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
   return (
     <form onSubmit={submit} className="space-y-4" aria-label={copy.form}>
       <div>
-        <label htmlFor="wl-email" className="text-surface-700 text-sm font-medium mb-1.5 block">
+        <label
+          htmlFor={`${id}-email`}
+          className="text-surface-700 text-sm font-medium mb-1.5 block"
+        >
           {isDeveloper ? 'Email' : 'Work email'}
         </label>
         <input
-          id="wl-email"
+          id={`${id}-email`}
           type="email"
           required
           value={email}
@@ -130,13 +136,13 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label
-              htmlFor="wl-company"
+              htmlFor={`${id}-company`}
               className="text-surface-700 text-sm font-medium mb-1.5 block"
             >
               Company <span className="text-surface-400">(optional)</span>
             </label>
             <input
-              id="wl-company"
+              id={`${id}-company`}
               type="text"
               value={company}
               onChange={(e) => setCompany(e.target.value)}
@@ -147,23 +153,23 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
           </div>
           <div>
             <label
-              htmlFor="wl-country"
+              htmlFor={`${id}-country`}
               className="text-surface-700 text-sm font-medium mb-1.5 block"
             >
               Country <span className="text-surface-400">(optional)</span>
             </label>
             <input
-              id="wl-country"
+              id={`${id}-country`}
               type="text"
               value={country}
               onChange={(e) => setCountry(e.target.value)}
               placeholder="US"
               maxLength={2}
-              autoComplete="country"
-              aria-describedby="wl-country-hint"
+              autoComplete="off"
+              aria-describedby={`${id}-country-hint`}
               className="w-full rounded-xl border border-surface-200 bg-white px-4 py-3 text-sm text-surface-900 transition-all placeholder:text-surface-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
             />
-            <p id="wl-country-hint" className="text-surface-400 text-xs mt-1">
+            <p id={`${id}-country-hint`} className="text-surface-400 text-xs mt-1">
               Two letters, for example US.
             </p>
           </div>
@@ -186,9 +192,10 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
       )}
       {/* Honeypot — hidden from humans, visible to bots. Server rejects if filled. */}
       <div className="hidden" aria-hidden="true">
-        <label htmlFor="wl-website">Website</label>
+        <label htmlFor={`${id}-website`}>Website</label>
         <input
-          id="wl-website"
+          id={`${id}-website`}
+          name="website"
           type="text"
           tabIndex={-1}
           autoComplete="off"
@@ -210,4 +217,41 @@ export function WaitlistSignup({ audience = 'advertiser' }: { audience?: Audienc
       </Button>
     </form>
   );
+}
+
+function readWaitlistAttribution(): {
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  referrer?: string;
+} {
+  if (typeof window === 'undefined') return {};
+  const params = new URLSearchParams(window.location.search);
+  const tag = (key: string) => {
+    const val = params.get(key)?.trim().slice(0, 100);
+    return val || undefined;
+  };
+  let referrer: string | undefined;
+  if (typeof document !== 'undefined' && document.referrer) {
+    try {
+      const parsed = new URL(document.referrer);
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        parsed.origin !== window.location.origin
+      ) {
+        referrer = `${parsed.origin}${parsed.pathname}`.slice(0, 200);
+      }
+    } catch {
+      referrer = undefined;
+    }
+  }
+  const utmSource = tag('utm_source');
+  const utmMedium = tag('utm_medium');
+  const utmCampaign = tag('utm_campaign');
+  return {
+    ...(utmSource ? { utmSource } : {}),
+    ...(utmMedium ? { utmMedium } : {}),
+    ...(utmCampaign ? { utmCampaign } : {}),
+    ...(referrer ? { referrer } : {}),
+  };
 }

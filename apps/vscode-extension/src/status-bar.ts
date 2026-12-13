@@ -6,6 +6,8 @@ export class StatusBar {
   private bar?: vscode.StatusBarItem;
   private sandbox = false;
   private environmentMismatch = false;
+  private lastEarnings?: { amountMinor: bigint; currency: string };
+  private lastKnownAuth?: boolean;
 
   register(context: vscode.ExtensionContext, environmentKind = 'production') {
     this.sandbox = environmentKind === 'sandbox';
@@ -29,6 +31,16 @@ export class StatusBar {
     this.bar.command = 'ateva.openDashboard';
   }
 
+  clearEnvironmentMismatch(authenticated?: boolean): void {
+    if (!this.environmentMismatch) return;
+    this.environmentMismatch = false;
+    if (authenticated === false || (authenticated === undefined && this.lastKnownAuth === false)) {
+      this.setLoggedOut();
+      return;
+    }
+    this.showIdle();
+  }
+
   showRewardsUnavailable() {
     if (this.bar) {
       this.bar.text = this.environmentMismatch
@@ -46,6 +58,10 @@ export class StatusBar {
   }
 
   showIdle() {
+    if (this.lastEarnings) {
+      this.setEarnings(this.lastEarnings.amountMinor, this.lastEarnings.currency);
+      return;
+    }
     this.setLoggedIn();
   }
 
@@ -54,6 +70,7 @@ export class StatusBar {
   }
 
   setLoggedIn() {
+    this.lastKnownAuth = true;
     if (!this.bar) return;
     this.bar.text = this.environmentMismatch ? this.mismatchLabel() : this.label('idle');
     this.bar.tooltip = this.sandbox
@@ -68,6 +85,8 @@ export class StatusBar {
    * so zero-decimal and 3-decimal currencies render correctly.
    */
   setEarnings(amountMinor: bigint, currency: string) {
+    this.lastKnownAuth = true;
+    this.lastEarnings = { amountMinor, currency };
     if (this.bar) {
       this.bar.text = this.environmentMismatch
         ? this.mismatchLabel()
@@ -82,12 +101,23 @@ export class StatusBar {
   }
 
   setLoggedOut() {
+    this.lastKnownAuth = false;
+    this.lastEarnings = undefined;
     if (this.bar) {
       this.bar.text = this.environmentMismatch ? this.mismatchLabel() : this.label('logged out');
       this.bar.tooltip = this.sandbox
-        ? 'Sandbox environment — log in for test credits.'
+        ? 'Sandbox environment: log in for test credits.'
         : 'Log in to Ateva';
       this.bar.command = 'ateva.login';
+    }
+  }
+
+  setUntrusted() {
+    if (this.bar) {
+      this.bar.text = '$(shield) Ateva: untrusted workspace';
+      this.bar.tooltip =
+        'Ads, telemetry, and API calls are disabled until this workspace is trusted.';
+      this.bar.command = 'ateva.showEarnings';
     }
   }
 

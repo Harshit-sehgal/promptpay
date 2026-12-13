@@ -3,6 +3,8 @@
 import { FormEvent, useState } from 'react';
 import { SiteHeader } from '@/components/site-header';
 import { Button } from '@/components/ui/button';
+import api from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/api/errors';
 
 import { useToast } from '@ateva/ui';
 
@@ -15,28 +17,27 @@ export default function FeedbackPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!message.trim()) return;
+    const trimmed = message.trim();
+    if (trimmed.length < 3) {
+      showError('Please enter at least 3 characters.');
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await fetch('/api/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message,
-          rating: rating ?? undefined,
-          category: 'other',
-        }),
+      await api.post('/feedback', {
+        message: trimmed,
+        rating: rating ?? undefined,
+        category: 'other',
       });
-      if (!res.ok) throw new Error('feedback submit failed');
       setSent(true);
       setMessage('');
       setRating(null);
-    } catch {
+    } catch (err: unknown) {
       // A-078: a failed submit must NOT show the "recorded" success state and
       // must NOT discard the user's draft. Keep the message + rating so the
       // user can retry; only surface a retryable error.
       setSent(false);
-      showError('Your message wasn’t sent. It’s still here, so try again.');
+      showError(getErrorMessage(err, 'Your message wasn’t sent. It’s still here, so try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -74,7 +75,7 @@ export default function FeedbackPage() {
                     <button
                       key={n}
                       type="button"
-                      onClick={() => setRating(n)}
+                      onClick={() => setRating((prev) => (prev === n ? null : n))}
                       aria-label={`Rate ${n} out of 5`}
                       aria-pressed={rating === n}
                       className={`w-11 h-11 rounded-xl text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:outline-none ${
@@ -97,13 +98,19 @@ export default function FeedbackPage() {
                 </label>
                 <textarea
                   id="feedback-message"
+                  aria-describedby="feedback-message-hint"
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   required
+                  minLength={3}
+                  maxLength={2000}
                   rows={5}
                   placeholder="What happened, or what would help?"
                   className="w-full rounded-lg border border-surface-300 bg-white px-4 py-3 text-sm text-surface-900 transition-all placeholder:text-surface-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 resize-none"
                 />
+                <p id="feedback-message-hint" className="mt-1.5 text-xs text-surface-500">
+                  {message.length} / 2000 characters
+                </p>
               </div>
               <Button
                 type="submit"

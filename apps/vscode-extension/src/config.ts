@@ -256,6 +256,7 @@ export class ConfigurationManager {
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error(`[Ateva] SecretStorage failure (storeDeviceUUID): ${msg}`);
+      throw e;
     }
   }
 
@@ -276,6 +277,7 @@ export class ConfigurationManager {
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error(`[Ateva] SecretStorage failure (storeDeviceEventSecret): ${msg}`);
+      throw e;
     }
   }
 
@@ -393,8 +395,8 @@ export class ConfigurationManager {
     const mins = vscode.workspace
       .getConfiguration(CONFIG_SECTION)
       .get<number>('falsePositiveSuppressionMinutes');
-    if (typeof mins !== 'number' || Number.isNaN(mins)) return 30;
-    return Math.max(0, Math.floor(mins));
+    if (typeof mins !== 'number' || !Number.isFinite(mins)) return 30;
+    return Math.min(10_080, Math.max(0, Math.floor(mins)));
   }
 }
 

@@ -19,7 +19,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  quality-gate:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'vscode-v')
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
   package-vscode:
+    needs: quality-gate
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'vscode-v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -31,11 +41,27 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Verify release tag matches VS Code extension version
+        if: github.event_name == 'release' || inputs.publish == true
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$REF_TYPE" != "tag" ]; then
+            echo "Manual Marketplace publication must be dispatched from a tag, not $REF_TYPE"
+            exit 1
+          fi
+          PACKAGE_VERSION=$(node -p "require('./apps/vscode-extension/package.json').version")
+          if [ "$RELEASE_TAG" != "vscode-v$PACKAGE_VERSION" ]; then
+            echo "Release tag $RELEASE_TAG does not match VS Code extension version $PACKAGE_VERSION (expected vscode-v$PACKAGE_VERSION)"
+            exit 1
+          fi
       - run: pnpm install --frozen-lockfile
       - name: Generate Prisma client
         run: pnpm --filter @ateva/db generate
       - name: Build VS Code extension
-        run: pnpm --filter ateva-vscode build
+        run: pnpm --filter "ateva-vscode..." build
       - name: Package VSIX
         run: |
           mkdir -p "$GITHUB_WORKSPACE/artifacts/vscode"
@@ -60,14 +86,15 @@ jobs:
 
   publish-marketplace:
     needs: package-vscode
-    # Publish on a published release, or on an explicit manual dispatch toggle.
-    # The `release: published` trigger existed but never published — the job
-    # only ran for workflow_dispatch, silently dropping release events.
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    # Publish on a tagged release, or on an explicit manual dispatch toggle.
+    if: (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'vscode-v')) || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: vscode-marketplace
     steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: 22
       - name: Download VSIX artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

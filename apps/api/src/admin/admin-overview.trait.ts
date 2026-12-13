@@ -128,7 +128,7 @@ export class AdminOverviewTrait {
       this.prisma.advertiserLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'reversal', status: { in: ['confirmed', 'reversed'] } },
+        where: { entryType: 'reversal', status: 'confirmed' },
       }),
       this.prisma.platformLedger.groupBy({
         by: ['currency'],
@@ -196,12 +196,19 @@ export class AdminOverviewTrait {
       }),
     ]);
     const netEarningsByCurrency = netCurrencyAmounts(totalEarningsCredit, totalEarningsDebit);
-    const netAdvertiserByCurrency = netCurrencyAmounts(totalAdvertiserDebit, totalAdvertiserRefund);
-    const netAdvertiserPositionByCurrency = netCurrencyAmounts(totalAdvertiserCredit, [
-      ...totalAdvertiserDebit,
-      ...totalAdvertiserRefund,
-      ...totalAdvertiserReversal,
-    ]);
+    // Advertiser spend covers billed debits net of confirmed ad-fraud reversals
+    // ONLY (not cash refunds or lost-dispute write-offs, which settle the cash
+    // leg separately).
+    const netAdvertiserByCurrency = netCurrencyAmounts(
+      totalAdvertiserDebit,
+      totalAdvertiserReversal,
+    );
+    // Spendable-position mirror (matches getAdvertiserBalance):
+    // confirmed credits + confirmed reversals - confirmed/paid debits - confirmed/paid refunds.
+    const netAdvertiserPositionByCurrency = netCurrencyAmounts(
+      [...totalAdvertiserCredit, ...totalAdvertiserReversal],
+      [...totalAdvertiserDebit, ...totalAdvertiserRefund],
+    );
     const netPlatformByCurrency = netCurrencyAmounts(totalPlatformCredit, totalPlatformReversal);
     const netReserveByCurrency = netCurrencyAmounts(totalReserveCredit, totalReserveReversal);
     const netCashByCurrency = netCurrencyAmounts(totalCashCredit, totalCashOutflow);
@@ -228,21 +235,12 @@ export class AdminOverviewTrait {
           const netCash = netCashByCurrency[currency] ?? 0n;
           const netAdvertiserPosition = netAdvertiserPositionByCurrency[currency] ?? 0n;
           const netReferralBonus = netReferralBonusByCurrency[currency] ?? 0n;
-          // include netCash in the split-sum equation.
-          //   include netReferralBonus as a negative term. Referral
-          //   bonuses are a platform-funded outflow: a platformLedger credit in
-          //   bucket `referral_bonus` is written alongside each earningsLedger
-          //   credit for the referrer. The bonus increases netEarnings (the
-          //   referrer's payoutable balance grows) but no advertiser debited it,
-          //   no platform-fee covered it, and no cash bucket absorbed it. To
-          //   preserve `advertiser_spend = earnings + fee + reserve + cash -
-          //   referral_bonus`, we subtract the net referral_bonus position
-          //   (which stays positive as long as outstanding bonuses haven't been
-          //   reversed). Reversed bonuses (fraud/ban clawback) zero out the
-          //   credit via a reversal entry, bringing the bucket net near zero and
-          //   restoring alignment naturally.
-          //   advertiser spend = netEarnings + netPlatform + netReserve + netCash - netReferralBonus
-          const splitSum = netEarnings + netPlatform + netReserve + netCash - netReferralBonus;
+          // Revenue split conservation invariant:
+          //   netAdvertiserSpend = netEarnings + netPlatform + netReserve - netReferralBonus
+          // Cash deposits, refunds, lost-dispute write-offs, and developer payouts
+          // sit in the balance-sheet cash position (`netCash`) and must not be
+          // added to the split-sum equation.
+          const splitSum = netEarnings + netPlatform + netReserve - netReferralBonus;
           return [
             currency,
             {

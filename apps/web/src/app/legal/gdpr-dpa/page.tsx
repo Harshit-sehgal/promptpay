@@ -52,8 +52,8 @@ export default function GdprDpaPage() {
       </LegalHeading>
       <ul className="list-disc space-y-1 pl-6">
         <li>
-          Identity: email, display name, country, authentication identifiers (Google or GitHub),
-          payout destination.
+          Identity: email, display name, country, authentication identifiers (Google), payout
+          destination.
         </li>
         <li>
           Service telemetry: hashed device fingerprints, hashed IP, ad interaction events, consent

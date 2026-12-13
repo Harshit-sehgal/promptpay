@@ -59,13 +59,20 @@ export async function runSupervisedCommand(command: string[]): Promise<number> {
   // started. Wait for Node's definitive spawn/error event before sending any
   // telemetry so a missing binary cannot create a synthetic wait state.
   await new Promise<void>((resolve, reject) => {
-    child.once('spawn', resolve);
-    child.once('error', reject);
+    const onSpawn = () => {
+      child.off?.('error', onError);
+      resolve();
+    };
+    const onError = (err: Error) => {
+      child.off?.('spawn', onSpawn);
+      reject(err);
+    };
+    child.once('spawn', onSpawn);
+    child.once('error', onError);
   });
 
-  // Install the close listener immediately after the spawn handshake. A very
-  // short-lived command can exit while local telemetry is being queued; the
-  // wrapper must never hang or miss its end event in that race.
+  // Install close/error listeners immediately after the spawn handshake, and attach
+  // a no-op catch so an async error before `await exitPromise` cannot crash Node.
   let exitResult: { code: number; signal: NodeJS.Signals | null } | undefined;
   let endedAt: Date | undefined;
   const exitPromise = new Promise<{ code: number; signal: NodeJS.Signals | null }>(
@@ -79,12 +86,20 @@ export async function runSupervisedCommand(command: string[]): Promise<number> {
       });
     },
   );
+  exitPromise.catch(() => undefined);
 
   const installationId = creds.installationId;
   let wrapperStarted = false;
-  if (installationId) {
-    try {
-      await sendAgentEventToBridge({
+  let cancellationEvent: Promise<void> | undefined;
+  let started = false;
+
+  const forwardSignal = (signal: NodeJS.Signals) => {
+    // Forward Ctrl-C/termination to the supervised child immediately, even during
+    // startup telemetry. Keep persistent listeners so repeated SIGINTs still reach
+    // interactive children without killing the wrapper before `finally`.
+    const cancellationAt = new Date();
+    if (wrapperStarted && installationId) {
+      cancellationEvent = sendAgentEventToBridge({
         installationId,
         deviceId,
         event: createGenericWrapperEvent({
@@ -92,70 +107,27 @@ export async function runSupervisedCommand(command: string[]): Promise<number> {
           deviceId,
           correlationId: sessionId,
           executable,
-          eventType: 'session.started',
-          occurredAt: new Date(startedAt),
+          eventType: 'turn.cancelled',
+          occurredAt: cancellationAt,
+          signal,
         }),
+      }).catch((error: unknown) => {
+        console.warn(
+          chalk.yellow(`Ateva cancellation telemetry unavailable: ${getErrorMessage(error)}`),
+        );
       });
-      wrapperStarted = true;
-    } catch (error: unknown) {
-      // The wrapper remains useful when the local bridge/spool is unavailable;
-      // never turn optional analytics into a broken coding-agent command.
-      console.warn(chalk.yellow(`Ateva wrapper telemetry unavailable: ${getErrorMessage(error)}`));
     }
-  }
-
-  let forwardSignal: ((signal: NodeJS.Signals) => void) | undefined;
-  let terminationSignal: NodeJS.Signals | null = null;
-  let cancellationAt: Date | undefined;
-  let cancellationEvent: Promise<void> | undefined;
-
-  let started = false;
-  try {
-    await api.reportWaitState({
-      deviceId,
-      waitStateId,
-      sessionId,
-      toolType,
-      evidence: [
-        {
-          type: 'command_execution',
-          // Direct child-process observation is stronger than a marker file,
-          // but remains local telemetry until independently attestable.
-          sourceType: 'inferred',
-          adapterId: 'cli.runner.supervisor',
-          timestamp: startedAt,
-          correlationId: sessionId,
-        },
-        {
-          type: 'active_task',
-          sourceType: 'inferred',
-          adapterId: 'cli.runner.child_process',
-          timestamp: startedAt + 1,
-          correlationId: sessionId,
-        },
-      ],
-    });
-    started = true;
-  } catch (error: unknown) {
-    // The wrapped tool remains usable if telemetry is temporarily unavailable;
-    // never turn an analytics outage into a broken developer command.
-    console.warn(chalk.yellow(`Ateva telemetry unavailable: ${getErrorMessage(error)}`));
-  }
-
+    child.kill(signal);
+  };
+  for (const signal of FORWARDED_SIGNALS) process.on(signal, forwardSignal);
   const removeSignalHandlers = () => {
-    if (!forwardSignal) return;
     for (const signal of FORWARDED_SIGNALS) process.removeListener(signal, forwardSignal);
   };
 
   try {
-    forwardSignal = (signal: NodeJS.Signals) => {
-      // Forward Ctrl-C/termination to the exact supervised child. We do not
-      // exit the parent here: the child's close event provides the single
-      // authoritative end point for telemetry cleanup.
-      terminationSignal = signal;
-      cancellationAt = new Date();
-      if (wrapperStarted && installationId) {
-        cancellationEvent = sendAgentEventToBridge({
+    if (installationId) {
+      try {
+        await sendAgentEventToBridge({
           installationId,
           deviceId,
           event: createGenericWrapperEvent({
@@ -163,25 +135,52 @@ export async function runSupervisedCommand(command: string[]): Promise<number> {
             deviceId,
             correlationId: sessionId,
             executable,
-            eventType: 'turn.cancelled',
-            occurredAt: cancellationAt,
-            signal,
+            eventType: 'session.started',
+            occurredAt: new Date(startedAt),
           }),
-        }).catch((error: unknown) => {
-          console.warn(
-            chalk.yellow(`Ateva cancellation telemetry unavailable: ${getErrorMessage(error)}`),
-          );
         });
+        wrapperStarted = true;
+      } catch (error: unknown) {
+        console.warn(
+          chalk.yellow(`Ateva wrapper telemetry unavailable: ${getErrorMessage(error)}`),
+        );
       }
-      child.kill(signal);
-    };
-    for (const signal of FORWARDED_SIGNALS) process.once(signal, forwardSignal);
-    const exit = await exitPromise;
+    }
 
+    try {
+      await api.reportWaitState({
+        deviceId,
+        waitStateId,
+        sessionId,
+        toolType,
+        evidence: [
+          {
+            type: 'command_execution',
+            sourceType: 'inferred',
+            adapterId: 'cli.runner.supervisor',
+            timestamp: startedAt,
+            correlationId: sessionId,
+          },
+          {
+            type: 'active_task',
+            sourceType: 'inferred',
+            adapterId: 'cli.runner.child_process',
+            timestamp: startedAt + 1,
+            correlationId: sessionId,
+          },
+        ],
+      });
+      started = true;
+    } catch (error: unknown) {
+      console.warn(chalk.yellow(`Ateva telemetry unavailable: ${getErrorMessage(error)}`));
+    }
+
+    const exit = await exitPromise;
     return exit.code;
   } finally {
     removeSignalHandlers();
     await cancellationEvent;
+    const durationMs = Math.max(0, (endedAt?.getTime() ?? Date.now()) - startedAt);
     if (wrapperStarted && installationId) {
       try {
         await sendAgentEventToBridge({
@@ -194,9 +193,9 @@ export async function runSupervisedCommand(command: string[]): Promise<number> {
             executable,
             eventType: 'session.ended',
             occurredAt: endedAt,
-            durationMs: Date.now() - startedAt,
-            exitCode: terminationSignal ? null : exitResult?.code,
-            signal: terminationSignal ?? exitResult?.signal,
+            durationMs,
+            exitCode: exitResult?.signal ? null : exitResult?.code,
+            signal: exitResult?.signal,
           }),
         });
       } catch (error: unknown) {
@@ -204,22 +203,15 @@ export async function runSupervisedCommand(command: string[]): Promise<number> {
       }
     }
     if (started) {
-      const durationSeconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      const durationSeconds = Math.floor(durationMs / 1000);
       try {
         await api.endWaitState({ waitStateId, durationSeconds });
       } catch (error: unknown) {
         console.warn(chalk.yellow(`Ateva wait end was not recorded: ${getErrorMessage(error)}`));
       }
     }
-    const outcome =
-      terminationSignal || exitResult?.signal || exitResult?.code !== 0 ? 'failed' : 'completed';
+    const outcome = exitResult?.signal || exitResult?.code !== 0 ? 'failed' : 'completed';
     const telemetry = started ? 'recorded' : 'unavailable';
-    // Completion summaries belong on stderr so the wrapped agent's stdout
-    // remains byte-for-byte compatible for pipes, scripts, and IDE terminals.
-    // Stderr is not enough on its own: under `2>build.log` or a CI runner the
-    // summary still lands in a log nobody reads, so the surface additionally
-    // requires an attached terminal. Failure warnings above are diagnostics and
-    // stay unconditional.
     if (canPresentTo(process.stderr)) {
       console.error(
         chalk.dim(

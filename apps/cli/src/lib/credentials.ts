@@ -3,10 +3,75 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { clearAgentTelemetry, enableBridge } from './agent-spool';
+import {
+  clearAgentTelemetry,
+  enableBridge,
+  getAtevaDataDirectory,
+  type SpoolPaths,
+} from './agent-spool';
 
-const CRED_DIR = path.join(os.homedir(), '.config', 'ateva');
-const CRED_FILE = path.join(CRED_DIR, 'credentials.json');
+function getCredDir(): string {
+  return getAtevaDataDirectory(process.env, os.homedir());
+}
+
+function getLegacyCredDir(): string {
+  return path.join(os.homedir(), '.config', 'ateva');
+}
+
+function getCredFile(dir = getCredDir()): string {
+  return path.join(dir, 'credentials.json');
+}
+
+function readFirstExisting(relativeFile: string): string {
+  const primary = path.join(getCredDir(), relativeFile);
+  try {
+    return fs.readFileSync(primary, 'utf-8');
+  } catch (err) {
+    const legacy = path.join(getLegacyCredDir(), relativeFile);
+    if (legacy !== primary) {
+      try {
+        return fs.readFileSync(legacy, 'utf-8');
+      } catch {
+        throw err;
+      }
+    }
+    throw err;
+  }
+}
+
+function writeFileAtomically(targetFile: string, content: string): void {
+  const tempFile = `${targetFile}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tempFile, content, { mode: 0o600 });
+    try {
+      fs.chmodSync(tempFile, 0o600);
+    } catch {
+      // Best effort on filesystems that do not support chmod.
+    }
+    try {
+      fs.renameSync(tempFile, targetFile);
+    } catch (error: unknown) {
+      if (!isAlreadyExistsError(error) && !isPermissionError(error)) throw error;
+      try {
+        fs.unlinkSync(targetFile);
+      } catch {
+        // The destination may have disappeared between the two operations.
+      }
+      fs.renameSync(tempFile, targetFile);
+    }
+    try {
+      fs.chmodSync(targetFile, 0o600);
+    } catch {
+      // Ignore permissions failures on read-only environments.
+    }
+  } finally {
+    try {
+      fs.unlinkSync(tempFile);
+    } catch {
+      // Rename success or an earlier write failure may leave nothing to clean.
+    }
+  }
+}
 
 // OS keychain coordinates for the per-device event secret. When a keychain
 // backend (keytar: GNOME Keyring / macOS Keychain / Windows CredMan) is
@@ -23,6 +88,14 @@ const KEYCHAIN_ACCOUNT = 'device-event-secret';
 // dev must be able to run without a desktop keychain integration.
 const TOKENS_ACCOUNT = 'device-access-tokens';
 
+type KeytarBackend = {
+  setPassword: (service: string, account: string, secret: string) => Promise<void>;
+  getPassword: (service: string, account: string) => Promise<string | null>;
+  deletePassword: (service: string, account: string) => Promise<boolean>;
+};
+
+let keytarPromise: Promise<KeytarBackend | null> | null = null;
+
 /**
  * Load the keytar module via dynamic import. Using a string variable (rather
  * than a literal `import('keytar')`) keeps TypeScript from requiring the
@@ -31,38 +104,40 @@ const TOKENS_ACCOUNT = 'device-access-tokens';
  * import resolves when keytar is present, and rejects (→ null) otherwise, so
  * callers transparently fall back to local storage.
  */
-async function loadKeytar(): Promise<{
-  setPassword: (service: string, account: string, secret: string) => Promise<void>;
-  getPassword: (service: string, account: string) => Promise<string | null>;
-  deletePassword: (service: string, account: string) => Promise<boolean>;
-} | null> {
-  try {
-    const modName = 'keytar';
-    const mod = await import(modName);
-    const keyring = mod?.default ?? mod;
-    // @napi-rs/keyring (the `keytar` alias) v1 is class-based: an `AsyncEntry`
-    // is constructed from (service, account) and exposes setPassword /
-    // getPassword / deletePassword. Adapt it to the keytar-shaped interface
-    // our callers expect.
-    if (keyring?.AsyncEntry) {
-      const Entry = keyring.AsyncEntry;
-      return {
-        setPassword: (service, account, secret) => new Entry(service, account).setPassword(secret),
-        getPassword: (service, account) =>
-          new Entry(service, account).getPassword().then((p: string | undefined) => p ?? null),
-        deletePassword: (service, account) =>
-          new Entry(service, account)
-            .deletePassword()
-            .then(() => true)
-            .catch(() => false),
-      };
-    }
-    // Fallback: a keytar-shaped module exposing top-level functions.
-    if (keyring?.setPassword && keyring?.getPassword) return keyring;
-    return null;
-  } catch {
-    return null;
+async function loadKeytar(): Promise<KeytarBackend | null> {
+  if (!keytarPromise) {
+    keytarPromise = (async () => {
+      try {
+        const modName = 'keytar';
+        const mod = await import(modName);
+        const keyring = mod?.default ?? mod;
+        // @napi-rs/keyring (the `keytar` alias) v1 is class-based: an `AsyncEntry`
+        // is constructed from (service, account) and exposes setPassword /
+        // getPassword / deletePassword. Adapt it to the keytar-shaped interface
+        // our callers expect.
+        if (keyring?.AsyncEntry) {
+          const Entry = keyring.AsyncEntry;
+          return {
+            setPassword: (service, account, secret) =>
+              new Entry(service, account).setPassword(secret),
+            getPassword: (service, account) =>
+              new Entry(service, account).getPassword().then((p: string | undefined) => p ?? null),
+            deletePassword: (service, account) =>
+              new Entry(service, account)
+                .deletePassword()
+                .then(() => true)
+                .catch(() => false),
+          };
+        }
+        // Fallback: a keytar-shaped module exposing top-level functions.
+        if (keyring?.setPassword && keyring?.getPassword) return keyring;
+        return null;
+      } catch {
+        return null;
+      }
+    })();
   }
+  return keytarPromise;
 }
 
 /**
@@ -106,7 +181,7 @@ export interface Tokens {
 export async function getCredentials(): Promise<Credentials | null> {
   let parsed: (RawCredentials & Partial<Pick<RawCredentials, 'deviceEventSecret'>>) | null = null;
   try {
-    const raw = fs.readFileSync(CRED_FILE, 'utf-8');
+    const raw = readFirstExisting('credentials.json');
     parsed = JSON.parse(raw);
   } catch {
     parsed = null;
@@ -168,9 +243,11 @@ export async function getCredentials(): Promise<Credentials | null> {
  * registration can use the same stable identity before tokens are available.
  */
 export async function getOrCreateInstallationId(): Promise<string> {
+  const credDir = getCredDir();
+  const credFile = getCredFile(credDir);
   let parsed: Record<string, unknown> | null = null;
   try {
-    parsed = JSON.parse(fs.readFileSync(CRED_FILE, 'utf-8')) as Record<string, unknown>;
+    parsed = JSON.parse(readFirstExisting('credentials.json')) as Record<string, unknown>;
   } catch {
     parsed = null;
   }
@@ -178,15 +255,15 @@ export async function getOrCreateInstallationId(): Promise<string> {
   const existing = typeof parsed?.installationId === 'string' ? parsed.installationId : undefined;
   if (existing && /^[0-9a-f-]{36}$/i.test(existing)) return existing;
 
-  fs.mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
-  const lock = acquireInstallationLock();
+  fs.mkdirSync(credDir, { recursive: true, mode: 0o700 });
+  const lock = acquireInstallationLock(credFile);
 
   try {
     // Re-read while holding the inter-process lock. Another process may have
     // won the race between the initial read and lock acquisition.
     let lockedMetadata: Record<string, unknown> = {};
     try {
-      lockedMetadata = JSON.parse(fs.readFileSync(CRED_FILE, 'utf-8')) as Record<string, unknown>;
+      lockedMetadata = JSON.parse(readFirstExisting('credentials.json')) as Record<string, unknown>;
       const lockedId =
         typeof lockedMetadata.installationId === 'string'
           ? lockedMetadata.installationId
@@ -198,49 +275,35 @@ export async function getOrCreateInstallationId(): Promise<string> {
 
     const installationId = randomUUID();
     try {
-      fs.chmodSync(CRED_DIR, 0o700);
+      fs.chmodSync(credDir, 0o700);
     } catch {
       // Best effort on filesystems that do not support chmod.
     }
 
     const next = { ...lockedMetadata, installationId };
-    const tempFile = `${CRED_FILE}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(next, null, 2), { mode: 0o600 });
-    try {
-      fs.chmodSync(tempFile, 0o600);
-    } catch {
-      // Best effort on filesystems that do not support chmod.
-    }
-    try {
-      fs.renameSync(tempFile, CRED_FILE);
-    } catch (error: unknown) {
-      // Some Windows filesystems reject replacing an existing file with
-      // renameSync. The lock makes this fallback safe for this metadata file.
-      if (!isAlreadyExistsError(error) && !isPermissionError(error)) throw error;
-      try {
-        fs.unlinkSync(CRED_FILE);
-      } catch {
-        // The destination may have disappeared between the two operations.
-      }
-      fs.renameSync(tempFile, CRED_FILE);
-    }
+    writeFileAtomically(credFile, JSON.stringify(next, null, 2));
     return installationId;
   } finally {
     releaseInstallationLock(lock);
   }
 }
 
-export async function setCredentials(creds: Credentials): Promise<void> {
+export async function setCredentials(
+  creds: Credentials,
+  options?: { enableBridge?: boolean },
+): Promise<void> {
   // Tokens are stored in the OS keychain (or a plaintext fallback) rather than
   // the credential file. Persist them separately first.
   if (creds.accessToken || creds.refreshToken) {
     await saveTokens({ accessToken: creds.accessToken, refreshToken: creds.refreshToken });
   }
-  fs.mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
+  const credDir = getCredDir();
+  const credFile = getCredFile(credDir);
+  fs.mkdirSync(credDir, { recursive: true, mode: 0o700 });
   // Ensure the parent directory is also locked down — regardless of umask
   // the directory must be readable only by the owner.
   try {
-    fs.chmodSync(CRED_DIR, 0o700);
+    fs.chmodSync(credDir, 0o700);
   } catch {
     console.warn('[ateva] Failed to set credentials directory permissions');
   }
@@ -248,7 +311,7 @@ export async function setCredentials(creds: Credentials): Promise<void> {
   // stored via storeDeviceEventSecret(); the tokens via saveTokens(). The JSON
   // file never carries either in cleartext. Preserve an installation identity
   // created before authentication; auth flows do not need to know about it.
-  const lock = acquireInstallationLock();
+  const lock = acquireInstallationLock(credFile);
   try {
     const persistedInstallationId = readStoredInstallationId();
     const metadata = {
@@ -258,28 +321,15 @@ export async function setCredentials(creds: Credentials): Promise<void> {
         : {}),
     } as RawCredentials;
     const { deviceEventSecret: _dev, accessToken: _at, refreshToken: _rt, ...safe } = metadata;
-    const tempFile = `${CRED_FILE}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(tempFile, JSON.stringify(safe, null, 2), { mode: 0o600 });
-      fs.renameSync(tempFile, CRED_FILE);
-      try {
-        fs.chmodSync(CRED_FILE, 0o600);
-      } catch {
-        // Ignore permissions failures on read-only environments
-      }
-    } finally {
-      try {
-        fs.unlinkSync(tempFile);
-      } catch {
-        // Rename success or an earlier write failure may leave nothing to clean.
-      }
-    }
+    writeFileAtomically(credFile, JSON.stringify(safe, null, 2));
   } finally {
     releaseInstallationLock(lock);
   }
-  // Re-enable telemetry only after token and credential metadata persistence
-  // has completed successfully.
-  enableBridge();
+  if (options?.enableBridge !== false) {
+    // Re-enable telemetry only on explicit credential writes (e.g. login/signup),
+    // not during background token refresh.
+    enableBridge();
+  }
 }
 
 /**
@@ -339,10 +389,19 @@ export function assertInsecureSecretStoreAllowed(env: NodeJS.ProcessEnv): void {
  * than a condition that happens to be false on a user's laptop.
  */
 export async function storeDeviceEventSecret(secret: string): Promise<void> {
+  const credDir = getCredDir();
+  const keyFile = path.join(credDir, '.event-secret');
   const keytar = await loadKeytar();
   if (keytar) {
     try {
       await keytar.setPassword(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, secret);
+      for (const dir of new Set([credDir, getLegacyCredDir()])) {
+        try {
+          fs.unlinkSync(path.join(dir, '.event-secret'));
+        } catch {
+          // Best-effort scrub of stale fallback secret.
+        }
+      }
       return;
     } catch {
       console.warn('[ateva] OS keychain write failed; falling back to local storage');
@@ -350,9 +409,8 @@ export async function storeDeviceEventSecret(secret: string): Promise<void> {
   }
 
   assertInsecureSecretStoreAllowed(process.env);
-  const keyFile = path.join(CRED_DIR, '.event-secret');
-  fs.mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(keyFile, hashDeviceSecretOnDisk(secret), { mode: 0o600 });
+  fs.mkdirSync(credDir, { recursive: true, mode: 0o700 });
+  writeFileAtomically(keyFile, hashDeviceSecretOnDisk(secret));
 }
 
 export async function getDeviceEventSecret(): Promise<string | null> {
@@ -365,28 +423,34 @@ export async function getDeviceEventSecret(): Promise<string | null> {
       // fall through to the local file fallback
     }
   }
-  const keyFile = path.join(CRED_DIR, '.event-secret');
   try {
-    const hashed = fs.readFileSync(keyFile, 'utf-8');
+    const hashed = readFirstExisting('.event-secret');
     return decodeHashedDeviceSecret(hashed);
   } catch {
     return null;
   }
 }
 
-export async function clearDeviceEventSecret(): Promise<void> {
-  const keytar = await loadKeytar();
-  if (keytar) {
-    try {
-      await keytar.deletePassword(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
-    } catch {
-      /* noop — keychain entry may not exist */
+export async function clearDeviceEventSecret(
+  clearKeychain = true,
+  credDir = getCredDir(),
+): Promise<void> {
+  if (clearKeychain) {
+    const keytar = await loadKeytar();
+    if (keytar) {
+      try {
+        await keytar.deletePassword(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+      } catch {
+        /* noop — keychain entry may not exist */
+      }
     }
   }
-  try {
-    fs.unlinkSync(path.join(CRED_DIR, '.event-secret'));
-  } catch {
-    /* noop — file may not exist */
+  for (const dir of new Set([credDir, getCredDir(), getLegacyCredDir()])) {
+    try {
+      fs.unlinkSync(path.join(dir, '.event-secret'));
+    } catch {
+      /* noop — file may not exist */
+    }
   }
 }
 
@@ -397,10 +461,19 @@ export async function clearDeviceEventSecret(): Promise<void> {
  * cleartext on developer machines and production servers that have a keychain.
  */
 export async function saveTokens(tokens: Tokens): Promise<void> {
+  const credDir = getCredDir();
+  const tokensFile = path.join(credDir, '.tokens');
   const keytar = await loadKeytar();
   if (keytar) {
     try {
       await keytar.setPassword(KEYCHAIN_SERVICE, TOKENS_ACCOUNT, JSON.stringify(tokens));
+      for (const dir of new Set([credDir, getLegacyCredDir()])) {
+        try {
+          fs.unlinkSync(path.join(dir, '.tokens'));
+        } catch {
+          // Best-effort scrub of stale plaintext fallback.
+        }
+      }
       return;
     } catch {
       console.warn('[ateva] OS keychain write failed; storing tokens in local fallback');
@@ -408,14 +481,8 @@ export async function saveTokens(tokens: Tokens): Promise<void> {
   }
   // Plaintext fallback (headless CI / no keychain). The directory is 0o700 and
   // the file is 0o600 — treat this as the only path when no keychain exists.
-  const tokensFile = path.join(CRED_DIR, '.tokens');
-  fs.mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(tokensFile, JSON.stringify(tokens), { mode: 0o600 });
-  try {
-    fs.chmodSync(tokensFile, 0o600);
-  } catch {
-    /* noop — permissions may be fixed by the directory */
-  }
+  fs.mkdirSync(credDir, { recursive: true, mode: 0o700 });
+  writeFileAtomically(tokensFile, JSON.stringify(tokens));
 }
 
 /**
@@ -439,28 +506,31 @@ export async function loadTokens(): Promise<Tokens | null> {
       // fall through to the local file fallback
     }
   }
-  const tokensFile = path.join(CRED_DIR, '.tokens');
   try {
-    const raw = fs.readFileSync(tokensFile, 'utf-8');
+    const raw = readFirstExisting('.tokens');
     return JSON.parse(raw) as Tokens;
   } catch {
     return null;
   }
 }
 
-export async function clearTokens(): Promise<void> {
-  const keytar = await loadKeytar();
-  if (keytar) {
-    try {
-      await keytar.deletePassword(KEYCHAIN_SERVICE, TOKENS_ACCOUNT);
-    } catch {
-      /* noop — keychain entry may not exist */
+export async function clearTokens(clearKeychain = true, credDir = getCredDir()): Promise<void> {
+  if (clearKeychain) {
+    const keytar = await loadKeytar();
+    if (keytar) {
+      try {
+        await keytar.deletePassword(KEYCHAIN_SERVICE, TOKENS_ACCOUNT);
+      } catch {
+        /* noop — keychain entry may not exist */
+      }
     }
   }
-  try {
-    fs.unlinkSync(path.join(CRED_DIR, '.tokens'));
-  } catch {
-    /* noop — file may not exist */
+  for (const dir of new Set([credDir, getCredDir(), getLegacyCredDir()])) {
+    try {
+      fs.unlinkSync(path.join(dir, '.tokens'));
+    } catch {
+      /* noop — file may not exist */
+    }
   }
 }
 
@@ -492,20 +562,32 @@ function decodeHashedDeviceSecret(hashedHex: string): string {
   return buf.toString('utf-8');
 }
 
-function acquireInstallationLock(): { file: string; handle: number } {
-  const file = `${CRED_FILE}.installation.lock`;
+function acquireInstallationLock(credFile: string): { file: string; handle: number } {
+  const file = `${credFile}.installation.lock`;
   const deadline = Date.now() + 5_000;
   for (;;) {
     try {
       const handle = fs.openSync(file, 'wx', 0o600);
-      fs.writeSync(handle, JSON.stringify({ pid: process.pid, createdAt: Date.now() }));
+      try {
+        fs.writeSync(handle, JSON.stringify({ pid: process.pid, createdAt: Date.now() }));
+      } catch (writeError) {
+        fs.closeSync(handle);
+        try {
+          fs.unlinkSync(file);
+        } catch {
+          // Best-effort cleanup of empty lock file.
+        }
+        throw writeError;
+      }
       return { file, handle };
     } catch (error: unknown) {
       if (!isAlreadyExistsError(error)) throw error;
       try {
         const ageMs = Date.now() - fs.statSync(file).mtimeMs;
         const lockOwner = readLockOwner(file);
-        if (ageMs > 30_000 && (!lockOwner || !isProcessAlive(lockOwner.pid))) {
+        const deadPidOwner = lockOwner !== null && !isProcessAlive(lockOwner.pid);
+        const corruptStaleLock = lockOwner === null && ageMs > 2_000;
+        if (deadPidOwner || corruptStaleLock || ageMs > 30_000) {
           fs.unlinkSync(file);
           continue;
         }
@@ -554,7 +636,7 @@ function releaseInstallationLock(lock: { file: string; handle: number }): void {
 
 function readStoredInstallationId(): string | undefined {
   try {
-    const parsed = JSON.parse(fs.readFileSync(CRED_FILE, 'utf-8')) as Record<string, unknown>;
+    const parsed = JSON.parse(readFirstExisting('credentials.json')) as Record<string, unknown>;
     const installationId = parsed.installationId;
     return typeof installationId === 'string' && /^[0-9a-f-]{36}$/i.test(installationId)
       ? installationId
@@ -576,18 +658,25 @@ function isFileSystemError(error: unknown, code: string): boolean {
   return Boolean(error && typeof error === 'object' && (error as { code?: string }).code === code);
 }
 
-export async function clearCredentials(): Promise<void> {
+export async function clearCredentials(options?: {
+  credentialFile?: string;
+  spoolPaths?: SpoolPaths;
+  clearKeychain?: boolean;
+}): Promise<void> {
   // Clear queued agent telemetry before removing account metadata. The queue
   // may contain events captured while offline and must not survive logout or
   // account deletion for a later account to upload them.
-  clearAgentTelemetry();
-  // Best-effort keychain clears (fire-and-forget; the file unlink below is the
-  // authoritative local cleanup).
-  void clearDeviceEventSecret();
-  void clearTokens();
+  clearAgentTelemetry(options?.spoolPaths);
+  const credentialFile = options?.credentialFile ?? getCredFile();
+  const baseDir = options?.credentialFile ? path.dirname(credentialFile) : getCredDir();
   try {
-    fs.unlinkSync(CRED_FILE);
+    fs.unlinkSync(credentialFile);
   } catch {
     /* noop — file may not exist */
   }
+  const clearKeychain = options?.clearKeychain !== false;
+  await Promise.all([
+    clearDeviceEventSecret(clearKeychain, baseDir),
+    clearTokens(clearKeychain, baseDir),
+  ]);
 }

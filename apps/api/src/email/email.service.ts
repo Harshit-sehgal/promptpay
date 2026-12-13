@@ -43,6 +43,18 @@ export interface SignupInviteIntent {
   referrerCode?: string;
 }
 
+export type WaitlistAudience = 'developer' | 'advertiser';
+
+export interface WaitlistOperatorAlertMeta {
+  audience: WaitlistAudience;
+  source: string;
+  company?: string | null;
+  country?: string | null;
+  utmSource?: string | null;
+  utmCampaign?: string | null;
+  upgraded?: boolean;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
@@ -466,6 +478,101 @@ export class EmailService {
         null,
         null,
         'This is an automated alert from the Ateva money-integrity monitor.',
+      ),
+    };
+  }
+
+  /** Confirmation sent to a visitor right after joining the waitlist. */
+  buildWaitlistConfirmation(to: string, audience: WaitlistAudience): EmailMessage {
+    const isAdvertiser = audience === 'advertiser';
+    const ctaUrl = isAdvertiser ? `${this.webBaseUrl}/advertisers` : `${this.webBaseUrl}/desktop`;
+    const ctaLabel = isAdvertiser ? 'View sponsor details' : 'Explore Ateva';
+    const subject = isAdvertiser
+      ? 'You are on the Ateva sponsor waitlist'
+      : 'You are on the Ateva waitlist';
+    const headline = isAdvertiser ? 'On the sponsor waitlist' : 'On the waitlist';
+    const text = isAdvertiser
+      ? `You are on the Ateva sponsor waitlist.\n\nBilling is closed during the private beta. We will email you when advertising availability opens.\n\n${ctaUrl}`
+      : `You are on the Ateva developer waitlist.\n\nWe will email you when private beta access is ready.\n\n${ctaUrl}`;
+    const bodyHtml = isAdvertiser
+      ? '<p>You are on the Ateva sponsor waitlist.</p><p>Billing is closed during the private beta. We will email this address when sponsor availability opens.</p>'
+      : '<p>You are on the Ateva waitlist.</p><p>We will email this address when your private beta invite is ready.</p>';
+
+    return {
+      to,
+      subject,
+      text,
+      ttlMs: 72 * 60 * 60 * 1000,
+      html: this.layout(
+        headline,
+        bodyHtml,
+        ctaUrl,
+        ctaLabel,
+        'You received this email because you joined the Ateva waitlist.',
+      ),
+    };
+  }
+
+  /**
+   * Operator notification for a waitlist signup or dual-audience upgrade.
+   * Never includes the subscriber email address so PII stays solely in `advertiser_waitlist`.
+   */
+  buildWaitlistOperatorAlert(to: string, meta: WaitlistOperatorAlertMeta): EmailMessage {
+    const audienceLabel = meta.audience === 'advertiser' ? 'advertiser' : 'developer';
+    const subject = meta.upgraded
+      ? `Ateva waitlist signup added ${audienceLabel} interest`
+      : `New Ateva waitlist signup (${audienceLabel})`;
+    const crmUrl = `${this.webBaseUrl}/admin/people?tab=waitlist`;
+    const rows: Array<[string, string]> = [
+      ['Audience', audienceLabel],
+      ['Source', meta.source],
+    ];
+    if (meta.company) rows.push(['Company', meta.company]);
+    if (meta.country) rows.push(['Country', meta.country]);
+    if (meta.utmSource) rows.push(['UTM source', meta.utmSource]);
+    if (meta.utmCampaign) rows.push(['UTM campaign', meta.utmCampaign]);
+
+    const textLines = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
+    const htmlItems = rows
+      .map(([k, v]) => `<li><strong>${htmlEscape(k)}:</strong> ${htmlEscape(v)}</li>`)
+      .join('');
+
+    return {
+      to,
+      subject,
+      text: `${subject}.\n\n${textLines}\n\nOpen People CRM: ${crmUrl}`,
+      ttlMs: 24 * 60 * 60 * 1000,
+      html: this.layout(
+        meta.upgraded ? 'Waitlist audience added' : 'New waitlist signup',
+        `<p>${htmlEscape(subject)}.</p><ul>${htmlItems}</ul>`,
+        crmUrl,
+        'Open People CRM',
+        'Waitlist email addresses remain inside Admin People CRM.',
+      ),
+    };
+  }
+
+  /**
+   * Notifies a waitlisted person when an operator marks them `invited`.
+   * Sends them to the signup page where Google sign-in or email invite verification completes onboarding.
+   */
+  buildWaitlistInvitedNotification(to: string, audience: WaitlistAudience): EmailMessage {
+    const roleParam = audience === 'advertiser' ? 'advertiser' : 'developer';
+    const signupUrl = `${this.webBaseUrl}/auth/signup?role=${roleParam}`;
+    return {
+      to,
+      subject: 'Your Ateva beta invite is ready',
+      text:
+        `Your email has been invited to the Ateva private beta.\n\n` +
+        `Open ${signupUrl} to create your account using Google sign-in, or select "Create your account" under "Have an invite?" to enter your email and password for a 24-hour verification link.`,
+      ttlMs: 72 * 60 * 60 * 1000,
+      html: this.layout(
+        'Your Ateva invite is ready',
+        `<p>Your email address has been invited to the Ateva private beta.</p>` +
+          `<p>You can create your account right away with Google sign-in, or open <strong>Have an invite? Create your account</strong> to register with your email and password (we will email a 24-hour confirmation link).</p>`,
+        signupUrl,
+        'Create your account',
+        'This invitation applies only to the email address that joined the waitlist.',
       ),
     };
   }

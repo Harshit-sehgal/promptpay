@@ -1,3 +1,4 @@
+import { Request } from 'express';
 import {
   Body,
   Controller,
@@ -5,12 +6,15 @@ import {
   HttpStatus,
   Param,
   Post,
+  Req,
   ServiceUnavailableException,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { CurrentUser, Roles } from '../common/decorators';
+import { BruteForceGuard } from '../common/guards/brute-force.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import {
@@ -39,8 +43,22 @@ export class ExtensionController {
   @ApiOperation({ summary: 'Register device' })
   @Post('register-device')
   @HttpCode(HttpStatus.OK)
-  registerDevice(@CurrentUser('id') userId: string, @Body() dto: RegisterDeviceDto) {
-    return this.service.registerDevice(userId, dto);
+  async registerDevice(
+    @CurrentUser('id') userId: string,
+    @Body() dto: RegisterDeviceDto,
+    @Req() req: Request,
+  ) {
+    try {
+      await BruteForceGuard.assertCanAttempt(req, userId);
+      const result = await this.service.registerDevice(userId, dto);
+      await BruteForceGuard.resetOnSuccess(req, userId);
+      return result;
+    } catch (err: unknown) {
+      if (err instanceof UnauthorizedException) {
+        await BruteForceGuard.recordFailure(req, userId);
+      }
+      throw err;
+    }
   }
 
   @ApiOperation({ summary: 'Record wait state start' })

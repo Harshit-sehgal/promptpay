@@ -40,8 +40,9 @@ export function loadOrGenerateKeyPair(
   }
 
   const { privateKey, publicKey, kid } = generatePemPair();
-  mkdirSync(dirname(privateKeyPath), { recursive: true });
-  writeFileSync(privateKeyPath, privateKey);
-  writeFileSync(publicKeyPath, publicKey);
+  mkdirSync(dirname(privateKeyPath), { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(publicKeyPath), { recursive: true, mode: 0o700 });
+  writeFileSync(privateKeyPath, privateKey, { mode: 0o600 });
+  writeFileSync(publicKeyPath, publicKey, { mode: 0o644 });
   return { privateKeyPem: privateKey, publicKeyPem: publicKey, kid };
 }

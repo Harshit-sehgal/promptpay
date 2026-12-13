@@ -239,4 +239,28 @@ describe('hook ingestion normalization', () => {
     expect(readHookInputJson('{bad')).toBeNull();
     expect(readHookInputJson('{"value":"1234567890"}', 5)).toBeNull();
   });
+
+  it('infers production by default and development when ATEVA_API_URL is loopback', () => {
+    vi.stubEnv('ATEVA_ENVIRONMENT_KIND', '');
+    vi.stubEnv('ATEVA_API_URL', '');
+    const prodEvent = normalizeHookEvent({
+      provider: 'claude_code',
+      providerEvent: 'Stop',
+      input: baseInput,
+      installationId: INSTALLATION_ID,
+      deviceId: DEVICE_ID,
+    });
+    expect(prodEvent?.environmentKind).toBe('production');
+
+    vi.stubEnv('ATEVA_API_URL', 'http://127.0.0.1:4002/api/v1');
+    const devEvent = normalizeHookEvent({
+      provider: 'claude_code',
+      providerEvent: 'Stop',
+      input: baseInput,
+      installationId: INSTALLATION_ID,
+      deviceId: DEVICE_ID,
+    });
+    expect(devEvent?.environmentKind).toBe('development');
+    vi.unstubAllEnvs();
+  });
 });

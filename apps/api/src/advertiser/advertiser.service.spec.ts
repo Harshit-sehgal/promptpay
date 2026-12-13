@@ -46,7 +46,7 @@ function makePrisma() {
       findUnique: vi.fn(),
       create: vi.fn(),
     },
-    earningsLedger: { aggregate: vi.fn(), findFirst: vi.fn() },
+    earningsLedger: { aggregate: vi.fn(), groupBy: vi.fn(), findFirst: vi.fn() },
     recoveryDebtCase: { findFirst: vi.fn() },
     payoutRequest: { findFirst: vi.fn() },
     deviceRecoveryToken: { updateMany: vi.fn() },
@@ -55,7 +55,10 @@ function makePrisma() {
     payoutAccount: { updateMany: vi.fn() },
     userSettings: { updateMany: vi.fn() },
     waitStateEvent: { updateMany: vi.fn() },
+    adReport: { updateMany: vi.fn() },
     auditLog: { updateMany: vi.fn() },
+    auditOutbox: { updateMany: vi.fn() },
+    emailQueue: { deleteMany: vi.fn() },
     personNote: { deleteMany: vi.fn() },
     personTag: { deleteMany: vi.fn() },
     adCreative: { updateMany: vi.fn(), findMany: vi.fn() },
@@ -70,6 +73,7 @@ function makePrisma() {
 
 function prepareErasureMocks(prisma: ReturnType<typeof makePrisma>) {
   prisma.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 0n } });
+  prisma.earningsLedger.groupBy.mockResolvedValue([]);
   prisma.earningsLedger.findFirst.mockResolvedValue(null);
   prisma.recoveryDebtCase.findFirst.mockResolvedValue(null);
   prisma.payoutRequest.findFirst.mockResolvedValue(null);
@@ -85,7 +89,10 @@ function prepareErasureMocks(prisma: ReturnType<typeof makePrisma>) {
   prisma.waitStateEvent.updateMany.mockResolvedValue({ count: 0 });
   prisma.adImpression.updateMany.mockResolvedValue({ count: 0 });
   prisma.adClick.updateMany.mockResolvedValue({ count: 0 });
+  prisma.adReport.updateMany.mockResolvedValue({ count: 0 });
   prisma.auditLog.updateMany.mockResolvedValue({ count: 0 });
+  prisma.auditOutbox.updateMany.mockResolvedValue({ count: 0 });
+  prisma.emailQueue.deleteMany.mockResolvedValue({ count: 0 });
   prisma.personNote.deleteMany.mockResolvedValue({ count: 0 });
   prisma.personTag.deleteMany.mockResolvedValue({ count: 0 });
   prisma.$executeRaw.mockResolvedValue(1);
@@ -528,6 +535,22 @@ describe('AdvertiserService.createCampaign Money adoption (P2.3)', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('maps Money currency mismatch to BadRequestException (400) when legacy dto.currency is omitted', async () => {
+    const prisma = makePrisma();
+    const service = makeService(prisma);
+    await expect(
+      service.createCampaign('adv-1', {
+        name: 'Money Campaign',
+        category: 'tech',
+        bidType: 'cpm',
+        bidAmountMinor: 0n,
+        budgetTotalMinor: 0n,
+        bid: { amountMinor: 200n, currency: 'USD' },
+        budget: { amountMinor: 10_000n, currency: 'EUR' },
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('rejects mismatched bid and budget currencies via assertSameCurrency', async () => {
     const prisma = makePrisma();
     const service = makeService(prisma);
@@ -843,6 +866,58 @@ describe('AdvertiserService.updateCampaign currency (A-081)', () => {
         budgetTotalMinor: 4_999n,
       }),
     ).rejects.toThrow('¥7,500');
+  });
+
+  it('re-validates existing USD budget and bid floors when draft currency switches to INR', async () => {
+    prisma.campaign.findUnique.mockResolvedValueOnce({
+      id: 'c1',
+      advertiserId: 'adv-1',
+      status: 'draft',
+      currency: 'USD',
+      budgetTotalMinor: 10_000n, // $100 USD << ₹4,000 INR floor (400_000 paise)
+      bidAmountMinor: 1_500n,
+    });
+    await expect(service.updateCampaign('c1', 'adv-1', { currency: 'INR' })).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+});
+
+describe('AdvertiserService.getBilling (reversals + Dodo IDs)', () => {
+  it('counts confirmed reversals toward balanceMinor without inflating totalDepositsMinor and projects Dodo fields', async () => {
+    const prisma = makePrisma();
+    const service = makeService(prisma);
+    prisma.advertiser.findUnique.mockResolvedValue({ id: 'adv-1' });
+    prisma.advertiserLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', _sum: { amountMinor: 10_000n } },
+      { currency: 'USD', entryType: 'debit', _sum: { amountMinor: 4_000n } },
+      { currency: 'USD', entryType: 'reversal', _sum: { amountMinor: 1_000n } },
+      { currency: 'USD', entryType: 'refund', _sum: { amountMinor: 500n } },
+    ]);
+    const entry = {
+      id: 'entry-1',
+      entryType: 'credit',
+      dodoPaymentId: 'pay_123',
+      dodoDisputeId: null,
+    };
+    prisma.advertiserLedger.findMany.mockResolvedValue([entry]);
+
+    const billing = await service.getBilling('adv-1');
+
+    expect(billing.totalDepositsMinor).toBe(10_000n);
+    expect(billing.totalReversalsMinor).toBe(1_000n);
+    expect(billing.totalChargesMinor).toBe(4_000n);
+    expect(billing.totalRefundsMinor).toBe(500n);
+    expect(billing.balanceMinor).toBe(6_500n);
+    expect(billing.entries).toEqual([entry]);
+    expect(prisma.advertiserLedger.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          dodoPaymentId: true,
+          dodoDisputeId: true,
+        }),
+      }),
+    );
   });
 });
 

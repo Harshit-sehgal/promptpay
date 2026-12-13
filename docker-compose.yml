@@ -15,7 +15,7 @@ secrets:
 #                  docker compose --profile test up -d postgres-test
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: ateva
       POSTGRES_USER: ateva
@@ -45,7 +45,7 @@ services:
   # Isolated Postgres for the integration test suite (profile `test`). Keeps
   # the dev DB untouched when running `pnpm --filter ateva-api test`.
   postgres-test:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     profiles: ['test']
     environment:
       POSTGRES_DB: ateva_test
@@ -196,7 +196,7 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4002/api/v1}
         NEXT_PUBLIC_WEB_URL: ${NEXT_PUBLIC_WEB_URL:-http://localhost:3000}
         NEXT_PUBLIC_ATEVA_ENVIRONMENT_KIND: ${NEXT_PUBLIC_ATEVA_ENVIRONMENT_KIND:-development}
-        NEXT_PUBLIC_ALLOW_MOCK_AUTH: ${NEXT_PUBLIC_ALLOW_MOCK_AUTH:-"true"}
+        NEXT_PUBLIC_ALLOW_MOCK_AUTH: ${NEXT_PUBLIC_ALLOW_MOCK_AUTH:-true}
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
         NEXT_PUBLIC_SENTRY_ENVIRONMENT: ${NEXT_PUBLIC_SENTRY_ENVIRONMENT:-}
         SENTRY_ORG: ${SENTRY_ORG:-}

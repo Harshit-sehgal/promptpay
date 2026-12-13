@@ -107,14 +107,16 @@ rail (decision D1); Stripe is inactive at launch (D2).** See
 
 ## Email
 
-| Variable                    | Req  | Default               | Purpose                                                               |
-| --------------------------- | ---- | --------------------- | --------------------------------------------------------------------- |
-| `EMAIL_DRIVER`              | opt  | `console`             | `console` \| `resend`; production requires `resend`.                  |
-| `EMAIL_FROM`                | opt  | `noreply@ateva.local` | From address; production requires a non-development sender.           |
-| `RESEND_API_KEY`            | opt  | —                     | Resend API key; required by the production email policy.              |
-| `EMAIL_QUEUE_SECRET`        | opt* | —                     | 32+ character queued-payload encryption key; required in production.  |
-| `EMAIL_PROVIDER_TIMEOUT_MS` | opt  | `10000`               | Transactional email provider timeout (1000-30000).                    |
-| `OPS_ALERT_EMAIL`           | opt* | —                     | Monitored financial/security alert recipient; required in production. |
+| Variable                      | Req  | Default               | Purpose                                                                  |
+| ----------------------------- | ---- | --------------------- | ------------------------------------------------------------------------ |
+| `EMAIL_DRIVER`                | opt  | `console`             | `console` \| `resend`; production requires `resend`.                     |
+| `EMAIL_FROM`                  | opt  | `noreply@ateva.local` | From address; production requires a non-development sender.              |
+| `RESEND_API_KEY`              | opt  | —                     | Resend API key; required by the production email policy.                 |
+| `EMAIL_QUEUE_SECRET`          | opt* | —                     | 32+ character queued-payload encryption key; required in production.     |
+| `EMAIL_PROVIDER_TIMEOUT_MS`   | opt  | `10000`               | Transactional email provider timeout (1000-30000).                       |
+| `OPS_ALERT_EMAIL`             | opt* | —                     | Monitored financial/security alert recipient; required in production.    |
+| `WAITLIST_NOTIFY_EMAIL`       | opt  | —                     | Optional operator inbox notified when a waitlist entry joins.            |
+| `WAITLIST_NOTIFY_WEBHOOK_URL` | opt  | —                     | Optional webhook URL pinged (without email PII) on new waitlist signups. |
 
 ## Sentry (error monitoring)
 

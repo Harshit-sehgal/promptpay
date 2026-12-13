@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -46,7 +46,7 @@ export default function AdminDevicesPage() {
   const [deviceId, setDeviceId] = useState('');
   const [userId, setUserId] = useState('');
   const [reason, setReason] = useState('');
-  const [expiresInMinutes, setExpiresInMinutes] = useState(15);
+  const [expiresInMinutes, setExpiresInMinutes] = useState('15');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ recoverySupportToken?: string; token?: string } | null>(
@@ -58,9 +58,11 @@ export default function AdminDevicesPage() {
   const [deviceTotal, setDeviceTotal] = useState(0);
   const [devicePage, setDevicePage] = useState(1);
   const [deviceLoading, setDeviceLoading] = useState(true);
+  const fetchRequestIdRef = useRef(0);
   const DEVICE_PAGE_SIZE = 25;
 
   const fetchDevices = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     setDeviceLoading(true);
     setError(null);
     try {
@@ -69,13 +71,15 @@ export default function AdminDevicesPage() {
         page: devicePage,
         ...(submittedSearch ? { search: submittedSearch } : {}),
       });
+      if (fetchRequestIdRef.current !== requestId) return;
       const data = res.data as AdminDevicesResponse;
       setDevices(data.devices || []);
       setDeviceTotal(data.total || 0);
     } catch (err: unknown) {
+      if (fetchRequestIdRef.current !== requestId) return;
       setError(getErrorMessage(err, 'Failed to load devices'));
     } finally {
-      setDeviceLoading(false);
+      if (fetchRequestIdRef.current === requestId) setDeviceLoading(false);
     }
   }, [submittedSearch, devicePage]);
 
@@ -100,6 +104,11 @@ export default function AdminDevicesPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const parsedMinutes = Number(expiresInMinutes);
+    if (!Number.isInteger(parsedMinutes) || parsedMinutes < 5 || parsedMinutes > 60) {
+      setError('Expiration must be a whole number between 5 and 60 minutes.');
+      return;
+    }
     setBusy(true);
     setError(null);
     setResult(null);
@@ -107,7 +116,7 @@ export default function AdminDevicesPage() {
       const res = await adminApi.issueDeviceRecoveryToken(deviceId, {
         userId,
         reason: reason.trim(),
-        expiresInMinutes,
+        expiresInMinutes: parsedMinutes,
       });
       setResult(res.data as { recoverySupportToken?: string; token?: string });
       toast.success('Recovery token issued.');
@@ -162,7 +171,12 @@ export default function AdminDevicesPage() {
           </p>
 
           <form onSubmit={handleSearch} className="mb-5 flex flex-col gap-3 sm:flex-row">
+            <label htmlFor="admin-devices-search" className="sr-only">
+              Search registered devices
+            </label>
             <input
+              id="admin-devices-search"
+              aria-label="Search registered devices"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search devices…"
@@ -317,7 +331,8 @@ export default function AdminDevicesPage() {
                 min={5}
                 max={60}
                 value={expiresInMinutes}
-                onChange={(e) => setExpiresInMinutes(Number(e.target.value))}
+                onChange={(e) => setExpiresInMinutes(e.target.value)}
+                required
                 className="w-full px-4 py-2 text-sm"
               />
             </div>

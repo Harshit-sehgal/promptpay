@@ -6,18 +6,47 @@ import { PrismaService } from '../config/prisma.service';
 import { CreateWaitlistDto } from './dto/waitlist.dto';
 import { WaitlistService } from './waitlist.service';
 
-function makeService() {
+function makeService(opts: { notifyEmail?: string; webhookUrl?: string } = {}) {
   const create = vi.fn();
-  const findUnique = vi.fn();
+  const update = vi.fn().mockResolvedValue({ id: 'wl-1' });
+  const findUnique = vi.fn().mockResolvedValue(null);
   const findMany = vi.fn();
   const count = vi.fn();
   const auditLog = vi.fn().mockResolvedValue(undefined);
+  const sendWaitlistConfirmation = vi.fn().mockResolvedValue({ delivered: true });
+  const sendWaitlistOperatorAlert = vi.fn().mockResolvedValue({ delivered: true });
   const prisma = {
-    advertiserWaitlist: { create, findUnique, findMany, count },
+    advertiserWaitlist: { create, update, findUnique, findMany, count },
   } as unknown as PrismaService;
   const audit = { log: auditLog, logStrict: auditLog } as unknown as AuditService;
-  const service = new WaitlistService(prisma, audit);
-  return { service, create, findUnique, findMany, count, auditLog };
+  const emailQueue = {
+    sendWaitlistConfirmation,
+    sendWaitlistOperatorAlert,
+  };
+  const config = {
+    get: (key: string) =>
+      key === 'WAITLIST_NOTIFY_EMAIL'
+        ? opts.notifyEmail
+        : key === 'WAITLIST_NOTIFY_WEBHOOK_URL'
+          ? opts.webhookUrl
+          : key === 'WEB_BASE_URL'
+            ? 'https://ateva.example'
+            : key === 'NODE_ENV'
+              ? 'test'
+              : undefined,
+  };
+  const service = new WaitlistService(prisma, audit, emailQueue as never, config as never);
+  return {
+    service,
+    create,
+    update,
+    findUnique,
+    findMany,
+    count,
+    auditLog,
+    sendWaitlistConfirmation,
+    sendWaitlistOperatorAlert,
+  };
 }
 
 const BASE: CreateWaitlistDto = {
@@ -158,5 +187,129 @@ describe('WaitlistService', () => {
 
     await service.listForAdmin({ limit: 500 });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 100 }));
+  });
+
+  it('stores sanitized UTM and referrer attribution and triggers confirmation + alerts without email PII', async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { service, create, sendWaitlistConfirmation, sendWaitlistOperatorAlert } = makeService({
+        notifyEmail: 'ops@ateva.example',
+        webhookUrl: 'https://hooks.slack.com/services/T1/B1/S1',
+      });
+      create.mockResolvedValue({ id: 'wl-attr' });
+
+      await service.submit(
+        {
+          ...BASE,
+          audience: 'developer',
+          utmSource: ' hn\n',
+          utmMedium: 'social',
+          utmCampaign: 'beta1',
+          referrer: 'https://news.ycombinator.com/item?id=123#top',
+        },
+        {},
+      );
+
+      expect(create.mock.calls[0][0].data).toMatchObject({
+        utmSource: 'hn',
+        utmMedium: 'social',
+        utmCampaign: 'beta1',
+        referrer: 'https://news.ycombinator.com/item',
+      });
+      expect(sendWaitlistConfirmation).toHaveBeenCalledWith('marketing@example.com', 'developer');
+      expect(sendWaitlistOperatorAlert).toHaveBeenCalledWith(
+        'ops@ateva.example',
+        expect.objectContaining({ audience: 'developer', utmSource: 'hn', upgraded: false }),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const webhookPayload = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+      expect(webhookPayload).toMatchObject({
+        event: 'waitlist.signup',
+        audience: 'developer',
+        utmSource: 'hn',
+      });
+      expect(JSON.stringify(webhookPayload)).not.toContain('marketing@example.com');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('upgrades a single-audience waitlist entry to both without altering status when the other form submits', async () => {
+    const {
+      service,
+      findUnique,
+      update,
+      create,
+      auditLog,
+      sendWaitlistConfirmation,
+      sendWaitlistOperatorAlert,
+    } = makeService({ notifyEmail: 'ops@ateva.example' });
+    findUnique.mockResolvedValue({
+      id: 'wl-1',
+      status: 'invited',
+      consent: true,
+      source: 'developers_page',
+      company: null,
+      country: null,
+      utmSource: 'hn',
+      utmMedium: null,
+      utmCampaign: null,
+      referrer: null,
+    });
+
+    const res = await service.submit(
+      { ...BASE, audience: 'advertiser', company: 'Acme Sponsors', country: 'gb' },
+      {},
+    );
+
+    expect(res).toEqual({ received: true, alreadySignedUp: true });
+    expect(create).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'wl-1' },
+      data: { source: 'both', company: 'Acme Sponsors', country: 'GB' },
+    });
+    expect(update.mock.calls[0][0].data.status).toBeUndefined();
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'advertiser_waitlist_upgraded',
+        beforeSnap: { source: 'developers_page' },
+        afterSnap: expect.objectContaining({ source: 'both', addedAudience: 'advertiser' }),
+      }),
+    );
+    expect(sendWaitlistConfirmation).not.toHaveBeenCalled();
+    expect(sendWaitlistOperatorAlert).toHaveBeenCalledWith(
+      'ops@ateva.example',
+      expect.objectContaining({ source: 'both', upgraded: true }),
+    );
+  });
+
+  it('leaves the signup request successful even if notification delivery throws', async () => {
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    try {
+      const { service, create, sendWaitlistConfirmation } = makeService({
+        notifyEmail: 'ops@ateva.example',
+        webhookUrl: 'https://hooks.slack.com/services/T1/B1/S1',
+      });
+      create.mockResolvedValue({ id: 'wl-resilient' });
+      sendWaitlistConfirmation.mockRejectedValue(new Error('email queue down'));
+
+      await expect(service.submit(BASE, {})).resolves.toEqual({ received: true });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('filters admin listing by normalized audience source', async () => {
+    const { service, findMany, count } = makeService();
+    findMany.mockResolvedValue([]);
+    count.mockResolvedValue(0);
+
+    await service.listForAdmin({ source: 'developer' });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { source: { in: ['developers_page', 'both'] } } }),
+    );
   });
 });

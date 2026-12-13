@@ -21,7 +21,6 @@ import { runSupervisedCommand } from './commands/run';
 import { runSandbox } from './commands/sandbox';
 import { runStatus } from './commands/status';
 import { runWatch } from './commands/watch';
-import { resolveApiBaseUrl } from './lib/api-client';
 
 // Read the version from package.json at runtime (dist/index.js sits beside the
 // installed package.json) so the reported version can never drift from the
@@ -167,7 +166,10 @@ try {
   isEntrypoint = false;
 }
 if (isEntrypoint) {
-  program.parse();
+  void program.parseAsync().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
 }
 
 export { program };

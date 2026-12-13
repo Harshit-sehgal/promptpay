@@ -328,6 +328,18 @@ describe('HookConfigManager', () => {
     expect(fs.readFileSync(configPath, 'utf8')).toBe(after);
   });
 
+  it('plans prospective active status rather than stale drift and clears orphaned state on uninstall', () => {
+    const { manager, configPath } = makeManager({});
+    manager.install('claude-code');
+    // User manually clears hooks without running uninstall first
+    fs.writeFileSync(configPath, '{}\n');
+    expect(manager.status('claude-code').status).toBe('degraded');
+    expect(manager.plan('claude-code').status).toBe('active');
+    const uninstalled = manager.uninstall('claude-code');
+    expect(uninstalled.status).toBe('not_installed');
+    expect(manager.status('claude-code').status).toBe('not_installed');
+  });
+
   it('refuses to plan against a managed or locked provider config', () => {
     const { manager, configPath } = makeManager({ managedBy: 'enterprise', hooks: {} });
     const before = fs.readFileSync(configPath, 'utf8');

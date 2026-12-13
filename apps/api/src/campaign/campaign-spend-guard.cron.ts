@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { getAdvertiserBalance } from '../common/utils/advertiser-balance';
 import { backgroundJobsEnabled } from '../common/utils/background-jobs';
 import { acquireCronLease } from '../common/utils/cron-lease';
+import { envNumber } from '../common/utils/env-number';
 import { PrismaService } from '../config/prisma.service';
 
 /**
@@ -32,6 +33,9 @@ export class CampaignSpendGuardCron implements OnApplicationBootstrap, OnModuleD
   private intervalId?: NodeJS.Timeout;
   private running = false;
 
+  private readonly BATCH_SIZE = envNumber('CAMPAIGN_SPEND_GUARD_BATCH_SIZE', 500, 1, 5_000);
+  private readonly MAX_SCAN_PER_TICK = 5_000;
+
   private readonly INTERVAL_MS = Math.min(
     Math.max(Number(process.env.CAMPAIGN_SPEND_GUARD_INTERVAL_MS) || 300_000, 30_000),
     3_600_000,
@@ -48,6 +52,7 @@ export class CampaignSpendGuardCron implements OnApplicationBootstrap, OnModuleD
     this.intervalId = setInterval(() => {
       void this.tick();
     }, this.INTERVAL_MS);
+    this.intervalId.unref?.();
   }
 
   onModuleDestroy() {
@@ -75,35 +80,58 @@ export class CampaignSpendGuardCron implements OnApplicationBootstrap, OnModuleD
         return { paused: 0, scanned: 0 };
       }
 
-      const campaigns = await this.prisma.campaign.findMany({
-        where: { status: 'active' },
-        select: {
-          id: true,
-          name: true,
-          advertiserId: true,
-          currency: true,
-          budgetTotalMinor: true,
-          budgetSpentMinor: true,
-          budgetReservedMinor: true,
-        },
-      });
-
-      // Batch balance lookups by advertiser+currency to avoid N+1 queries.
-      const balanceMap = await this.getAdvertiserBalances(campaigns);
-
+      let cursorId: string | undefined;
+      let scanned = 0;
       let paused = 0;
-      for (const campaign of campaigns) {
-        const reason = this.evaluateCampaign(campaign, balanceMap);
-        if (reason) {
-          const didPause = await this.pauseCampaign(campaign, reason);
-          if (didPause) paused++;
+      const balanceMap = new Map<string, bigint>();
+
+      while (scanned < this.MAX_SCAN_PER_TICK) {
+        const pageSize = Math.min(this.BATCH_SIZE, this.MAX_SCAN_PER_TICK - scanned);
+        const campaigns = await this.prisma.campaign.findMany({
+          where: { status: 'active', ...(cursorId ? { id: { gt: cursorId } } : {}) },
+          orderBy: { id: 'asc' },
+          take: pageSize,
+          select: {
+            id: true,
+            name: true,
+            advertiserId: true,
+            currency: true,
+            bidAmountMinor: true,
+            budgetTotalMinor: true,
+            budgetSpentMinor: true,
+            budgetReservedMinor: true,
+          },
+        });
+        if (campaigns.length === 0) break;
+
+        scanned += campaigns.length;
+        cursorId = campaigns[campaigns.length - 1].id;
+
+        const missingBalanceCampaigns = campaigns.filter(
+          (c) => !balanceMap.has(`${c.advertiserId}:${c.currency}`),
+        );
+        if (missingBalanceCampaigns.length > 0) {
+          const fetched = await this.getAdvertiserBalances(missingBalanceCampaigns);
+          for (const [k, v] of fetched) {
+            balanceMap.set(k, v);
+          }
         }
+
+        for (const campaign of campaigns) {
+          const reason = this.evaluateCampaign(campaign, balanceMap);
+          if (reason) {
+            const didPause = await this.pauseCampaign(campaign, reason);
+            if (didPause) paused++;
+          }
+        }
+
+        if (campaigns.length < pageSize) break;
       }
 
       if (paused > 0) {
         this.logger.log(`Campaign spend guard paused ${paused} campaign(s).`);
       }
-      return { paused, scanned: campaigns.length };
+      return { paused, scanned };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`Campaign spend guard failed: ${msg}`);
@@ -139,20 +167,24 @@ export class CampaignSpendGuardCron implements OnApplicationBootstrap, OnModuleD
       name: string;
       advertiserId: string;
       currency: string;
+      bidAmountMinor?: bigint;
       budgetTotalMinor: bigint;
       budgetSpentMinor: bigint;
       budgetReservedMinor: bigint;
     },
     balanceMap: Map<string, bigint>,
   ): 'budget_exhausted' | 'advertiser_balance_depleted' | null {
-    // Treat committed + reserved as committed for pause purposes. A campaign
-    // whose remaining budget is entirely tied up in in-flight reservations has
-    // no spendable budget left and should stop being selected by requestAd.
-    if (campaign.budgetSpentMinor + campaign.budgetReservedMinor >= campaign.budgetTotalMinor) {
+    // Pause when committed + reserved cannot cover even one more charge
+    // (`bidAmountMinor`, or 1n fallback for legacy partial fixtures).
+    const minCharge = campaign.bidAmountMinor ?? 1n;
+    if (
+      campaign.budgetSpentMinor + campaign.budgetReservedMinor + minCharge >
+      campaign.budgetTotalMinor
+    ) {
       return 'budget_exhausted';
     }
     const balance = balanceMap.get(`${campaign.advertiserId}:${campaign.currency}`) ?? 0n;
-    if (balance <= 0n) {
+    if (balance < minCharge) {
       return 'advertiser_balance_depleted';
     }
     return null;

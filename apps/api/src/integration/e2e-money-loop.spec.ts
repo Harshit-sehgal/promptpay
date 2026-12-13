@@ -1559,6 +1559,8 @@ describe('E2E Money Loop', () => {
           .update(IMPRESSION_TOKEN)
           .digest('hex'),
         qualifiedAt: new Date(),
+        isQualified: true,
+        invalidatedAt: null,
         campaign: {
           id: CAMPAIGN_ID,
           bidAmountMinor: 3_00n,
@@ -3143,6 +3145,8 @@ describe('E2E Money Loop', () => {
         attestationSessionId: 'attestation-session-id',
         impressionTokenHash: hash,
         qualifiedAt: new Date(), // Now qualified!
+        isQualified: true,
+        invalidatedAt: null,
         campaign: {
           id: uid('c'),
           bidAmountMinor: 5_00n,

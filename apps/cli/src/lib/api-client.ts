@@ -47,7 +47,8 @@ const PRODUCTION_API_URL = 'https://ateva.vercel.app/api/v1';
  * install — that would silently point real users at their own machine.
  */
 export function resolveApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.ATEVA_API_URL) return env.ATEVA_API_URL;
+  const raw = env.ATEVA_API_URL?.trim();
+  if (raw) return raw.replace(/\/+$/, '');
   if (env.NODE_ENV === 'production') return PRODUCTION_API_URL;
   return PRODUCTION_API_URL;
 }
@@ -130,11 +131,23 @@ if (isLoopbackUrl(API_URL)) {
  */
 export function detectCountryCode(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const raw = env.LC_ALL ?? env.LC_CTYPE ?? env.LANG ?? env.LANGUAGE;
-  if (!raw) return undefined;
-  const match = raw.split(/[.\s]/)[0]?.split('_')[1];
-  if (match && /^[A-Za-z]{2}$/.test(match)) return match.toUpperCase();
-  // Deliberately undefined — no country code derivable from a C/POSIX locale.
-  // This is the correct outcome; the server falls back to profile country.
+  if (raw) {
+    const primary = raw.split(/[.\s]/)[0] ?? '';
+    const parts = primary.split(/[-_]/);
+    const region = parts[parts.length - 1];
+    if (parts.length >= 2 && region && /^[A-Za-z]{2}$/.test(region)) {
+      return region.toUpperCase();
+    }
+    return undefined;
+  }
+  try {
+    const intlLocale = Intl.DateTimeFormat().resolvedOptions().locale;
+    const parts = intlLocale.split(/[-_]/);
+    const region = parts.find((part, index) => index > 0 && /^[A-Za-z]{2}$/.test(part));
+    if (region) return region.toUpperCase();
+  } catch {
+    // Ignore Intl errors in constrained environments.
+  }
   return undefined;
 }
 
@@ -312,14 +325,15 @@ export class ApiClient {
       if (!res.eventSecret) {
         throw new Error('Device registration did not return an event secret');
       }
+      // Persist the event secret FIRST so a keychain/opt-in failure never leaves
+      // a deviceUUID written in credentials without its signing key.
+      await storeDeviceEventSecret(res.eventSecret);
       this.deviceUUID = res.id;
       this.deviceEventSecret = res.eventSecret;
       if (this.creds) {
         this.creds.deviceUUID = res.id;
-        await setCredentials(this.creds);
+        await setCredentials(this.creds, { enableBridge: false });
       }
-      // Persist the event secret separately (not in the main credential JSON).
-      await storeDeviceEventSecret(res.eventSecret);
       return res.id;
     }
     throw new Error('Failed to register CLI device');
@@ -720,7 +734,7 @@ export class ApiClient {
       if (this.creds) {
         this.creds.accessToken = refresh.accessToken;
         this.creds.refreshToken = refresh.refreshToken;
-        await setCredentials(this.creds);
+        await setCredentials(this.creds, { enableBridge: false });
       }
       return refresh;
     } catch {
@@ -894,48 +908,66 @@ export class ApiClient {
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(bodyStr).toString(),
-          ...(url.pathname === '/agent-events/batch'
+          ...(url.pathname.endsWith('/agent-events/batch')
             ? { [AGENT_PROTOCOL_VERSION_HEADER]: '1' }
             : {}),
           ...(this.creds?.accessToken ? { Authorization: `Bearer ${this.creds.accessToken}` } : {}),
         },
       },
       (res) => {
-        let data = '';
-        res.on('data', (chunk) => (data += chunk));
-        res.on('end', async () => {
-          let parsed: unknown;
-          try {
-            parsed = data.length ? JSON.parse(data) : {};
-          } catch {
-            // The response body is not valid JSON (e.g. a proxy/load-balancer
-            // HTML error page). We can't extract a structured error message,
-            // but the status code is still the authoritative signal — if this
-            // is a 401 we should attempt token refresh, and if not we reject
-            // with a clear description instead of the generic "Invalid JSON
-            // response" which hides the real cause from the user.
-            if (res.statusCode === 401 && this.creds?.refreshToken && !_isRefreshAttempt) {
-              const newTokens = await this.refreshTokens();
-              if (newTokens) {
-                try {
-                  resolve(await this.attemptRaw<T>(method, path, body, true));
-                } catch (retryErr) {
-                  reject(retryErr);
-                }
-                return;
-              }
-              reject({ status: 401, message: 'unauthorized' });
-              return;
-            }
-            reject(
-              new Error(
-                `Server returned ${res.statusCode} with a non-JSON body` +
-                  (data.length ? ` (first 100 chars: ${data.slice(0, 100)})` : ''),
-              ),
-            );
+        const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        let abortedOrFailed = false;
+        res.on('error', (err) => {
+          abortedOrFailed = true;
+          reject(err);
+        });
+        res.on('aborted', () => {
+          if (abortedOrFailed) return;
+          abortedOrFailed = true;
+          reject(new Error('Response aborted'));
+        });
+        res.on('data', (chunk: Buffer | string) => {
+          if (abortedOrFailed) return;
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          totalBytes += buf.byteLength;
+          if (totalBytes > MAX_RESPONSE_BYTES) {
+            abortedOrFailed = true;
+            const err = new Error('Response exceeded maximum allowed size');
+            res.destroy(err);
+            reject(err);
             return;
           }
+          chunks.push(buf);
+        });
+        res.on('end', async () => {
+          if (abortedOrFailed) return;
+          const data = Buffer.concat(chunks).toString('utf8');
           try {
+            let parsed: unknown;
+            try {
+              parsed = data.length ? JSON.parse(data) : {};
+            } catch {
+              if (res.statusCode === 401 && this.creds?.refreshToken && !_isRefreshAttempt) {
+                const newTokens = await this.refreshTokens();
+                if (newTokens) {
+                  resolve(await this.attemptRaw<T>(method, path, body, true));
+                  return;
+                }
+                reject({ status: 401, message: 'unauthorized' });
+                return;
+              }
+              const err = Object.assign(
+                new Error(
+                  `Server returned ${res.statusCode} with a non-JSON body` +
+                    (data.length ? ` (first 100 chars: ${data.slice(0, 100)})` : ''),
+                ),
+                { status: res.statusCode },
+              );
+              reject(err);
+              return;
+            }
             if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
               resolve(parsed as T);
               return;
@@ -943,11 +975,7 @@ export class ApiClient {
             if (res.statusCode === 401 && this.creds?.refreshToken && !_isRefreshAttempt) {
               const newTokens = await this.refreshTokens();
               if (newTokens) {
-                try {
-                  resolve(await this.attemptRaw<T>(method, path, body, true));
-                } catch (retryErr) {
-                  reject(retryErr);
-                }
+                resolve(await this.attemptRaw<T>(method, path, body, true));
                 return;
               }
               reject({ status: 401, message: 'unauthorized' });
@@ -957,8 +985,8 @@ export class ApiClient {
             const msg =
               typeof parsedObject.message === 'string' ? parsedObject.message : 'request failed';
             reject({ status: res.statusCode, message: msg, ...parsedObject });
-          } catch {
-            reject(new Error('Invalid JSON response'));
+          } catch (err) {
+            reject(err);
           }
         });
       },

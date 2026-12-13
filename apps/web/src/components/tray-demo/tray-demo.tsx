@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import './tray-demo.css';
 
 import { DEMO_RULES, initialViewState, isPresent, stepView, type ViewState } from './view-rule';
@@ -102,7 +102,7 @@ export function TrayDemo() {
     setRemoved({ todo, index: todos.indexOf(todo) });
     setTodos((list) => list.filter((t) => t.id !== todo.id));
   };
-  const undo = () => {
+  const undo = useCallback(() => {
     if (!removed) return;
     setTodos((list) => {
       const next = [...list];
@@ -110,7 +110,7 @@ export function TrayDemo() {
       return next;
     });
     setRemoved(null);
-  };
+  }, [removed]);
   // Ctrl/Cmd+Z restores the deleted task while the toast shows. Deleting
   // removes the focused button, so listen on the window, but leave text
   // fields their own text undo.
@@ -125,7 +125,7 @@ export function TrayDemo() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [removed, undo]);
 
   // ---- Sponsor slot and the view rule -------------------------------------
   // Activity on this page stands in for the OS idle time the app would read.

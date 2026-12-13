@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BadRequestException } from '@nestjs/common';
 
 import { createMockRuntimeConfig } from '../runtime-config/runtime-config.test-helper';
 import { ExtensionService } from './extension.service';
@@ -52,6 +53,7 @@ function makePrisma() {
     },
     adClick: {
       findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
     },
     adCreative: {
       findUnique: vi.fn().mockResolvedValue({
@@ -152,6 +154,8 @@ describe('Adversarial wait qualification (P0.1)', () => {
     prisma.adImpression.findUnique.mockResolvedValue({
       ...makeImpression('cpc'),
       qualifiedAt: new Date(),
+      isQualified: true,
+      invalidatedAt: null,
       adClick: [],
     });
 
@@ -195,6 +199,8 @@ describe('Adversarial wait qualification (P0.1)', () => {
     prisma.adImpression.findUnique.mockResolvedValue({
       ...makeImpression('cpc'),
       qualifiedAt: new Date(),
+      isQualified: true,
+      invalidatedAt: null,
       adClick: [],
     });
 
@@ -218,5 +224,226 @@ describe('Adversarial wait qualification (P0.1)', () => {
 
     expect(result).toMatchObject({ clicked: false, reason: 'wait_earnings_disabled' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a CPC click on an invalidated impression even when qualifiedAt is stamped', async () => {
+    const prisma = makePrisma();
+    prisma.adImpression.findUnique.mockResolvedValue({
+      ...makeImpression('cpc'),
+      qualifiedAt: new Date(),
+      isQualified: false,
+      invalidatedAt: new Date(),
+      invalidationReason: 'visible_surface_below_minimum',
+      adClick: [],
+    });
+
+    const service = new ExtensionService(
+      prisma,
+      { log: vi.fn().mockResolvedValue(undefined) } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      createMockRuntimeConfig(),
+    );
+    (service as any).verifyDeviceSignature = vi.fn().mockResolvedValue(true);
+
+    await expect(
+      service.recordClick('user-1', {
+        impressionToken: 'tok-1',
+        clickedAt: new Date().toISOString(),
+        idempotencyKey: 'idem-invalidated-click',
+        signature: 'sig',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.adClick.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('returns qualified: false when recordQualifiedImpression retries an invalidated impression', async () => {
+    const prisma = makePrisma();
+    prisma.adImpression.findUnique.mockResolvedValue({
+      ...makeImpression('cpm'),
+      qualifiedAt: new Date(),
+      isQualified: false,
+      invalidatedAt: new Date(),
+      invalidationReason: 'visible_surface_below_minimum',
+    });
+
+    const service = new ExtensionService(
+      prisma,
+      { log: vi.fn().mockResolvedValue(undefined) } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      createMockRuntimeConfig(),
+    );
+    (service as any).verifyDeviceSignature = vi.fn().mockResolvedValue(true);
+
+    const result = await service.recordQualifiedImpression('user-1', {
+      impressionToken: 'tok-1',
+      qualifiedAt: new Date().toISOString(),
+      visibleDurationMs: 10_000,
+      idempotencyKey: 'idem-retry-invalidated',
+      signature: 'sig',
+    });
+
+    expect(result).toEqual({
+      qualified: false,
+      impressionId: 'imp-1',
+      alreadyInvalidated: true,
+      reason: 'visible_surface_below_minimum',
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects recordClick when the underlying wait state is flagged as false positive', async () => {
+    const prisma = makePrisma();
+    prisma.adImpression.findUnique.mockResolvedValue({
+      ...makeImpression('cpc'),
+      qualifiedAt: new Date(),
+      isQualified: true,
+      invalidatedAt: null,
+      adClick: [],
+    });
+    prisma.waitStateEvent.findFirst.mockResolvedValue({
+      id: 'ws-1',
+      signals: [{ type: 'claude_code' }],
+      detectorVersion: '1.0.0',
+      isFalsePositive: true,
+    });
+
+    const service = new ExtensionService(
+      prisma,
+      { log: vi.fn().mockResolvedValue(undefined) } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      createMockRuntimeConfig({ getVerifiedDetectorVersions: vi.fn().mockReturnValue('1.0.0') }),
+    );
+    (service as any).verifyDeviceSignature = vi.fn().mockResolvedValue(true);
+
+    const result = await service.recordClick('user-1', {
+      impressionToken: 'tok-1',
+      clickedAt: new Date().toISOString(),
+      idempotencyKey: 'idem-fp-click',
+      signature: 'sig',
+    });
+
+    expect(result).toEqual({
+      clicked: false,
+      impressionId: 'imp-1',
+      reason: 'user_reported_false_positive',
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a CPM click when the underlying wait state is flagged as false positive', async () => {
+    const prisma = makePrisma();
+    prisma.adImpression.findUnique.mockResolvedValue({
+      ...makeImpression('cpm'),
+      qualifiedAt: new Date(),
+      isQualified: true,
+      invalidatedAt: null,
+      adClick: [],
+    });
+    prisma.waitStateEvent.findFirst.mockResolvedValue({
+      id: 'ws-1',
+      signals: [{ type: 'claude_code' }],
+      detectorVersion: '1.0.0',
+      isFalsePositive: true,
+    });
+
+    const service = new ExtensionService(
+      prisma,
+      { log: vi.fn().mockResolvedValue(undefined) } as any,
+      {
+        getHoldDays: vi.fn().mockReturnValue(7),
+        calculateSplit: vi
+          .fn()
+          .mockReturnValue({ userShare: 60n, platformShare: 30n, reserveShare: 10n }),
+      } as any,
+      {
+        checkClickPatterns: vi.fn().mockResolvedValue({ allowed: true }),
+        checkSelfClick: vi.fn().mockResolvedValue({ allowed: true }),
+        checkRepeatedClickAbuse: vi.fn().mockResolvedValue(undefined),
+      } as any,
+      {} as any,
+      {} as any,
+      createMockRuntimeConfig({ getVerifiedDetectorVersions: vi.fn().mockReturnValue('1.0.0') }),
+    );
+    (service as any).verifyDeviceSignature = vi.fn().mockResolvedValue(true);
+
+    const result = await service.recordClick('user-1', {
+      impressionToken: 'tok-1',
+      clickedAt: new Date().toISOString(),
+      idempotencyKey: 'idem-fp-cpm-click',
+      signature: 'sig',
+    });
+
+    expect(result).toEqual({
+      clicked: false,
+      impressionId: 'imp-1',
+      reason: 'user_reported_false_positive',
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('aborts CPC click inside transaction if impression was concurrently invalidated', async () => {
+    const prisma = makePrisma();
+    prisma.adImpression.findUnique
+      .mockResolvedValueOnce({
+        ...makeImpression('cpc'),
+        attestationSessionId: 'att-1',
+        qualifiedAt: new Date(),
+        isQualified: true,
+        invalidatedAt: null,
+        adClick: [],
+      })
+      .mockResolvedValueOnce({ invalidatedAt: new Date() });
+    prisma.waitStateEvent.findFirst.mockResolvedValue({
+      id: 'ws-1',
+      signals: [{ type: 'ai_generation' }],
+      detectorVersion: '1.0.0',
+      isFalsePositive: false,
+    });
+    prisma.waitAttestation.findFirst.mockResolvedValue({ id: 'att-row-1' });
+
+    const service = new ExtensionService(
+      prisma,
+      { log: vi.fn().mockResolvedValue(undefined) } as any,
+      {
+        getHoldDays: vi.fn().mockReturnValue(7),
+        calculateSplit: vi
+          .fn()
+          .mockReturnValue({ userShare: 60n, platformShare: 30n, reserveShare: 10n }),
+      } as any,
+      {
+        checkClickPatterns: vi.fn().mockResolvedValue({ allowed: true }),
+        checkSelfClick: vi.fn().mockResolvedValue({ allowed: true }),
+        checkRepeatedClickAbuse: vi.fn().mockResolvedValue(undefined),
+      } as any,
+      {} as any,
+      {} as any,
+      createMockRuntimeConfig({ getVerifiedDetectorVersions: vi.fn().mockReturnValue('1.0.0') }),
+    );
+    (service as any).verifyDeviceSignature = vi.fn().mockResolvedValue(true);
+    (service as any).hasVerifiedWaitAttestation = vi.fn().mockResolvedValue(true);
+
+    const result = await service.recordClick('user-1', {
+      impressionToken: 'tok-1',
+      clickedAt: new Date().toISOString(),
+      idempotencyKey: 'idem-race-inv',
+      signature: 'sig',
+    });
+
+    expect(result).toEqual({
+      clicked: false,
+      impressionId: 'imp-1',
+      reason: 'impression_invalidated',
+    });
+    expect(prisma.adClick.create).not.toHaveBeenCalled();
   });
 });

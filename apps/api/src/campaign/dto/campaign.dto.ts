@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsUrl, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUrl, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 import { MAX_AD_MESSAGE_LENGTH } from '@ateva/shared';
@@ -61,4 +61,16 @@ export class UpdateCreativeDto {
   @IsString()
   @MaxLength(100)
   ctaText?: string;
+}
+
+export class RejectCreativeDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty({ message: 'A non-empty rejection reason is required' })
+  @MaxLength(500)
+  reason!: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  reviewedUpdatedAt?: unknown;
 }

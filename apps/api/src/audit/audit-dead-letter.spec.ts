@@ -38,6 +38,7 @@ describe('AuditService dead-letter operations', () => {
         findMany: vi.fn(),
         findUnique: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn(),
         count: vi.fn(),
       },
       $transaction: vi.fn(async (cb: (tx: PrismaService) => Promise<unknown>) => cb(prisma)),
@@ -76,13 +77,13 @@ describe('AuditService dead-letter operations', () => {
 
   it('retryDeadLetter requeues the row and writes an operator audit', async () => {
     (prisma.auditOutbox.findUnique as Mock).mockResolvedValue(deadRow);
-    (prisma.auditOutbox.update as Mock).mockResolvedValue({});
+    (prisma.auditOutbox.updateMany as Mock).mockResolvedValue({ count: 1 });
     (prisma.auditLog.create as Mock).mockResolvedValue({ id: 'log-1' });
 
     await audit.retryDeadLetter('dead-1', { actorId: 'admin-1', actorRole: 'admin' });
 
-    expect(prisma.auditOutbox.update).toHaveBeenCalledWith({
-      where: { id: 'dead-1' },
+    expect(prisma.auditOutbox.updateMany).toHaveBeenCalledWith({
+      where: { id: 'dead-1', failedAt: { not: null }, resolvedAt: null },
       data: {
         retryCount: 0,
         failedAt: null,
@@ -101,6 +102,17 @@ describe('AuditService dead-letter operations', () => {
         }),
       }),
     );
+  });
+
+  it('retryDeadLetter throws Conflict when the dead-letter row is already resolved', async () => {
+    (prisma.auditOutbox.findUnique as Mock).mockResolvedValue({
+      ...deadRow,
+      resolvedAt: new Date(),
+    });
+    await expect(
+      audit.retryDeadLetter('dead-1', { actorId: 'admin-1', actorRole: 'admin' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.auditOutbox.updateMany).not.toHaveBeenCalled();
   });
 
   it('retryDeadLetter throws NotFound for an unknown id', async () => {

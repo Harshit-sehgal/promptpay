@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { agentLifecycleEventSchema } from '@ateva/agent-protocol';
 
@@ -87,5 +87,27 @@ describe('generic wrapper adapter', () => {
     });
     expect(second.eventId).toBe(first.eventId);
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
+  });
+
+  it('infers production by default and development when ATEVA_API_URL is loopback', () => {
+    vi.stubEnv('ATEVA_ENVIRONMENT_KIND', '');
+    vi.stubEnv('ATEVA_API_URL', '');
+    expect(
+      createGenericWrapperEvent({
+        ...base,
+        executable: 'claude',
+        eventType: 'session.started',
+      }).environmentKind,
+    ).toBe('production');
+
+    vi.stubEnv('ATEVA_API_URL', 'http://localhost:4002/api/v1');
+    expect(
+      createGenericWrapperEvent({
+        ...base,
+        executable: 'claude',
+        eventType: 'session.started',
+      }).environmentKind,
+    ).toBe('development');
+    vi.unstubAllEnvs();
   });
 });

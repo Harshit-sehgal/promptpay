@@ -146,7 +146,7 @@ export default function AdminMetricsPage() {
   );
 
   // Campaign status totals for distribution bar
-  const campaignTotal = data?.campaigns.total ?? 1;
+  const campaignTotal = data?.campaigns.total || 1;
   const reportingCurrency = data?.currency ?? 'USD';
 
   // Status shades are ink at different strengths: the counts carry the meaning.
@@ -204,6 +204,7 @@ export default function AdminMetricsPage() {
           {PERIOD_PRESETS.map((p) => (
             <button
               key={p.key}
+              type="button"
               onClick={() => setSelectedDays(p.days)}
               aria-pressed={selectedDays === p.days}
               className={`dash-btn dash-btn--sm ${
@@ -224,8 +225,11 @@ export default function AdminMetricsPage() {
             metrics were previously hard-filtered to USD. Selecting a
             currency re-queries that currency's revenue/spend. */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-sm text-[var(--muted)]">Currency:</span>
+          <label htmlFor="admin-metrics-currency" className="mr-1 text-sm text-[var(--muted)]">
+            Currency
+          </label>
           <select
+            id="admin-metrics-currency"
             value={selectedCurrency}
             onChange={(e) => setSelectedCurrency(e.target.value)}
             className="px-3 py-1.5 text-xs"
@@ -246,7 +250,11 @@ export default function AdminMetricsPage() {
           tone="bad"
           role="alert"
           actions={
-            <button onClick={fetchMetrics} className="dash-btn dash-btn--secondary dash-btn--sm">
+            <button
+              type="button"
+              onClick={fetchMetrics}
+              className="dash-btn dash-btn--secondary dash-btn--sm"
+            >
               Retry
             </button>
           }

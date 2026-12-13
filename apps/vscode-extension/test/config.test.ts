@@ -212,6 +212,16 @@ describe('ConfigurationManager — device registration storage', () => {
     await expect(mgr.clearDeviceRegistration()).rejects.toBe(failure);
     expect(secrets.delete).toHaveBeenCalledTimes(3);
   });
+
+  it('propagates device UUID and event secret storage errors', async () => {
+    const failure = new Error('secret store unavailable');
+    const secrets = makeSecrets();
+    vi.mocked(secrets.store).mockRejectedValue(failure);
+    const mgr = new ConfigurationManager(secrets);
+
+    await expect(mgr.storeDeviceEventSecret('dev-secret')).rejects.toBe(failure);
+    await expect(mgr.storeDeviceUUID('dev-uuid')).rejects.toBe(failure);
+  });
 });
 
 describe('ConfigurationManager — detector rollout, kill switch & suppression (P1.17 / P1.18)', () => {
@@ -265,6 +275,12 @@ describe('ConfigurationManager — detector rollout, kill switch & suppression (
 
     mock.config['falsePositiveSuppressionMinutes'] = NaN;
     expect(mgr.falsePositiveSuppressionMinutes()).toBe(30);
+
+    mock.config['falsePositiveSuppressionMinutes'] = Infinity;
+    expect(mgr.falsePositiveSuppressionMinutes()).toBe(30);
+
+    mock.config['falsePositiveSuppressionMinutes'] = 99_999;
+    expect(mgr.falsePositiveSuppressionMinutes()).toBe(10_080);
   });
 
   it('preferredDisplayCurrency defaults to empty and is uppercased/trimmed (P1.4)', () => {

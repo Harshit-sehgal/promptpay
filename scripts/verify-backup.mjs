@@ -65,8 +65,8 @@ async function snapshot(url, label) {
     const rows = await prisma.$queryRaw`
       WITH adv AS (
         SELECT "currency",
-          SUM(CASE WHEN "entryType"='debit'  AND "status" IN ('confirmed','paid') THEN "amountMinor" ELSE 0 END)
-        - SUM(CASE WHEN "entryType" IN ('refund','reversal') AND "status" IN ('confirmed','paid') THEN "amountMinor" ELSE 0 END) AS net
+          SUM(CASE WHEN "entryType"='debit'    AND "status" IN ('confirmed','paid') THEN "amountMinor" ELSE 0 END)
+        - SUM(CASE WHEN "entryType"='reversal' AND "status"='confirmed' THEN "amountMinor" ELSE 0 END) AS net
         FROM "advertiser_ledger" GROUP BY "currency"
       ),
       earn AS (
@@ -86,18 +86,34 @@ async function snapshot(url, label) {
           SUM(CASE WHEN "entryType"='credit'   AND "bucket"='fraud_reserve' AND "status"='confirmed' THEN "amountMinor" ELSE 0 END)
         - SUM(CASE WHEN "entryType"='reversal' AND "bucket"='fraud_reserve' AND "status"='confirmed' THEN "amountMinor" ELSE 0 END) AS net
         FROM "platform_ledger" GROUP BY "currency"
+      ),
+      ref AS (
+        SELECT "currency",
+          SUM(CASE WHEN "entryType"='credit'   AND "bucket"='referral_bonus' AND "status"='confirmed' THEN "amountMinor" ELSE 0 END)
+        - SUM(CASE WHEN "entryType"='reversal' AND "bucket"='referral_bonus' AND "status"='confirmed' THEN "amountMinor" ELSE 0 END) AS net
+        FROM "platform_ledger" GROUP BY "currency"
+      ),
+      currencies AS (
+        SELECT "currency" FROM adv
+        UNION SELECT "currency" FROM earn
+        UNION SELECT "currency" FROM fee
+        UNION SELECT "currency" FROM res
+        UNION SELECT "currency" FROM ref
       )
-      SELECT a."currency", a.net AS "advNet", COALESCE(e.net,0) AS "earnNet",
-             COALESCE(f.net,0) AS "feeNet", COALESCE(r.net,0) AS "resNet"
-      FROM adv a
-      LEFT JOIN earn e ON e."currency"=a."currency"
-      LEFT JOIN fee f  ON f."currency"=a."currency"
-      LEFT JOIN res r  ON r."currency"=a."currency"
+      SELECT c."currency", COALESCE(a.net,0) AS "advNet", COALESCE(e.net,0) AS "earnNet",
+             COALESCE(f.net,0) AS "feeNet", COALESCE(r.net,0) AS "resNet",
+             COALESCE(rf.net,0) AS "refNet"
+      FROM currencies c
+      LEFT JOIN adv a  ON a."currency"=c."currency"
+      LEFT JOIN earn e ON e."currency"=c."currency"
+      LEFT JOIN fee f  ON f."currency"=c."currency"
+      LEFT JOIN res r  ON r."currency"=c."currency"
+      LEFT JOIN ref rf ON rf."currency"=c."currency"
     `;
     const invariant = {};
     for (const r of rows) {
       const adv = BigInt(r.advNet);
-      const sum = BigInt(r.earnNet) + BigInt(r.feeNet) + BigInt(r.resNet);
+      const sum = BigInt(r.earnNet) + BigInt(r.feeNet) + BigInt(r.resNet) - BigInt(r.refNet);
       invariant[r.currency] = { advNet: adv.toString(), sum: sum.toString(), ok: adv === sum };
     }
     return { counts, invariant, label };

@@ -40,6 +40,11 @@ export interface AdFlowParams {
   idempotencyKey: string;
   /** How long the wait state (and therefore the ad) was visible, in ms. */
   durationMs: number;
+  /**
+   * Present the ad before `recordAdRendered()` is reported to the API. Returning
+   * `false` (or rejecting) aborts rendering and qualification.
+   */
+  renderAd?: (ad: Ad) => boolean | Promise<boolean> | void | Promise<void>;
 }
 
 /**
@@ -63,6 +68,13 @@ export async function runAdFlow(
     idempotencyKey: params.idempotencyKey,
   });
   if (!ad) return { served: false, mode };
+
+  if (params.renderAd) {
+    const rendered = await params.renderAd(ad);
+    if (rendered === false) {
+      return { served: false, mode };
+    }
+  }
 
   await client.recordAdRendered({
     impressionToken: ad.impressionToken,

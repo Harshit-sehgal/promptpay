@@ -9,6 +9,7 @@ import { stringifyApiData } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import { advertiserApi } from '@/lib/api/services';
 import { useAuth } from '@/lib/auth-context';
+import { triggerBlobDownload } from '@/lib/download';
 
 import { useToast } from '@ateva/ui';
 
@@ -34,12 +35,7 @@ export default function AdvertiserSettingsPage() {
       const res = await advertiserApi.exportData();
       const exportData = res.data as SelfServiceExportPayload;
       const blob = new Blob([stringifyApiData(exportData, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'ateva-advertiser-export.json';
-      anchor.click();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, 'ateva-advertiser-export.json');
       if (exportData.exportMeta?.truncated) {
         toast.info('Export downloaded. Some long sections were shortened.');
       } else {

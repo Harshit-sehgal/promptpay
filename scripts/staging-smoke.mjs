@@ -73,7 +73,7 @@ const EVIDENCE_FILE =
 
 function deriveKid(privateKeyPem) {
   const pubPem =
-    process.env.JWT_PUBLIC_KEY ||
+    process.env.JWT_PUBLIC_KEY?.replace(/\\n/g, '\n') ||
     createPublicKey(privateKeyPem).export({ type: 'spki', format: 'pem' });
   return createHash('sha256').update(pubPem.trim()).digest('hex').slice(0, 16);
 }
@@ -168,7 +168,7 @@ async function persistEvidence(evidence) {
 }
 
 async function main() {
-  const privateKey = process.env.JWT_PRIVATE_KEY;
+  const privateKey = process.env.JWT_PRIVATE_KEY?.replace(/\\n/g, '\n');
   const databaseUrl = process.env.DATABASE_URL;
   if (!/^[A-Z]{2}$/.test(STAGING_COUNTRY)) {
     fail('STAGING_ALLOWED_COUNTRIES must begin with an ISO alpha-2 country code');

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BadRequestException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
 import { ActionStepUpGuard, STEP_UP_ACTION_KEY } from '../common/guards/action-step-up.guard';
@@ -74,5 +75,22 @@ describe('2FA recovery management', () => {
         twoFactorLastTotpStep: null,
       },
     });
+  });
+
+  it('refuses enableTwoFactor when two-factor authentication is already enabled', async () => {
+    const trait = new AuthTotpTrait() as AuthTotpTrait & { prisma: unknown };
+    trait.prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'user-1',
+          twoFactorEnabled: true,
+          twoFactorSecret: 'secret',
+        }),
+      },
+    };
+
+    await expect(trait.enableTwoFactor('user-1', '123456')).rejects.toThrow(
+      new BadRequestException('Two-factor authentication is already enabled'),
+    );
   });
 });

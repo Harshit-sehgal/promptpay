@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 
@@ -7,6 +7,7 @@ import { AgentLifecycleEventV1, canonicalAgentBatchPayload } from '@ateva/agent-
 import {
   enqueueAgentEvent,
   flushAgentEventSpool,
+  type FlushResult,
   getSpoolPaths,
   readSpoolStatus,
   SpoolPaths,
@@ -19,6 +20,15 @@ const IPC_TIMEOUT_MS = 200;
 const SUBSCRIPTION_AUTH_TIMEOUT_MS = 2_000;
 const MAX_IPC_LINE_BYTES = 256 * 1024;
 const UPLOAD_INTERVAL_MS = 5_000;
+
+function safeSecretEqual(a: unknown, b: string | null | undefined): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length === 0 || b.length === 0) {
+    return false;
+  }
+  const digestA = createHash('sha256').update(a, 'utf8').digest();
+  const digestB = createHash('sha256').update(b, 'utf8').digest();
+  return timingSafeEqual(digestA, digestB);
+}
 
 type IpcEnvelope = {
   secret: string;
@@ -108,9 +118,11 @@ export async function startAgentBridge(options: {
   const paths = options.paths ?? getSpoolPaths();
   const secret = getOrCreateBridgeSecret(paths);
   const api = new ApiClient(options.credentials);
-  const upload = () => {
+  let uploadInFlight: Promise<FlushResult> | null = null;
+  const upload = (): Promise<FlushResult> => {
+    if (uploadInFlight) return uploadInFlight;
     try {
-      if (fs.readFileSync(paths.bridgeSecretFile, 'utf8').trim() !== secret) {
+      if (!safeSecretEqual(fs.readFileSync(paths.bridgeSecretFile, 'utf8').trim(), secret)) {
         throw new Error('Ateva bridge credentials were cleared; restart the bridge');
       }
     } catch (error) {
@@ -119,18 +131,32 @@ export async function startAgentBridge(options: {
       }
       throw error;
     }
-    return flushAgentEventSpool(
+    uploadInFlight = flushAgentEventSpool(
       async ({ installationId, deviceId, events }) =>
         api.ingestAgentEvents({ installationId, deviceId, events }),
       paths,
-    );
+    ).finally(() => {
+      uploadInFlight = null;
+    });
+    return uploadInFlight;
   };
   const subscribers = new Set<net.Socket>();
+  const activeConnections = new Set<net.Socket>();
   const eventsServer = net.createServer((connection) => {
+    activeConnections.add(connection);
     let buffer = '';
+    let handshakeHandled = false;
     const authTimer = setTimeout(() => connection.destroy(), SUBSCRIPTION_AUTH_TIMEOUT_MS);
+    authTimer.unref?.();
+    const clearHandshakeTimer = () => clearTimeout(authTimer);
+    connection.once('close', () => {
+      clearHandshakeTimer();
+      subscribers.delete(connection);
+      activeConnections.delete(connection);
+    });
     connection.setEncoding('utf8');
     connection.on('data', (chunk: string) => {
+      if (handshakeHandled) return;
       buffer += chunk;
       if (Buffer.byteLength(buffer, 'utf8') > MAX_IPC_LINE_BYTES) {
         connection.destroy();
@@ -138,34 +164,41 @@ export async function startAgentBridge(options: {
       }
       const newline = buffer.indexOf('\n');
       if (newline < 0) return;
-      clearTimeout(authTimer);
+      handshakeHandled = true;
+      clearHandshakeTimer();
       const line = buffer.slice(0, newline);
+      buffer = '';
       try {
         const request = JSON.parse(line) as { action?: string; secret?: string };
         if (
           request.action !== 'subscribe' ||
-          request.secret !== secret ||
-          readBridgeSecret(paths) !== secret ||
+          !safeSecretEqual(request.secret, secret) ||
+          !safeSecretEqual(readBridgeSecret(paths), secret) ||
           fs.existsSync(paths.bridgeDisabledFile)
         ) {
           throw new Error('invalid bridge subscription');
         }
         subscribers.add(connection);
         connection.write('{"type":"subscribed","protocolVersion":1}\n');
-        connection.on('close', () => subscribers.delete(connection));
-        connection.on('error', () => subscribers.delete(connection));
       } catch (error) {
         options.onError?.(error);
         connection.end('{"type":"rejected"}\n');
       }
     });
-    connection.on('error', (error) => options.onError?.(error));
+    connection.on('error', (error) => {
+      clearHandshakeTimer();
+      subscribers.delete(connection);
+      options.onError?.(error);
+    });
   });
 
   const broadcast = (event: AgentLifecycleEventV1) => {
     const line = `${JSON.stringify({ type: 'agent_event', event })}\n`;
     for (const subscriber of subscribers) {
-      if (readBridgeSecret(paths) !== secret || fs.existsSync(paths.bridgeDisabledFile)) {
+      if (
+        !safeSecretEqual(readBridgeSecret(paths), secret) ||
+        fs.existsSync(paths.bridgeDisabledFile)
+      ) {
         subscriber.destroy();
         subscribers.delete(subscriber);
         continue;
@@ -178,10 +211,14 @@ export async function startAgentBridge(options: {
   };
 
   const server = net.createServer((connection) => {
+    activeConnections.add(connection);
+    connection.once('close', () => activeConnections.delete(connection));
     let buffer = '';
     let bytes = 0;
+    let handled = false;
     connection.setTimeout(IPC_TIMEOUT_MS, () => connection.destroy());
     connection.on('data', (chunk: Buffer) => {
+      if (handled) return;
       bytes += chunk.byteLength;
       if (bytes > MAX_IPC_LINE_BYTES) {
         connection.destroy();
@@ -190,11 +227,13 @@ export async function startAgentBridge(options: {
       buffer += chunk.toString('utf8');
       const newline = buffer.indexOf('\n');
       if (newline < 0) return;
+      handled = true;
       const line = buffer.slice(0, newline);
+      buffer = '';
       try {
         const envelope = JSON.parse(line) as IpcEnvelope;
-        if (envelope.secret !== secret) throw new Error('invalid bridge secret');
-        if (readBridgeSecret(paths) !== secret) {
+        if (!safeSecretEqual(envelope.secret, secret)) throw new Error('invalid bridge secret');
+        if (!safeSecretEqual(readBridgeSecret(paths), secret)) {
           throw new Error('bridge credentials were cleared');
         }
         if (envelope.event.installationId !== envelope.installationId) {
@@ -283,6 +322,8 @@ export async function startAgentBridge(options: {
     clearInterval(interval);
     for (const subscriber of subscribers) subscriber.destroy();
     subscribers.clear();
+    for (const conn of activeConnections) conn.destroy();
+    activeConnections.clear();
     await Promise.all([
       new Promise<void>((resolve) => server.close(() => resolve())),
       new Promise<void>((resolve) => eventsServer.close(() => resolve())),
@@ -311,7 +352,7 @@ export async function startAgentBridge(options: {
   };
 
   const interval = setInterval(() => {
-    if (readBridgeSecret(paths) !== secret) {
+    if (!safeSecretEqual(readBridgeSecret(paths), secret)) {
       void stopBridge();
       return;
     }
@@ -438,7 +479,6 @@ async function removeStaleBridgeSocket(socketPath: string): Promise<void> {
 }
 
 async function isBridgeRunning(paths: SpoolPaths): Promise<boolean> {
-  if (paths.bridgeSocket.startsWith('\\\\.\\pipe\\')) return false;
   try {
     await new Promise<void>((resolve, reject) => {
       const probe = net.createConnection(paths.bridgeSocket);

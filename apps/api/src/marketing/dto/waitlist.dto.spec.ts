@@ -23,4 +23,22 @@ describe('CreateWaitlistDto audience', () => {
     );
     expect(errors.some((error) => error.property === 'audience')).toBe(true);
   });
+
+  it('accepts optional UTM and referrer attribution fields and rejects oversized tags', async () => {
+    const okErrors = await validate(
+      plainToInstance(CreateWaitlistDto, {
+        ...base,
+        utmSource: 'hackernews',
+        utmMedium: 'social',
+        utmCampaign: 'waitlist-launch',
+        referrer: 'https://news.ycombinator.com/item?id=1',
+      }),
+    );
+    expect(okErrors).toEqual([]);
+
+    const badErrors = await validate(
+      plainToInstance(CreateWaitlistDto, { ...base, utmSource: 'x'.repeat(101) }),
+    );
+    expect(badErrors.some((error) => error.property === 'utmSource')).toBe(true);
+  });
 });

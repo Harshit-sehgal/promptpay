@@ -191,3 +191,50 @@ describe('EmailService provider failure classification', () => {
     expect(res.permanent).toBe(true);
   });
 });
+
+describe('EmailService waitlist builders', () => {
+  function waitlistService(webBaseUrl = 'https://www.ateva.test') {
+    const config = {
+      get: (key: string, fallback?: unknown) =>
+        key === 'WEB_BASE_URL' ? webBaseUrl : key === 'EMAIL_DRIVER' ? 'console' : fallback,
+    };
+    return new EmailService(config as never);
+  }
+
+  it('builds audience-specific confirmation links on the web origin', () => {
+    const s = waitlistService();
+    const dev = s.buildWaitlistConfirmation('dev@example.com', 'developer');
+    expect(dev.subject).toBe('You are on the Ateva waitlist');
+    expect(dev.html).toContain('https://www.ateva.test/desktop');
+
+    const adv = s.buildWaitlistConfirmation('ads@example.com', 'advertiser');
+    expect(adv.subject).toBe('You are on the Ateva sponsor waitlist');
+    expect(adv.html).toContain('https://www.ateva.test/advertisers');
+  });
+
+  it('builds role-matched waitlist invite notifications', () => {
+    const s = waitlistService();
+    const advInvite = s.buildWaitlistInvitedNotification('ads@example.com', 'advertiser');
+    expect(advInvite.subject).toBe('Your Ateva beta invite is ready');
+    expect(advInvite.html).toContain('https://www.ateva.test/auth/signup?role=advertiser');
+    expect(advInvite.text).toContain('https://www.ateva.test/auth/signup?role=advertiser');
+  });
+
+  it('escapes metadata and omits subscriber email PII in operator waitlist alerts', () => {
+    const s = waitlistService();
+    const alert = s.buildWaitlistOperatorAlert('ops@ateva.test', {
+      audience: 'advertiser',
+      source: 'advertisers_page',
+      company: '<script>Acme & Co</script>',
+      country: 'US',
+      utmSource: 'hn',
+      utmCampaign: 'launch-week',
+      upgraded: true,
+    });
+    expect(alert.subject).toContain('added advertiser interest');
+    expect(alert.html).toContain('&lt;script&gt;Acme &amp; Co&lt;/script&gt;');
+    expect(alert.html).not.toContain('<script>Acme');
+    expect(alert.html).toContain('https://www.ateva.test/admin/people?tab=waitlist');
+    expect(alert.text).toContain('UTM campaign: launch-week');
+  });
+});

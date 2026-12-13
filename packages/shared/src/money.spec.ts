@@ -123,4 +123,16 @@ describe('Money value object (P2.3)', () => {
     // 1000 USD minor * 92 / 100 = 920 EUR minor
     expect(convertMoney(usd(1000n), quote)).toEqual({ amountMinor: 920n, currency: 'EUR' });
   });
+
+  it('convertMoney rejects a negative conversion rate', () => {
+    const quote: ConversionQuote = {
+      from: 'USD',
+      to: 'EUR',
+      rateMinor: -92n,
+      denominator: 100n,
+      source: 'test-rate',
+      timestamp: 0,
+    };
+    expect(() => convertMoney(usd(1000n), quote)).toThrow(/non-negative/);
+  });
 });

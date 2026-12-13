@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, Pill } from '@/components/dash';
 import ModalDialog from '@/components/ui/modal-dialog';
@@ -55,9 +55,12 @@ export default function AdminCampaignsPage() {
   const [page, setPage] = useState(1);
   const [limit] = useState(20);
   const [total, setTotal] = useState(0);
+  const fetchRequestIdRef = useRef(0);
 
   const fetchCampaigns = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     setLoading(true);
+    setError(null);
     try {
       // A-077: use the bounded, paginated pending-campaigns endpoint so the
       // approval queue stays usable with a large backlog.
@@ -65,12 +68,14 @@ export default function AdminCampaignsPage() {
         page,
         limit,
       });
+      if (fetchRequestIdRef.current !== requestId) return;
       setCampaigns(res.data.items);
       setTotal(res.data.total);
     } catch (err: unknown) {
+      if (fetchRequestIdRef.current !== requestId) return;
       setError(getErrorMessage(err, 'Failed to load campaigns'));
     } finally {
-      setLoading(false);
+      if (fetchRequestIdRef.current === requestId) setLoading(false);
     }
   }, [page, limit]);
 
@@ -178,6 +183,7 @@ export default function AdminCampaignsPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                   <button
+                    type="button"
                     onClick={() => setRejectModalFor(c)}
                     disabled={processing === c.id}
                     className="dash-btn dash-btn--secondary dash-btn--sm"
@@ -185,6 +191,7 @@ export default function AdminCampaignsPage() {
                     Reject
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleApprove(c.id)}
                     disabled={processing === c.id}
                     className="dash-btn dash-btn--primary dash-btn--sm"
@@ -226,6 +233,7 @@ export default function AdminCampaignsPage() {
               {c.creatives && c.creatives.length > 0 && (
                 <div className="mt-3 border-t border-[var(--hair)] pt-3">
                   <button
+                    type="button"
                     onClick={() => setExpandedCampaign(expandedCampaign === c.id ? null : c.id)}
                     aria-expanded={expandedCampaign === c.id}
                     aria-controls={`creative-list-${c.id}`}
@@ -272,6 +280,7 @@ export default function AdminCampaignsPage() {
                           {(cr.status === 'pending_review' || cr.status === 'draft') && (
                             <div className="flex flex-shrink-0 items-center gap-2">
                               <button
+                                type="button"
                                 onClick={() => {
                                   setCreativeRejectFor(cr);
                                   setCreativeRejectReason('');
@@ -282,6 +291,7 @@ export default function AdminCampaignsPage() {
                                 Reject
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleApproveCreative(cr)}
                                 disabled={processing === cr.id}
                                 className="dash-btn dash-btn--primary dash-btn--sm"
@@ -318,7 +328,11 @@ export default function AdminCampaignsPage() {
           <p className="mb-4 text-sm text-[var(--muted)]">
             <span className="text-[var(--ink)]">{rejectModalFor.title || rejectModalFor.name}</span>
           </p>
+          <label htmlFor="admin-reject-campaign-reason" className="sr-only">
+            Campaign rejection reason
+          </label>
           <textarea
+            id="admin-reject-campaign-reason"
             value={rejectReason}
             onChange={(e) => setRejectReason(e.target.value)}
             placeholder="Reason (required, shown to the advertiser)"
@@ -328,6 +342,7 @@ export default function AdminCampaignsPage() {
           />
           <div className="flex items-center gap-3 justify-end">
             <button
+              type="button"
               onClick={() => {
                 setRejectModalFor(null);
                 setRejectReason('');
@@ -337,6 +352,7 @@ export default function AdminCampaignsPage() {
               Cancel
             </button>
             <button
+              type="button"
               onClick={handleReject}
               disabled={!rejectReason.trim() || processing === rejectModalFor.id}
               className="dash-btn dash-btn--danger dash-btn--md"
@@ -366,7 +382,11 @@ export default function AdminCampaignsPage() {
           <p className="mb-4 truncate text-xs text-[var(--ink)]">
             {creativeRejectFor.sponsoredMessage}
           </p>
+          <label htmlFor="admin-reject-creative-reason" className="sr-only">
+            Creative rejection reason
+          </label>
           <textarea
+            id="admin-reject-creative-reason"
             value={creativeRejectReason}
             onChange={(e) => setCreativeRejectReason(e.target.value)}
             placeholder="Reason (required, shown to the advertiser)"
@@ -376,6 +396,7 @@ export default function AdminCampaignsPage() {
           />
           <div className="flex items-center gap-3 justify-end">
             <button
+              type="button"
               onClick={() => {
                 setCreativeRejectFor(null);
                 setCreativeRejectReason('');
@@ -385,6 +406,7 @@ export default function AdminCampaignsPage() {
               Cancel
             </button>
             <button
+              type="button"
               onClick={handleRejectCreativeConfirm}
               disabled={!creativeRejectReason.trim() || processing === creativeRejectFor.id}
               className="dash-btn dash-btn--danger dash-btn--md"

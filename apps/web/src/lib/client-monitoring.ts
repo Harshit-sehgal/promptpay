@@ -3,6 +3,7 @@
 import * as Sentry from '@sentry/nextjs';
 
 import { hasCurrentMarketingConsent } from './consent-preferences';
+import { getRequiredConsentVersions } from './consent-versions';
 
 let initialized = false;
 
@@ -47,12 +48,14 @@ function initClientMonitoring(): void {
 export async function initializeMonitoringFromStoredConsent(): Promise<void> {
   if (typeof window === 'undefined' || initialized) return;
   try {
-    const response = await fetch('/api/consent/required-versions', {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    const required = await getRequiredConsentVersions(async () => {
+      const response = await fetch('/api/consent/required-versions', {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('Consent version check failed');
+      return (await response.json()) as Record<string, string>;
     });
-    if (!response.ok) return;
-    const required = (await response.json()) as Record<string, string>;
     const version = required.marketing_cookies;
     if (version && hasCurrentMarketingConsent(version)) initClientMonitoring();
   } catch {

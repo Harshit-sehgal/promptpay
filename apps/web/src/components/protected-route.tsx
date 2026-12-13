@@ -1,9 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { LoadingSpinner } from '@/components/loading-spinner';
 import { useAuth } from '@/lib/auth-context';
+import { getDashboardPath } from '@/lib/auth-routing';
+import { humanizeEnum } from '@/lib/format';
 import { canOpenPath, type RoleNavItem } from '@/lib/nav-access';
 
 export function ProtectedRoute({
@@ -48,13 +51,21 @@ export function ProtectedRoute({
       <main
         id="main-content"
         tabIndex={-1}
-        className="min-h-screen flex items-center justify-center bg-ink-900 px-6"
+        className="flex min-h-screen items-center justify-center bg-[var(--page)] px-6"
       >
-        <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-6 max-w-md">
-          <h2 className="text-red-400 font-semibold mb-2">Access denied</h2>
-          <p className="text-ink-300 text-sm">
-            Your account role ({user.role}) does not have access to this page.
+        <div className="max-w-md rounded-2xl border border-[var(--hair)] bg-[var(--solid)] p-6">
+          <h2 className="mb-2 text-base font-semibold text-[var(--ink)]">Access denied</h2>
+          <p className="text-sm text-[var(--copy)]">
+            Your account role ({humanizeEnum(user.role)}) does not have access to this page.
           </p>
+          <div className="mt-4">
+            <Link
+              href={getDashboardPath(user.role)}
+              className="dash-btn dash-btn--secondary dash-btn--sm"
+            >
+              Return to your dashboard
+            </Link>
+          </div>
         </div>
       </main>
     );

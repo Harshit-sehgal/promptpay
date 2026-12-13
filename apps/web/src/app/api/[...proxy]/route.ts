@@ -245,7 +245,7 @@ async function proxy(req: NextRequest): Promise<NextResponse> {
         // Intercept /auth/refresh: the browser can't read the httpOnly
         // refresh_token cookie, so it sends an empty body. The proxy
         // reads the cookie and injects it into the API-compatible body.
-        if (url.endsWith('/auth/refresh') && refreshToken) {
+        if (pathWithoutApi === '/auth/refresh' && refreshToken) {
           // The API expects { refreshToken }
           body = JSON.stringify({ refreshToken });
         }

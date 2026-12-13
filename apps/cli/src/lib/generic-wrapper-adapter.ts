@@ -6,6 +6,7 @@ import {
   AgentLifecycleEventV1,
 } from '@ateva/agent-protocol';
 
+import { resolveAgentEnvironmentKind } from './environment-kind';
 import { isHeadlessEnvironment } from './presentation-context';
 
 export const GENERIC_WRAPPER_ADAPTER_VERSION = 'generic-wrapper-0.0.1';
@@ -50,7 +51,7 @@ export function createGenericWrapperEvent(input: WrapperEventInput): AgentLifecy
     schemaVersion: 1,
     eventId: deterministicEventUuid(identity),
     idempotencyKey: identity,
-    environmentKind: resolveEnvironmentKind(),
+    environmentKind: resolveAgentEnvironmentKind(),
     environmentId: process.env.ATEVA_ENVIRONMENT_ID ?? 'local',
     installationId: input.installationId,
     deviceId: input.deviceId,
@@ -118,18 +119,4 @@ function deterministicEventUuid(identity: string): string {
   hex[16] = ['8', '9', 'a', 'b'][Number.parseInt(hex[16], 16) % 4];
   const compact = hex.join('');
   return `${compact.slice(0, 8)}-${compact.slice(8, 12)}-${compact.slice(12, 16)}-${compact.slice(16, 20)}-${compact.slice(20)}`;
-}
-
-function resolveEnvironmentKind(): AgentLifecycleEventV1['environmentKind'] {
-  const candidate = process.env.ATEVA_ENVIRONMENT_KIND;
-  if (
-    candidate === 'development' ||
-    candidate === 'test' ||
-    candidate === 'sandbox' ||
-    candidate === 'staging' ||
-    candidate === 'production'
-  ) {
-    return candidate;
-  }
-  return 'development';
 }

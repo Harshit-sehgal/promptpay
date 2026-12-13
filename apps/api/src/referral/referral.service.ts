@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { ConfigService } from '@nestjs/config';
 
 import { Prisma } from '@ateva/db';
-import { primaryCurrency, REFERRAL } from '@ateva/shared';
+import { primaryCurrency, REFERRAL, referralFirstPayoutThresholdMinor } from '@ateva/shared';
 
 import { isUniqueConstraintViolation } from '../common/utils/errors';
 import { PrismaService } from '../config/prisma.service';
@@ -70,7 +70,7 @@ export class ReferralService {
       rewardsEarnedByCurrency,
       referrals: referrals.map((r) => ({
         id: r.id,
-        referredEmail: r.referred.email,
+        referredEmail: maskEmail(r.referred.email),
         referredName: r.referred.name,
         status: r.status,
         createdAt: r.createdAt,
@@ -141,7 +141,7 @@ export class ReferralService {
 
       return {
         referralId: referral.id,
-        referrerEmail: referrer.email,
+        referrerEmail: maskEmail(referrer.email),
       };
     } catch (err: unknown) {
       if (isUniqueConstraintViolation(err)) {
@@ -182,13 +182,16 @@ export class ReferralService {
     );
     if (existingReward) return null;
 
-    // Check that this is indeed the referred user's first payout
+    // Check that the referred user has at least one settled payout. Do not
+    // refuse retries if a second payout already settled before an earlier
+    // transient failure was retried; idempotency is enforced by the unique
+    // reward / atomic `pending` -> `rewarded` claim below.
     const paidPayouts = await this.prisma.payoutRequest.count({
       where: { userId: referredUserId, status: 'paid' },
     });
-    if (paidPayouts > 1) return null;
+    if (paidPayouts < 1) return null;
 
-    // Verify the payout amount meets the threshold
+    // Verify the first paid payout meets the currency-specific threshold (~$10 USD)
     const firstPaidPayout = await this.prisma.payoutRequest.findFirst({
       where: { userId: referredUserId, status: 'paid' },
       orderBy: { createdAt: 'asc' },
@@ -197,76 +200,69 @@ export class ReferralService {
     if (!firstPaidPayout) return null;
 
     const totalPaidMinor = firstPaidPayout.allocations.reduce((sum, a) => sum + a.amountMinor, 0n);
-    if (totalPaidMinor < BigInt(REFERRAL.FIRST_PAYOUT_THRESHOLD_MINOR)) return null;
+    if (totalPaidMinor < referralFirstPayoutThresholdMinor(firstPaidPayout.currency)) return null;
 
     const rewardAmount = BigInt(REFERRAL.REWARD_AMOUNT_MINOR);
 
-    // Create both the platformLedger credit and the ReferralReward record
-    // atomically, with a CAS check on the referral status to prevent two
-    // concurrent calls from both creating rewards.
-    const result = await this.prisma.$transaction(async (tx) => {
-      // CAS: only proceed if the referral is still 'pending' — two concurrent
-      // calls to processReferralRewards will race; the loser exits cleanly.
-      const casReferral = await tx.referral.findFirst({
-        where: { id: referral.id, status: 'pending' },
-      });
-      if (!casReferral) return null;
+    // Create the platformLedger credit, ReferralReward, and earningsLedger
+    // credit atomically inside a compare-and-set referral status claim. Catch
+    // P2002 outside the transaction so a unique violation never issues further
+    // queries on an aborted Postgres transaction.
+    let result: {
+      referralId: string;
+      referrerId: string;
+      amountMinor: bigint;
+      currency: string;
+    } | null = null;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        const insideReward = await tx.referralReward.findFirst({
+          where: {
+            referralId: referral.id,
+            status: { notIn: ['reversed', 'void'] },
+          },
+        });
+        if (insideReward) return null;
 
-      // Double-check inside the transaction — the TOCTOU window is now closed.
-      const insideReward = await tx.referralReward.findFirst({
-        where: {
-          referralId: referral.id,
-          status: { notIn: ['reversed', 'void'] },
-        },
-      });
-      if (insideReward) return null;
-
-      try {
-        const [_platformEntry, _reward, _earnings] = await Promise.all([
-          tx.platformLedger.create({
-            data: {
-              entryType: 'credit',
-              status: 'confirmed',
-              amountMinor: rewardAmount,
-              currency: REFERRAL.CURRENCY,
-              bucket: 'referral_bonus',
-              referenceId: referral.id,
-              idempotencyKey: `ref-rew-${referral.id}`,
-              description: `Referral reward for referring user ${referredUserId}`,
-            },
-          }),
-          tx.referralReward.create({
-            data: {
-              referralId: referral.id,
-              userId: referral.referrerId,
-              amountMinor: rewardAmount,
-              currency: REFERRAL.CURRENCY,
-              status: 'confirmed',
-            },
-          }),
-          // A-041: make the referral reward payoutable developer earnings.
-          // Without this earningsLedger credit the platformLedger bonus is just
-          // an internal accounting entry that never reaches the referrer's
-          // payout balance. Idempotent on a per-referral idempotency key so a
-          // retried reward process cannot double-credit earnings.
-          tx.earningsLedger.create({
-            data: {
-              userId: referral.referrerId,
-              campaignId: null,
-              entryType: 'credit',
-              status: 'confirmed',
-              amountMinor: rewardAmount,
-              currency: REFERRAL.CURRENCY,
-              idempotencyKey: `ref-rew-earn-${referral.id}`,
-              description: `Referral reward earnings for referring user ${referredUserId}`,
-            },
-          }),
-        ]);
-
-        // Update referral status inside the transaction so it's atomic
-        await tx.referral.update({
-          where: { id: referral.id },
+        const claimed = await tx.referral.updateMany({
+          where: { id: referral.id, status: 'pending' },
           data: { status: 'rewarded' },
+        });
+        if (claimed.count === 0) return null;
+
+        await tx.platformLedger.create({
+          data: {
+            entryType: 'credit',
+            status: 'confirmed',
+            amountMinor: rewardAmount,
+            currency: REFERRAL.CURRENCY,
+            bucket: 'referral_bonus',
+            referenceId: referral.id,
+            idempotencyKey: `ref-rew-${referral.id}`,
+            description: `Referral reward for referring user ${referredUserId}`,
+          },
+        });
+        await tx.referralReward.create({
+          data: {
+            referralId: referral.id,
+            userId: referral.referrerId,
+            amountMinor: rewardAmount,
+            currency: REFERRAL.CURRENCY,
+            status: 'confirmed',
+          },
+        });
+        // A-041: make the referral reward payoutable developer earnings.
+        await tx.earningsLedger.create({
+          data: {
+            userId: referral.referrerId,
+            campaignId: null,
+            entryType: 'credit',
+            status: 'confirmed',
+            amountMinor: rewardAmount,
+            currency: REFERRAL.CURRENCY,
+            idempotencyKey: `ref-rew-earn-${referral.id}`,
+            description: `Referral reward earnings for referring user ${referredUserId}`,
+          },
         });
 
         return {
@@ -275,13 +271,13 @@ export class ReferralService {
           amountMinor: rewardAmount,
           currency: REFERRAL.CURRENCY,
         };
-      } catch (err: unknown) {
-        if (isUniqueConstraintViolation(err)) {
-          return null; // Already rewarded — idempotent
-        }
-        throw err;
+      });
+    } catch (err: unknown) {
+      if (isUniqueConstraintViolation(err)) {
+        return null;
       }
-    });
+      throw err;
+    }
 
     // Audit: referral reward is a money-mutation path (platformLedger credit +
     // earningsLedger credit + referralReward + referral status flip all land
@@ -362,6 +358,20 @@ export class ReferralService {
       if (earningsRow) {
         if (earningsRow.status === 'paid') {
           paidSkipped = 1;
+          await tx.earningsLedger.upsert({
+            where: { idempotencyKey: `ref-rew-paid-debt-${referralId}-${earningsRow.id}` },
+            create: {
+              userId: earningsRow.userId,
+              entryType: 'debit',
+              status: 'confirmed',
+              amountMinor: earningsRow.amountMinor,
+              currency: earningsRow.currency,
+              availableAt: null,
+              idempotencyKey: `ref-rew-paid-debt-${referralId}-${earningsRow.id}`,
+              description: `Recovery debt for paid referral reward ${referralId}: ${reason}`,
+            },
+            update: {},
+          });
         } else {
           // Flip confirmed / held / pending / estimated → reversed.
           await tx.earningsLedger.update({
@@ -377,31 +387,26 @@ export class ReferralService {
 
       // 3. Compensating platformLedger reversal in the referral_bonus bucket —
       //    zeroes out the credit written at reward time so the referral_bonus
-      //    bucket net returns to its pre-reward balance. Idempotent via a
-      //    deterministic `-rev` idempotency key (P2002 caught). Written once
-      //    with the real amountMinor; if there is no earnings row to mirror (a
-      //    defensive branch that shouldn't happen given rewardFlip.count > 0),
-      //    a 0n reversal keeps the bucket accounting-neutral and waits on the
-      //    idempotency floor for any future correction.
+      //    bucket net returns to its pre-reward balance. Use upsert instead of
+      //    catching P2002 inside the interactive Postgres transaction (which
+      //    would mark the tx aborted with 25P02).
       const reversalAmount = earningsRow?.amountMinor ?? 0n;
       const reversalCurrency = earningsRow?.currency ?? REFERRAL.CURRENCY;
       const platKey = `ref-rew-${referralId}-rev`;
-      try {
-        await tx.platformLedger.create({
-          data: {
-            entryType: 'reversal',
-            status: 'confirmed',
-            amountMinor: reversalAmount,
-            currency: reversalCurrency,
-            bucket: 'referral_bonus',
-            referenceId: referralId,
-            idempotencyKey: platKey,
-            description: `Referral reward reversed: ${reason}`,
-          },
-        });
-      } catch (err: unknown) {
-        if (!isUniqueConstraintViolation(err)) throw err;
-      }
+      await tx.platformLedger.upsert({
+        where: { idempotencyKey: platKey },
+        create: {
+          entryType: 'reversal',
+          status: 'confirmed',
+          amountMinor: reversalAmount,
+          currency: reversalCurrency,
+          bucket: 'referral_bonus',
+          referenceId: referralId,
+          idempotencyKey: platKey,
+          description: `Referral reward reversed: ${reason}`,
+        },
+        update: {},
+      });
 
       return { reversed: rewardFlip.count, paidSkipped };
     };
@@ -446,9 +451,10 @@ export class ReferralService {
     const candidates = await this.prisma.referral.findMany({
       where: {
         status: 'pending',
+        referrer: { status: 'active' },
         referred: { payoutRequests: { some: { status: 'paid' } } },
       },
-      select: { referredId: true },
+      select: { id: true, referredId: true },
       orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
       take,
     });
@@ -457,7 +463,16 @@ export class ReferralService {
     for (const candidate of candidates) {
       try {
         const result = await this.processReferralRewards(candidate.referredId);
-        if (result) rewarded++;
+        if (result) {
+          rewarded++;
+        } else {
+          // Rotate ineligible / already-below-threshold rows to the back of the
+          // `updatedAt asc` queue so newer referrals are never starved.
+          await this.prisma.referral.updateMany({
+            where: { id: candidate.id, status: 'pending' },
+            data: { updatedAt: new Date() },
+          });
+        }
       } catch (err: unknown) {
         failed++;
         this.logger.error(
@@ -483,7 +498,7 @@ export class ReferralService {
 
     return referrals.map((r) => ({
       id: r.id,
-      referredEmail: r.referred.email,
+      referredEmail: maskEmail(r.referred.email),
       referredName: r.referred.name,
       code: r.code,
       status: r.status,
@@ -495,4 +510,12 @@ export class ReferralService {
       ),
     }));
   }
+}
+
+function maskEmail(email: string): string {
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex === email.length - 1) return '***';
+  const local = email.slice(0, atIndex);
+  const domain = email.slice(atIndex + 1);
+  return `${local[0]}***@${domain}`;
 }

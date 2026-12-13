@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import * as Sentry from '@sentry/nestjs';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -49,6 +50,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (status >= 500) {
       const raw = exception instanceof Error ? exception.stack : String(exception);
       this.logger.error(`Unhandled exception (requestId=${requestId}): ${sanitizeLogText(raw)}`);
+      if (!busy) {
+        Sentry.captureException(exception);
+      }
     }
 
     // If headers were already sent (e.g. streaming response), we can't write
