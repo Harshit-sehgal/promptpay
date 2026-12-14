@@ -70,10 +70,12 @@ describe('WaitlistService', () => {
       },
     );
 
-    expect(res).toEqual({ received: true });
+    expect(res).toEqual({ received: true, referralCode: expect.stringMatching(/^[\w-]{12}$/) });
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          referralCode: res.referralCode,
+          referredById: null,
           email: 'marketing@example.com',
           company: 'Acme Corp',
           country: 'US',
@@ -222,7 +224,11 @@ describe('WaitlistService', () => {
         utmCampaign: 'beta1',
         referrer: 'https://news.ycombinator.com/item',
       });
-      expect(sendWaitlistConfirmation).toHaveBeenCalledWith('marketing@example.com', 'developer');
+      expect(sendWaitlistConfirmation).toHaveBeenCalledWith(
+        'marketing@example.com',
+        'developer',
+        expect.stringMatching(/^[\w-]{12}$/),
+      );
       expect(sendWaitlistOperatorAlert).toHaveBeenCalledWith(
         'ops@ateva.example',
         expect.objectContaining({ audience: 'developer', utmSource: 'hn', upgraded: false }),
@@ -268,11 +274,16 @@ describe('WaitlistService', () => {
       {},
     );
 
-    expect(res).toEqual({ received: true });
+    expect(res).toEqual({ received: true, referralCode: expect.stringMatching(/^[\w-]{12}$/) });
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith({
       where: { id: 'wl-1' },
-      data: { source: 'both', company: 'Acme Sponsors', country: 'GB' },
+      data: {
+        source: 'both',
+        company: 'Acme Sponsors',
+        country: 'GB',
+        referralCode: res.referralCode,
+      },
     });
     expect(update.mock.calls[0][0].data.status).toBeUndefined();
     expect(auditLog).toHaveBeenCalledWith(
@@ -300,10 +311,48 @@ describe('WaitlistService', () => {
       create.mockResolvedValue({ id: 'wl-resilient' });
       sendWaitlistConfirmation.mockRejectedValue(new Error('email queue down'));
 
-      await expect(service.submit(BASE, {})).resolves.toEqual({ received: true });
+      await expect(service.submit(BASE, {})).resolves.toMatchObject({ received: true });
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('credits the referrer when a signup arrives with a known referral code', async () => {
+    const { service, create, findUnique, auditLog } = makeService();
+    findUnique.mockImplementation(({ where }: { where: { referralCode?: string } }) =>
+      Promise.resolve(where.referralCode === 'friendCode01' ? { id: 'wl-referrer' } : null),
+    );
+    create.mockResolvedValue({ id: 'wl-new' });
+
+    await service.submit({ ...BASE, ref: 'friendCode01' }, {});
+
+    expect(create.mock.calls[0][0].data.referredById).toBe('wl-referrer');
+    expect(auditLog.mock.calls[0][0].afterSnap.referred).toBe(true);
+  });
+
+  it('ignores an unknown referral code instead of failing the signup', async () => {
+    const { service, create } = makeService();
+    create.mockResolvedValue({ id: 'wl-new' });
+
+    await expect(service.submit({ ...BASE, ref: 'nobodyHas123' }, {})).resolves.toMatchObject({
+      received: true,
+    });
+    expect(create.mock.calls[0][0].data.referredById).toBeNull();
+  });
+
+  it('returns the existing referral code to someone already on the list', async () => {
+    const { service, findUnique, update } = makeService();
+    findUnique.mockResolvedValue({
+      id: 'wl-1',
+      status: 'pending',
+      source: 'developers_page',
+      referralCode: 'myOwnCode123',
+    });
+
+    const res = await service.submit({ ...BASE, audience: 'developer' }, {});
+
+    expect(res).toEqual({ received: true, alreadySignedUp: true, referralCode: 'myOwnCode123' });
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('filters admin listing by normalized audience source', async () => {
@@ -326,7 +375,7 @@ describe('WaitlistService Turnstile check', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const { service, create } = makeService();
     create.mockResolvedValue({ id: 'wl-1' });
-    await expect(service.submit(BASE, {})).resolves.toEqual({ received: true });
+    await expect(service.submit(BASE, {})).resolves.toMatchObject({ received: true });
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
@@ -341,7 +390,7 @@ describe('WaitlistService Turnstile check', () => {
     const spy = siteverify({ success: true });
     const { service, create } = makeService({ turnstileSecret: 'sec' });
     create.mockResolvedValue({ id: 'wl-1' });
-    await expect(service.submit({ ...BASE, turnstileToken: 'tok' }, {})).resolves.toEqual({
+    await expect(service.submit({ ...BASE, turnstileToken: 'tok' }, {})).resolves.toMatchObject({
       received: true,
     });
     const [url, init] = spy.mock.calls[0];

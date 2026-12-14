@@ -23,6 +23,27 @@
   stash machinery produced phantom commits); if a commit is made with hooks
   bypassed, run `pnpm lint` + `pnpm typecheck` manually before pushing.
 
+## Resolved 2026-12-15 — waitlist share links, and the real launch order
+
+- **Referral loop.** Every waitlist row gets a 12-character `referralCode`
+  (migration `20261214000000_waitlist_referrals`: nullable `referral_code`
+  unique, `referred_by_id` self-FK with `ON DELETE SET NULL`, so erasing a
+  referrer leaves no trace on the people it brought). `POST
+/marketing/waitlist` accepts `ref` and returns `referralCode`; an unknown
+  code is ignored, a malformed one is dropped by the form before it is sent.
+  A duplicate signup gets its existing code back and changes nothing. The
+  success screen shows the `/?ref=` link with Copy and Post on X, the
+  developer confirmation email carries it, and Admin → People shows and
+  exports each row's referral count. Privacy page updated.
+  Verified: `vitest run src/marketing src/email src/admin/people` (API),
+  `src/integration/waitlist.spec.ts` against a fresh Postgres with all
+  migrations, `prisma migrate diff` clean, web `waitlist-signup.test.tsx`.
+- **Launch order corrected.** Live probes on 2026-12-15 showed the web on
+  Vercel already works against the `vnic1` API, the Contabo move was never
+  finished (no env file, stack not started), and the older API rejects the
+  PR #185 form fields. `docs/ops/waitlist-launch.md` is now the single ordered
+  launch list; `contabo-api-deployment.md` states the real status.
+
 ## Resolved 2026-12-13 — web on Cloudflare Workers, Turnstile and Web Analytics
 
 The owner chose Cloudflare for hosting (domain to follow). The web app now

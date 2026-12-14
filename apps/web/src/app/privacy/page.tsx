@@ -109,10 +109,10 @@ export default function PrivacyPage() {
         <div className="space-y-4">
           <p>
             When you join the developer or sponsor waitlist we store your email, which list you
-            joined, the company and country you enter, the page or campaign that sent you, and a
-            one-way hash of your IP address used to limit abuse. We use them only to manage the
-            waitlist and to email you about beta access or advertiser availability. To be removed,
-            ask us through the{' '}
+            joined, the company and country you enter, the page or campaign that sent you, whose
+            share link you used (if any), and a one-way hash of your IP address used to limit abuse.
+            We use them only to manage the waitlist, decide invite order, and email you about beta
+            access or advertiser availability. To be removed, ask us through the{' '}
             <Link
               href="/contact"
               className="text-brand-500 hover:text-brand-600 underline underline-offset-2"

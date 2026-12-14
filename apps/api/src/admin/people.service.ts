@@ -92,6 +92,7 @@ const WAITLIST_ROW_SELECT = {
   referrer: true,
   createdAt: true,
   updatedAt: true,
+  _count: { select: { referrals: true } },
 } satisfies Prisma.AdvertiserWaitlistSelect;
 
 type UserRowRecord = Prisma.UserGetPayload<{ select: typeof USER_ROW_SELECT }>;
@@ -658,6 +659,8 @@ export class PeopleService {
       utmMedium: r.utmMedium ?? null,
       utmCampaign: r.utmCampaign ?? null,
       referrer: r.referrer ?? null,
+      // Signups that came in through this row's share link.
+      referrals: r._count?.referrals ?? 0,
       createdAt: iso(r.createdAt),
       updatedAt: iso(r.updatedAt),
       registeredUserId: byEmail.get(r.email.toLowerCase()) ?? null,

@@ -483,8 +483,23 @@ export class EmailService {
   }
 
   /** Confirmation sent to a visitor right after joining the waitlist. */
-  buildWaitlistConfirmation(to: string, audience: WaitlistAudience): EmailMessage {
+  buildWaitlistConfirmation(
+    to: string,
+    audience: WaitlistAudience,
+    referralCode?: string,
+  ): EmailMessage {
     const isAdvertiser = audience === 'advertiser';
+    // Codes are base64url; anything else is dropped rather than put in HTML.
+    const shareUrl =
+      referralCode && /^[\w-]{6,32}$/.test(referralCode)
+        ? `${this.webBaseUrl}/?ref=${referralCode}`
+        : null;
+    const shareText = shareUrl
+      ? `\n\nInvites go out first to people who bring others in. Your share link:\n${shareUrl}`
+      : '';
+    const shareHtml = shareUrl
+      ? `<p>Invites go out first to people who bring others in. Your share link:<br><a href="${shareUrl}">${shareUrl}</a></p>`
+      : '';
     const ctaUrl = isAdvertiser ? `${this.webBaseUrl}/advertisers` : `${this.webBaseUrl}/desktop`;
     const ctaLabel = isAdvertiser ? 'View sponsor details' : 'Explore Ateva';
     const subject = isAdvertiser
@@ -493,10 +508,10 @@ export class EmailService {
     const headline = isAdvertiser ? 'On the sponsor waitlist' : 'On the waitlist';
     const text = isAdvertiser
       ? `You are on the Ateva sponsor waitlist.\n\nBilling is closed during the private beta. We will email you when advertising availability opens.\n\n${ctaUrl}`
-      : `You are on the Ateva developer waitlist.\n\nWe will email you when private beta access is ready.\n\n${ctaUrl}`;
+      : `You are on the Ateva developer waitlist.\n\nWe will email you when private beta access is ready.${shareText}\n\n${ctaUrl}`;
     const bodyHtml = isAdvertiser
       ? '<p>You are on the Ateva sponsor waitlist.</p><p>Billing is closed during the private beta. We will email this address when sponsor availability opens.</p>'
-      : '<p>You are on the Ateva waitlist.</p><p>We will email this address when your private beta invite is ready.</p>';
+      : `<p>You are on the Ateva waitlist.</p><p>We will email this address when your private beta invite is ready.</p>${shareHtml}`;
 
     return {
       to,

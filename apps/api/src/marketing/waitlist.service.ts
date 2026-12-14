@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
@@ -48,7 +49,7 @@ export class WaitlistService {
   async submit(
     dto: CreateWaitlistDto,
     meta: { ip?: string; userAgent?: string },
-  ): Promise<{ received: true; alreadySignedUp?: boolean }> {
+  ): Promise<{ received: true; alreadySignedUp?: boolean; referralCode?: string }> {
     // Honeypot: a filled `website` field means an automated submitter.
     if (dto.website && dto.website.trim().length > 0) {
       throw new BadRequestException('Spam detected');
@@ -87,6 +88,7 @@ export class WaitlistService {
         utmMedium: true,
         utmCampaign: true,
         referrer: true,
+        referralCode: true,
       },
     });
     if (existing) {
@@ -101,6 +103,9 @@ export class WaitlistService {
         if (!existing.utmMedium && utmMedium) updateData.utmMedium = utmMedium;
         if (!existing.utmCampaign && utmCampaign) updateData.utmCampaign = utmCampaign;
         if (!existing.referrer && referrer) updateData.referrer = referrer;
+        // Rows from before referrals get their share code on this write.
+        const referralCode = existing.referralCode ?? newReferralCode();
+        if (!existing.referralCode) updateData.referralCode = referralCode;
 
         await this.prisma.advertiserWaitlist.update({
           where: { id: existing.id },
@@ -130,16 +135,34 @@ export class WaitlistService {
         });
         // Joining the other list is a new signup for that list, so the form
         // shows its success message, not "already on the list".
-        return { received: true as const };
+        return { received: true as const, referralCode };
       }
-      // Idempotent by design: a duplicate signup never mutates status.
-      return { received: true as const, alreadySignedUp: true };
+      // Idempotent by design: a duplicate signup never mutates the row. It
+      // gets its share link back so a returning visitor can still share.
+      return {
+        received: true as const,
+        alreadySignedUp: true,
+        referralCode: existing.referralCode ?? undefined,
+      };
     }
+
+    // An unknown code is ignored: a stale share link must not block a signup.
+    const referredById = dto.ref
+      ? ((
+          await this.prisma.advertiserWaitlist.findUnique({
+            where: { referralCode: dto.ref },
+            select: { id: true },
+          })
+        )?.id ?? null)
+      : null;
+    const referralCode = newReferralCode();
 
     let row: { id: string };
     try {
       row = await this.prisma.advertiserWaitlist.create({
         data: {
+          referralCode,
+          referredById,
           email,
           company,
           country,
@@ -184,6 +207,7 @@ export class WaitlistService {
         utmSource,
         utmCampaign,
         hasEmail: true,
+        referred: referredById !== null,
         userAgentFamily: coarseUserAgent(meta.userAgent),
       },
     });
@@ -196,9 +220,10 @@ export class WaitlistService {
       utmSource,
       utmCampaign,
       upgraded: false,
+      referralCode,
     });
 
-    return { received: true as const };
+    return { received: true as const, referralCode };
   }
 
   /**
@@ -256,12 +281,13 @@ export class WaitlistService {
       utmSource: string | null;
       utmCampaign: string | null;
       upgraded: boolean;
+      referralCode?: string;
     },
   ): Promise<void> {
     const tasks: Array<Promise<unknown>> = [];
 
     if (!meta.upgraded && this.emailQueue) {
-      tasks.push(this.emailQueue.sendWaitlistConfirmation(email, meta.audience));
+      tasks.push(this.emailQueue.sendWaitlistConfirmation(email, meta.audience, meta.referralCode));
     }
 
     const notifyEmail = this.config?.get<string>('WAITLIST_NOTIFY_EMAIL')?.trim();
@@ -393,6 +419,11 @@ export class WaitlistService {
       this.logger.warn(`Waitlist webhook returned HTTP ${res.status}`);
     }
   }
+}
+
+/** 72 random bits, URL-safe: 12 characters for a `?ref=` share link. */
+function newReferralCode(): string {
+  return randomBytes(9).toString('base64url');
 }
 
 function cleanTag(raw: string | undefined, max: number): string | null {

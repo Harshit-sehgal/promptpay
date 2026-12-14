@@ -43,6 +43,7 @@ const EXPORT_COLUMNS: CsvColumn<WaitlistRow>[] = [
   { header: 'UTM medium', value: (r) => r.utmMedium ?? '' },
   { header: 'UTM campaign', value: (r) => r.utmCampaign ?? '' },
   { header: 'Referrer', value: (r) => r.referrer ?? '' },
+  { header: 'Referrals', value: (r) => r.referrals ?? 0 },
   { header: 'Joined', value: (r) => r.createdAt },
   { header: 'Updated', value: (r) => r.updatedAt },
   { header: 'Registered user ID', value: (r) => r.registeredUserId },

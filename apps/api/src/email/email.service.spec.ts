@@ -212,6 +212,16 @@ describe('EmailService waitlist builders', () => {
     expect(adv.html).toContain('https://www.ateva.test/advertisers');
   });
 
+  it('adds the share link to a developer confirmation, and drops a malformed code', () => {
+    const s = waitlistService();
+    const dev = s.buildWaitlistConfirmation('dev@example.com', 'developer', 'myOwnCode123');
+    expect(dev.html).toContain('https://www.ateva.test/?ref=myOwnCode123');
+    expect(dev.text).toContain('https://www.ateva.test/?ref=myOwnCode123');
+
+    const bad = s.buildWaitlistConfirmation('dev@example.com', 'developer', '"><script>');
+    expect(bad.html).not.toContain('?ref=');
+  });
+
   it('builds role-matched waitlist invite notifications', () => {
     const s = waitlistService();
     const advInvite = s.buildWaitlistInvitedNotification('ads@example.com', 'advertiser');

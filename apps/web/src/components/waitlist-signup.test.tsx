@@ -181,6 +181,40 @@ describe('WaitlistSignup', () => {
     }
   });
 
+  it('passes a valid share-link code and drops a mangled one', async () => {
+    const prevUrl = window.location.href;
+    fetchMock.mockResolvedValue({ ok: true });
+    try {
+      window.history.replaceState(null, '', '/?ref=friendCode01');
+      render(<WaitlistSignup audience="developer" />);
+      fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentBody().ref).toBe('friendCode01');
+
+      cleanup();
+      fetchMock.mockClear();
+      window.history.replaceState(null, '', '/?ref=<script>');
+      render(<WaitlistSignup audience="developer" />);
+      fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentBody().ref).toBeUndefined();
+    } finally {
+      window.history.replaceState(null, '', prevUrl);
+    }
+  });
+
+  it('shows the person their own share link after joining', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ received: true, referralCode: 'myOwnCode123' }),
+    });
+    render(<WaitlistSignup audience="developer" />);
+    fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+
+    expect(await screen.findByText(`${window.location.origin}/?ref=myOwnCode123`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /copy link/i })).toBeTruthy();
+  });
+
   it('tells a returning person they were already on the list', async () => {
     fetchMock.mockResolvedValue({
       ok: true,

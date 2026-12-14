@@ -751,23 +751,23 @@ model WaitStateEvent {
 // approved. It intentionally has no relation to ledgers, campaigns, payouts,
 // or money switches.
 model AttentionPricingPolicy {
-  id                    String              @id @default(uuid())
-  version               Int                 @unique
+  id                    String                @id @default(uuid())
+  version               Int                   @unique
   status                AttentionPolicyStatus
-  alphaPpm              BigInt              @map("alpha_ppm")
-  passiveCapRatioPpm    BigInt              @map("passive_cap_ratio_ppm")
-  passiveSessionCapMs   Int                 @map("passive_session_cap_ms")
-  minimumQualifiedMs    Int                 @map("minimum_qualified_ms")
-  effectiveAt           DateTime            @map("effective_at") @db.Timestamptz
-  retiredAt             DateTime?           @map("retired_at") @db.Timestamptz
-  parentPolicyId        String?             @map("parent_policy_id")
-  optimizerModelVersion String?             @map("optimizer_model_version")
-  trainingWindow        String?             @map("training_window")
-  experimentId          String?             @map("experiment_id")
-  policyDigest          String              @map("policy_digest")
-  createdBy             String?             @map("created_by")
-  approvedBy            String?             @map("approved_by")
-  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  alphaPpm              BigInt                @map("alpha_ppm")
+  passiveCapRatioPpm    BigInt                @map("passive_cap_ratio_ppm")
+  passiveSessionCapMs   Int                   @map("passive_session_cap_ms")
+  minimumQualifiedMs    Int                   @map("minimum_qualified_ms")
+  effectiveAt           DateTime              @map("effective_at") @db.Timestamptz
+  retiredAt             DateTime?             @map("retired_at") @db.Timestamptz
+  parentPolicyId        String?               @map("parent_policy_id")
+  optimizerModelVersion String?               @map("optimizer_model_version")
+  trainingWindow        String?               @map("training_window")
+  experimentId          String?               @map("experiment_id")
+  policyDigest          String                @map("policy_digest")
+  createdBy             String?               @map("created_by")
+  approvedBy            String?               @map("approved_by")
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz
 
   sessionAssignments AttentionSessionPolicyAssignment[]
 
@@ -780,33 +780,33 @@ model AttentionPricingPolicy {
 // and non-financial: it preserves reproducibility for telemetry/shadow
 // calculations without authorizing charges, rewards, or settlement.
 model AttentionSessionPolicyAssignment {
-  id                 String                 @id @default(uuid())
-  sessionId          String                 @unique @map("session_id")
-  policyId           String                 @map("policy_id")
-  policy             AttentionPricingPolicy @relation(fields: [policyId], references: [id], onDelete: Restrict)
-  agentSession       AgentSession           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  assignedAt         DateTime               @default(now()) @map("assigned_at") @db.Timestamptz
-  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  id           String                 @id @default(uuid())
+  sessionId    String                 @unique @map("session_id")
+  policyId     String                 @map("policy_id")
+  policy       AttentionPricingPolicy @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  agentSession AgentSession           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  assignedAt   DateTime               @default(now()) @map("assigned_at") @db.Timestamptz
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([policyId, assignedAt])
   @@map("attention_session_policy_assignments")
 }
 
 model AttentionExperiment {
-  id                  String                   @id @default(uuid())
+  id                  String                    @id @default(uuid())
   status              AttentionExperimentStatus
   name                String
   description         String?
-  assignmentUnit      AttentionAssignmentUnit? @map("assignment_unit")
+  assignmentUnit      AttentionAssignmentUnit?  @map("assignment_unit")
   variants            Json?
-  assignmentStartedAt DateTime?                @map("assignment_started_at") @db.Timestamptz
-  assignmentEndedAt   DateTime?                @map("assignment_ended_at") @db.Timestamptz
-  outcomeWindowDays   Int?                     @map("outcome_window_days")
-  primaryMetric       String?                  @map("primary_metric")
-  guardrailMetrics    String[]                 @default([]) @map("guardrail_metrics")
-  startedAt           DateTime?                @map("started_at") @db.Timestamptz
-  endedAt             DateTime?                @map("ended_at") @db.Timestamptz
-  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  assignmentStartedAt DateTime?                 @map("assignment_started_at") @db.Timestamptz
+  assignmentEndedAt   DateTime?                 @map("assignment_ended_at") @db.Timestamptz
+  outcomeWindowDays   Int?                      @map("outcome_window_days")
+  primaryMetric       String?                   @map("primary_metric")
+  guardrailMetrics    String[]                  @default([]) @map("guardrail_metrics")
+  startedAt           DateTime?                 @map("started_at") @db.Timestamptz
+  endedAt             DateTime?                 @map("ended_at") @db.Timestamptz
+  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz
 
   assignments AttentionExperimentAssignment[]
   outcomes    AttentionExperimentOutcome[]
@@ -816,15 +816,15 @@ model AttentionExperiment {
 }
 
 model AttentionExperimentAssignment {
-  id            String                       @id @default(uuid())
-  experimentId  String                       @map("experiment_id")
-  experiment    AttentionExperiment          @relation(fields: [experimentId], references: [id], onDelete: Cascade)
-  subjectKey    String                       @map("subject_key")
+  id            String                         @id @default(uuid())
+  experimentId  String                         @map("experiment_id")
+  experiment    AttentionExperiment            @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  subjectKey    String                         @map("subject_key")
   variant       String
-  policyVersion Int                          @map("policy_version")
+  policyVersion Int                            @map("policy_version")
   eligibility   AttentionExperimentEligibility
-  assignedAt    DateTime                     @default(now()) @map("assigned_at") @db.Timestamptz
-  createdAt     DateTime                     @default(now()) @map("created_at") @db.Timestamptz
+  assignedAt    DateTime                       @default(now()) @map("assigned_at") @db.Timestamptz
+  createdAt     DateTime                       @default(now()) @map("created_at") @db.Timestamptz
 
   @@unique([experimentId, subjectKey])
   @@index([experimentId, variant])
@@ -853,27 +853,27 @@ model AttentionExperimentOutcome {
 }
 
 model AttentionModelArtifact {
-  id                String              @id @default(uuid())
-  modelId           String              @map("model_id")
-  modelVersion      String              @map("model_version")
-  modelFamily       AttentionModelFamily @map("model_family")
-  datasetDigest     String              @map("dataset_digest")
-  featureNames      String[]            @map("feature_names")
-  trainWindowStart  DateTime            @map("train_window_start") @db.Timestamptz
-  trainWindowEnd    DateTime            @map("train_window_end") @db.Timestamptz
-  validationStart   DateTime            @map("validation_start") @db.Timestamptz
-  validationEnd     DateTime            @map("validation_end") @db.Timestamptz
-  testWindowStart   DateTime?           @map("test_window_start") @db.Timestamptz
-  testWindowEnd     DateTime?           @map("test_window_end") @db.Timestamptz
-  trainedAt         DateTime            @map("trained_at") @db.Timestamptz
-  artifactDigest    String              @map("artifact_digest")
-  status            AttentionModelStatus
+  id                   String               @id @default(uuid())
+  modelId              String               @map("model_id")
+  modelVersion         String               @map("model_version")
+  modelFamily          AttentionModelFamily @map("model_family")
+  datasetDigest        String               @map("dataset_digest")
+  featureNames         String[]             @map("feature_names")
+  trainWindowStart     DateTime             @map("train_window_start") @db.Timestamptz
+  trainWindowEnd       DateTime             @map("train_window_end") @db.Timestamptz
+  validationStart      DateTime             @map("validation_start") @db.Timestamptz
+  validationEnd        DateTime             @map("validation_end") @db.Timestamptz
+  testWindowStart      DateTime?            @map("test_window_start") @db.Timestamptz
+  testWindowEnd        DateTime?            @map("test_window_end") @db.Timestamptz
+  trainedAt            DateTime             @map("trained_at") @db.Timestamptz
+  artifactDigest       String               @map("artifact_digest")
+  status               AttentionModelStatus
   // Coefficients/scales only; raw observations never belong in the artifact.
-  modelParameters   Json?                @map("model_parameters")
-  calibration       Json?
-  uncertainty       Json?
-  rollbackModelVersion String?          @map("rollback_model_version")
-  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  modelParameters      Json?                @map("model_parameters")
+  calibration          Json?
+  uncertainty          Json?
+  rollbackModelVersion String?              @map("rollback_model_version")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz
 
   @@unique([modelId, modelVersion])
   @@index([modelFamily, status, trainedAt])
@@ -930,45 +930,45 @@ model AgentSession {
 // pseudonymous keys are keyed digests; no raw user/device/provider identifier,
 // prompt, command, source, or transcript content belongs in this table.
 model AttentionSessionFact {
-  id                                  String                    @id @default(uuid())
-  sessionId                           String                    @unique @map("session_id")
-  session                             AgentSession              @relation(fields: [sessionId], references: [id], onDelete: Restrict)
-  datasetVersion                      Int                       @map("dataset_version")
-  sessionKey                          String                    @map("session_key")
-  userKey                             String                    @map("user_key")
-  deviceKey                           String                    @map("device_key")
-  observedAt                          DateTime                  @map("observed_at") @db.Timestamptz
-  sessionStartedAt                    DateTime                  @map("session_started_at") @db.Timestamptz
-  sessionEndedAt                      DateTime                  @map("session_ended_at") @db.Timestamptz
-  environmentKind                     String                    @map("environment_kind")
-  environmentId                       String                    @map("environment_id")
-  providerClass                       String                    @map("provider_class")
-  integrationMode                     String                    @map("integration_mode")
-  toolClass                           String?                   @map("tool_class")
-  policyVersion                       Int                       @map("policy_version")
-  alphaPpm                            BigInt                    @map("alpha_ppm")
-  passiveCapRatioPpm                  BigInt                    @map("passive_cap_ratio_ppm")
-  passiveSessionCapMs                 Int                       @map("passive_session_cap_ms")
-  minimumQualifiedMs                  Int                       @map("minimum_qualified_ms")
-  renderedMs                          Int                       @map("rendered_ms")
-  viewableMs                          Int                       @map("viewable_ms")
-  aiEligibleMs                        Int                       @map("ai_eligible_ms")
-  qualifiedMs                         Int                       @map("qualified_ms")
-  passiveMs                           Int                       @map("passive_ms")
-  passiveBillableMs                   Int                       @map("passive_billable_ms")
-  weightedBillablePpmMs               BigInt                    @map("weighted_billable_ppm_ms")
-  attestationStatus                   AttentionAttestationStatus @map("attestation_status")
-  classificationConfidencePpm         BigInt                    @map("classification_confidence_ppm")
-  fraudRiskStatus                     AttentionFraudRiskStatus   @map("fraud_risk_status")
-  unknownEventRatePpm                 BigInt                    @map("unknown_event_rate_ppm")
-  hypotheticalCurrency                String?                   @map("hypothetical_currency")
-  hypotheticalAdvertiserChargeMinor  BigInt?                   @map("hypothetical_advertiser_charge_minor")
-  hypotheticalUserRewardMinor         BigInt?                   @map("hypothetical_user_reward_minor")
-  hypotheticalPlatformContributionMinor BigInt?                 @map("hypothetical_platform_contribution_minor")
-  economicCalculationVersion          String?                   @map("economic_calculation_version")
-  calculationVersion                 String                    @map("calculation_version")
-  recordDigest                        String                    @unique @map("record_digest")
-  recordedAt                          DateTime                  @default(now()) @map("recorded_at") @db.Timestamptz
+  id                                    String                     @id @default(uuid())
+  sessionId                             String                     @unique @map("session_id")
+  session                               AgentSession               @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  datasetVersion                        Int                        @map("dataset_version")
+  sessionKey                            String                     @map("session_key")
+  userKey                               String                     @map("user_key")
+  deviceKey                             String                     @map("device_key")
+  observedAt                            DateTime                   @map("observed_at") @db.Timestamptz
+  sessionStartedAt                      DateTime                   @map("session_started_at") @db.Timestamptz
+  sessionEndedAt                        DateTime                   @map("session_ended_at") @db.Timestamptz
+  environmentKind                       String                     @map("environment_kind")
+  environmentId                         String                     @map("environment_id")
+  providerClass                         String                     @map("provider_class")
+  integrationMode                       String                     @map("integration_mode")
+  toolClass                             String?                    @map("tool_class")
+  policyVersion                         Int                        @map("policy_version")
+  alphaPpm                              BigInt                     @map("alpha_ppm")
+  passiveCapRatioPpm                    BigInt                     @map("passive_cap_ratio_ppm")
+  passiveSessionCapMs                   Int                        @map("passive_session_cap_ms")
+  minimumQualifiedMs                    Int                        @map("minimum_qualified_ms")
+  renderedMs                            Int                        @map("rendered_ms")
+  viewableMs                            Int                        @map("viewable_ms")
+  aiEligibleMs                          Int                        @map("ai_eligible_ms")
+  qualifiedMs                           Int                        @map("qualified_ms")
+  passiveMs                             Int                        @map("passive_ms")
+  passiveBillableMs                     Int                        @map("passive_billable_ms")
+  weightedBillablePpmMs                 BigInt                     @map("weighted_billable_ppm_ms")
+  attestationStatus                     AttentionAttestationStatus @map("attestation_status")
+  classificationConfidencePpm           BigInt                     @map("classification_confidence_ppm")
+  fraudRiskStatus                       AttentionFraudRiskStatus   @map("fraud_risk_status")
+  unknownEventRatePpm                   BigInt                     @map("unknown_event_rate_ppm")
+  hypotheticalCurrency                  String?                    @map("hypothetical_currency")
+  hypotheticalAdvertiserChargeMinor     BigInt?                    @map("hypothetical_advertiser_charge_minor")
+  hypotheticalUserRewardMinor           BigInt?                    @map("hypothetical_user_reward_minor")
+  hypotheticalPlatformContributionMinor BigInt?                    @map("hypothetical_platform_contribution_minor")
+  economicCalculationVersion            String?                    @map("economic_calculation_version")
+  calculationVersion                    String                     @map("calculation_version")
+  recordDigest                          String                     @unique @map("record_digest")
+  recordedAt                            DateTime                   @default(now()) @map("recorded_at") @db.Timestamptz
 
   @@index([observedAt])
   @@index([environmentKind, observedAt])
@@ -1581,19 +1581,19 @@ model PayoutAllocation {
 }
 
 model PayoutTransaction {
-  id              String         @id @default(uuid())
-  payoutRequestId String
-  payoutRequest   PayoutRequest  @relation(fields: [payoutRequestId], references: [id], onDelete: Restrict)
-  provider        PayoutProvider
-  providerTxId    String?
+  id                  String         @id @default(uuid())
+  payoutRequestId     String
+  payoutRequest       PayoutRequest  @relation(fields: [payoutRequestId], references: [id], onDelete: Restrict)
+  provider            PayoutProvider
+  providerTxId        String?
   // Some providers move funds in more than one remote leg. Stripe Connect,
   // for example, creates a platform -> connected-account transfer before the
   // connected-account -> bank payout. Persist the funding leg so a later bank
   // payout failure can be reversed before local allocations are released.
-  providerFundingTxId String?      @map("provider_funding_tx_id")
-  status          PayoutStatus   @default(processing)
-  paidAt          DateTime?
-  failureReason   String?
+  providerFundingTxId String?        @map("provider_funding_tx_id")
+  status              PayoutStatus   @default(processing)
+  paidAt              DateTime?
+  failureReason       String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2073,25 +2073,33 @@ model EmailQueue {
 // GDPR erasure (`scripts/erase-waitlist-signup.mjs`) is a single-row delete
 // plus an indexed audit scrub by targetId.
 model AdvertiserWaitlist {
-  id        String                   @id @default(uuid())
-  email     String                   @unique
-  company   String?
-  country   String?
-  status    AdvertiserWaitlistStatus @default(pending)
+  id           String                   @id @default(uuid())
+  email        String                   @unique
+  company      String?
+  country      String?
+  status       AdvertiserWaitlistStatus @default(pending)
   // GDPR marketing-consent flag. Signup refuses `consent: false`; the stored
   // value documents that the address may be contacted.
-  consent     Boolean                  @default(false)
-  source      String                   @default("advertisers_page")
-  utmSource   String?                  @map("utm_source")
-  utmMedium   String?                  @map("utm_medium")
-  utmCampaign String?                  @map("utm_campaign")
-  referrer    String?                  @map("referrer")
+  consent      Boolean                  @default(false)
+  source       String                   @default("advertisers_page")
+  utmSource    String?                  @map("utm_source")
+  utmMedium    String?                  @map("utm_medium")
+  utmCampaign  String?                  @map("utm_campaign")
+  referrer     String?                  @map("referrer")
   // Privacy pseudonym of the submitter IP (privacyPseudonym), never the raw
   // IP. The admin surface omits it.
-  ipHash      String?                  @map("ip_hash")
-  createdAt   DateTime                 @default(now()) @map("created_at")
-  updatedAt   DateTime                 @updatedAt @map("updated_at")
+  ipHash       String?                  @map("ip_hash")
+  // Share-link code (`/?ref=<code>`). Null on rows created before referrals.
+  referralCode String?                  @unique @map("referral_code")
+  // The row whose share link brought this signup in. Erasing the referrer
+  // clears it (SetNull), so no PII outlives the referrer's row.
+  referredById String?                  @map("referred_by_id")
+  referredBy   AdvertiserWaitlist?      @relation("WaitlistReferral", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals    AdvertiserWaitlist[]     @relation("WaitlistReferral")
+  createdAt    DateTime                 @default(now()) @map("created_at")
+  updatedAt    DateTime                 @updatedAt @map("updated_at")
 
+  @@index([referredById])
   @@index([status, createdAt])
   // The People CRM lists signups newest first across all statuses; the
   // index above leads with `status`.

@@ -86,6 +86,11 @@ export class CreateWaitlistDto {
   @MaxLength(200)
   referrer?: string;
 
+  @ApiPropertyOptional({ description: 'Referral code from a share link (`?ref=`)' })
+  @IsOptional()
+  @Matches(/^[\w-]{6,32}$/, { message: 'Referral code is not valid' })
+  ref?: string;
+
   @ApiPropertyOptional({ description: 'Cloudflare Turnstile token (required when enabled)' })
   @IsOptional()
   @IsString()

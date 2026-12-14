@@ -129,6 +129,8 @@ export function WaitlistSignup({
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [alreadyOnList, setAlreadyOnList] = useState(false);
+  const [referralCode, setReferralCode] = useState('');
+  const [copied, setCopied] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [needsCheck, setNeedsCheck] = useState(false);
   const statusRef = useRef<HTMLDivElement>(null);
@@ -218,13 +220,19 @@ export function WaitlistSignup({
         setFailure(failureMessage(res.status));
         return;
       }
-      let body: { alreadySignedUp?: boolean } = {};
+      let body: { alreadySignedUp?: boolean; referralCode?: string } = {};
       try {
-        body = (await res.json()) as { alreadySignedUp?: boolean };
+        body = (await res.json()) as { alreadySignedUp?: boolean; referralCode?: string };
       } catch {
         // A success without a readable body is still a success.
       }
       setAlreadyOnList(body.alreadySignedUp === true);
+      setReferralCode(
+        typeof body.referralCode === 'string' && REF_PATTERN.test(body.referralCode)
+          ? body.referralCode
+          : '',
+      );
+      setCopied(false);
       // One quiet confirmation in place of the form; no toast on top of it.
       setSent(true);
     } catch {
@@ -238,6 +246,9 @@ export function WaitlistSignup({
   };
 
   if (sent) {
+    const shareUrl = referralCode
+      ? `${window.location.origin}/?ref=${encodeURIComponent(referralCode)}`
+      : '';
     return (
       <div
         ref={statusRef}
@@ -270,6 +281,41 @@ export function WaitlistSignup({
             {COPY[OTHER[audience]].button} too
           </button>
         </p>
+        {shareUrl && (
+          <div className="mt-4 border-t border-green-200 pt-4 text-surface-700">
+            <p>
+              Invites go out first to people who bring others in. Share your link; everyone who
+              joins through it counts for you.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <code className="break-all rounded-lg bg-white px-2 py-1 text-surface-900">
+                {shareUrl}
+              </code>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(shareUrl).then(
+                    () => setCopied(true),
+                    () => setCopied(false),
+                  );
+                }}
+                className="font-medium underline underline-offset-2"
+              >
+                {copied ? 'Copied' : 'Copy link'}
+              </button>
+              <a
+                href={`https://x.com/intent/post?text=${encodeURIComponent(
+                  'I joined the Ateva beta: one labelled sponsored card while your AI coding agent works.',
+                )}&url=${encodeURIComponent(shareUrl)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium underline underline-offset-2"
+              >
+                Post on X
+              </a>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -416,11 +462,15 @@ export function WaitlistSignup({
   );
 }
 
+/** Same shape the API accepts; anything else is dropped so a mangled link cannot fail the signup. */
+const REF_PATTERN = /^[\w-]{6,32}$/;
+
 function readWaitlistAttribution(): {
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;
   referrer?: string;
+  ref?: string;
 } {
   if (typeof window === 'undefined') return {};
   const params = new URLSearchParams(window.location.search);
@@ -445,7 +495,9 @@ function readWaitlistAttribution(): {
   const utmSource = tag('utm_source');
   const utmMedium = tag('utm_medium');
   const utmCampaign = tag('utm_campaign');
+  const ref = params.get('ref')?.trim();
   return {
+    ...(ref && REF_PATTERN.test(ref) ? { ref } : {}),
     ...(utmSource ? { utmSource } : {}),
     ...(utmMedium ? { utmMedium } : {}),
     ...(utmCampaign ? { utmCampaign } : {}),

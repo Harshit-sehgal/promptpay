@@ -94,6 +94,7 @@ export interface WaitlistRow {
   utmMedium?: string | null;
   utmCampaign?: string | null;
   referrer?: string | null;
+  referrals?: number;
   createdAt: string;
   updatedAt: string;
   registeredUserId: string | null;

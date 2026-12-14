@@ -68,6 +68,7 @@ export function WaitlistDetailDialog({
               </Field>
               <Field label="Audience">{audienceLabel(row.source)}</Field>
               <Field label="Signed up">{formatDateTime(row.createdAt)}</Field>
+              <Field label="Referrals">{row.referrals ?? 0}</Field>
             </dl>
           </Group>
 

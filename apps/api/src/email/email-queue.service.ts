@@ -236,8 +236,9 @@ export class EmailQueueService {
   async sendWaitlistConfirmation(
     to: string,
     audience: WaitlistAudience,
+    referralCode?: string,
   ): Promise<EmailQueueSendResult> {
-    return this.enqueueOrSend(this.email.buildWaitlistConfirmation(to, audience));
+    return this.enqueueOrSend(this.email.buildWaitlistConfirmation(to, audience, referralCode));
   }
 
   async sendWaitlistOperatorAlert(

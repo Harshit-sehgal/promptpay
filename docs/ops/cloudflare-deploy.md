@@ -13,6 +13,10 @@ domain.
 
 ## Public waitlist launch: do these in order
 
+**Superseded 2026-12-15 by `waitlist-launch.md`**, which puts the API on
+Contabo and keeps the web on Vercel for launch day. The list below is the
+Workers-first variant and still names the old OCI host.
+
 The order matters. The API rejects fields it does not know
 (`forbidNonWhitelisted`), and the new waitlist forms send `utm*`, `referrer`
 and `turnstileToken`. A new web build in front of the old API turns every
