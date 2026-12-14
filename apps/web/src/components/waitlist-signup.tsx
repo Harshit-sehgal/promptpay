@@ -173,6 +173,7 @@ export function WaitlistSignup({
   useEffect(() => {
     const fromUrl = audienceFromUrl();
     if (fromUrl) setAudience(fromUrl);
+    rememberLandingParams();
   }, []);
 
   /** Change list. The consent text differs per list, so the tick must be given again. */
@@ -284,8 +285,8 @@ export function WaitlistSignup({
         {shareUrl && (
           <div className="mt-4 border-t border-green-200 pt-4 text-surface-700">
             <p>
-              Invites go out first to people who bring others in. Share your link; everyone who
-              joins through it counts for you.
+              Know developers who wait on AI agents? Share your link. Everyone who joins through it
+              is counted for you.
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <code className="break-all rounded-lg bg-white px-2 py-1 text-surface-900">
@@ -305,7 +306,7 @@ export function WaitlistSignup({
               </button>
               <a
                 href={`https://x.com/intent/post?text=${encodeURIComponent(
-                  'I joined the Ateva beta: one labelled sponsored card while your AI coding agent works.',
+                  'Ateva: one labelled sponsored card while your AI coding agent works. The waitlist is open.',
                 )}&url=${encodeURIComponent(shareUrl)}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -462,6 +463,39 @@ export function WaitlistSignup({
   );
 }
 
+const LANDING_KEYS = ['ref', 'utm_source', 'utm_medium', 'utm_campaign'];
+const LANDING_STORE = 'ateva-waitlist-landing';
+
+/** The landing URL's share code and UTM tags, if it had any. */
+function currentLandingParams(): URLSearchParams | null {
+  const params = new URLSearchParams(window.location.search);
+  return LANDING_KEYS.some((key) => params.has(key)) ? params : null;
+}
+
+/**
+ * Keep them for this tab: the hero's "Join the waitlist" link goes to
+ * `/#waitlist`, which drops the query string before the form is submitted.
+ */
+function rememberLandingParams(): void {
+  const params = currentLandingParams();
+  if (!params) return;
+  try {
+    sessionStorage.setItem(LANDING_STORE, params.toString());
+  } catch {
+    // Storage blocked: the current URL still works when it has the params.
+  }
+}
+
+function landingParams(): URLSearchParams {
+  const current = currentLandingParams();
+  if (current) return current;
+  try {
+    return new URLSearchParams(sessionStorage.getItem(LANDING_STORE) ?? '');
+  } catch {
+    return new URLSearchParams();
+  }
+}
+
 /** Same shape the API accepts; anything else is dropped so a mangled link cannot fail the signup. */
 const REF_PATTERN = /^[\w-]{6,32}$/;
 
@@ -473,7 +507,7 @@ function readWaitlistAttribution(): {
   ref?: string;
 } {
   if (typeof window === 'undefined') return {};
-  const params = new URLSearchParams(window.location.search);
+  const params = landingParams();
   const tag = (key: string) => {
     const val = params.get(key)?.trim().slice(0, 100);
     return val || undefined;

@@ -47,8 +47,11 @@ and Vercel inlines `NEXT_PUBLIC_API_URL` at build time.
 5. **Merge #185.** The production build picks up the new URLs and forms.
 6. **Check the path:** `curl -s https://ateva.vercel.app/api/platform-health`
    must not say `unavailable`. Join both lists with two addresses you own. In
-   Admin → People both rows show, and the second shows `Referrals: 1` if you
-   joined it through the first one's share link.
+   Admin → People both rows show, and the first shows `Referrals: 1` if you
+   joined the second through the first one's share link. Then send six quick
+   bad-email posts from one network and one from another: only the first
+   network should get 429. The limit is per visitor network (the BFF signs it),
+   not site-wide.
 7. **Stop the API on `vnic1`.** Two APIs on one database both run the crons.
 8. **Turn on the bot check.** Add `ateva.vercel.app` to the Turnstile widget's
    hostnames. Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` on Vercel and redeploy. Then
@@ -93,6 +96,7 @@ People.
   but a sustained one needs the Pro plan. Use the webhook for operator alerts.
 - **Growth loop.** Each signup now gets a share link (`/?ref=<code>`), shown on
   the success screen and in the developer confirmation email. Admin → People
-  shows each row's referral count, and the CSV export includes it, so invite
-  order can favour the people who bring others in. A referral is a count, not a
-  guarantee: one person can make several addresses. Check before rewarding.
+  shows each row's referral count, and the CSV export includes it. The page
+  does not promise anything for referrals. Promising earlier invites to people
+  who refer others is an owner decision: it adds pull, and it also rewards
+  throwaway addresses, so check counts before acting on them.

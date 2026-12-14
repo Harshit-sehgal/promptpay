@@ -495,10 +495,10 @@ export class EmailService {
         ? `${this.webBaseUrl}/?ref=${referralCode}`
         : null;
     const shareText = shareUrl
-      ? `\n\nInvites go out first to people who bring others in. Your share link:\n${shareUrl}`
+      ? `\n\nKnow developers who wait on AI agents? Share your link:\n${shareUrl}`
       : '';
     const shareHtml = shareUrl
-      ? `<p>Invites go out first to people who bring others in. Your share link:<br><a href="${shareUrl}">${shareUrl}</a></p>`
+      ? `<p>Know developers who wait on AI agents? Share your link:<br><a href="${shareUrl}">${shareUrl}</a></p>`
       : '';
     const ctaUrl = isAdvertiser ? `${this.webBaseUrl}/advertisers` : `${this.webBaseUrl}/desktop`;
     const ctaLabel = isAdvertiser ? 'View sponsor details' : 'Explore Ateva';

@@ -199,6 +199,23 @@ describe('WaitlistSignup', () => {
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       expect(sentBody().ref).toBeUndefined();
     } finally {
+      sessionStorage.clear();
+      window.history.replaceState(null, '', prevUrl);
+    }
+  });
+
+  it('keeps the share code after an in-page link drops the query string', async () => {
+    const prevUrl = window.location.href;
+    fetchMock.mockResolvedValue({ ok: true });
+    try {
+      window.history.replaceState(null, '', '/?ref=friendCode01&utm_source=x');
+      render(<WaitlistSignup audience="developer" />);
+      window.history.replaceState(null, '', '/#waitlist');
+      fillAndSubmit('dev@example.com', /join the developer waitlist/i);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentBody()).toMatchObject({ ref: 'friendCode01', utmSource: 'x' });
+    } finally {
+      sessionStorage.clear();
       window.history.replaceState(null, '', prevUrl);
     }
   });
