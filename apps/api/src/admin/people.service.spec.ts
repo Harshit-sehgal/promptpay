@@ -33,6 +33,7 @@ function makeService() {
     findUniqueOrThrow: vi.fn(),
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
+  const waitlistFunnelDaily = { groupBy: vi.fn().mockResolvedValue([]) };
   const device = { groupBy: vi.fn().mockResolvedValue([]) };
   const fraudFlag = { count: vi.fn().mockResolvedValue(0) };
   const personTag = { findMany: vi.fn().mockResolvedValue([]) };
@@ -43,12 +44,14 @@ function makeService() {
   const prisma = {
     user,
     advertiserWaitlist,
+    waitlistFunnelDaily,
     device,
     fraudFlag,
     personTag,
   } as unknown as PrismaService;
   const audit = { log: auditLog, logStrict: auditStrict } as unknown as AuditService;
   return {
+    waitlistFunnelDaily,
     service: new PeopleService(prisma, audit, emailQueue as never),
     user,
     advertiserWaitlist,
@@ -305,7 +308,11 @@ describe('PeopleService', () => {
     it('zero-fills 30 UTC days oldest first and buckets signups', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-10-25T15:30:00Z'));
-      const { service, user, advertiserWaitlist } = makeService();
+      const { service, user, advertiserWaitlist, waitlistFunnelDaily } = makeService();
+      waitlistFunnelDaily.groupBy.mockResolvedValue([
+        { step: 'view', _sum: { count: 40 } },
+        { step: 'start', _sum: { count: 9 } },
+      ]);
       user.groupBy
         .mockResolvedValueOnce([
           { role: 'developer', _count: { _all: 4 } },
@@ -344,6 +351,7 @@ describe('PeopleService', () => {
       expect(s.users.byStatus).toEqual({ active: 4 });
       expect(s.waitlist.byStatus).toEqual({ pending: 0, invited: 2, onboarded: 0, declined: 0 });
       expect(s.waitlist.audiences).toEqual({ developer: 5, advertiser: 3, both: 2 });
+      expect(s.waitlist.funnel30d).toEqual({ views: 40, starts: 9, joined: 1 });
     });
   });
 

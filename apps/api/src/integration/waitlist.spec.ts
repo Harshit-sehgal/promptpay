@@ -67,6 +67,18 @@ describe('Advertiser waitlist (real app, real DB)', () => {
     await app.close();
   });
 
+  it('counts form steps in one row per day and refuses unknown steps', async () => {
+    const event = (step: string) =>
+      request(app.getHttpServer()).post(`${BASE}/event`).send({ step, audience: 'developer' });
+    await prisma.waitlistFunnelDaily.deleteMany();
+    await event('view').expect(200);
+    await event('view').expect(200);
+    await event('other').expect(400);
+    const rows = await prisma.waitlistFunnelDaily.findMany();
+    expect(rows).toEqual([expect.objectContaining({ step: 'view', count: 2 })]);
+    await prisma.waitlistFunnelDaily.deleteMany();
+  });
+
   async function submit(body: Record<string, unknown>): Promise<Response> {
     return request(app.getHttpServer()).post(BASE).send(body);
   }

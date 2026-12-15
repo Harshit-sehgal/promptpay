@@ -12,6 +12,7 @@ import { EmailQueueService } from '../email/email-queue.service';
 import {
   CreateWaitlistDto,
   toWaitlistSourceWhere,
+  type WaitlistEventDto,
   type WaitlistSourceFilter,
 } from './dto/waitlist.dto';
 
@@ -224,6 +225,17 @@ export class WaitlistService {
     });
 
     return { received: true as const, referralCode };
+  }
+
+  /** Add one to today's (UTC) counter for a form step. Stores nothing about the visitor. */
+  async countStep({ step, audience }: WaitlistEventDto): Promise<{ received: true }> {
+    const day = new Date(new Date().toISOString().slice(0, 10));
+    await this.prisma.waitlistFunnelDaily.upsert({
+      where: { day_step_audience: { day, step, audience } },
+      create: { day, step, audience, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+    return { received: true };
   }
 
   /**

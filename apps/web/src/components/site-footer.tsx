@@ -7,6 +7,7 @@ import { openCookieSettings } from '@/components/cookie-consent';
 const PRODUCT_LINKS = [
   ['How it works', '/#how-it-works'],
   ['Privacy', '/#privacy'],
+  ['For developers', '/developers'],
   ['Sponsors', '/#sponsors'],
   ['Desktop widget', '/desktop'],
   ['Pricing', '/pricing'],

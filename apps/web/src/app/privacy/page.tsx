@@ -82,7 +82,7 @@ export default function PrivacyPage() {
   };
 
   return (
-    <LegalDocument title="Privacy policy" lastUpdated="2026-12-14">
+    <LegalDocument title="Privacy policy" lastUpdated="2026-12-15">
       <section className="space-y-4">
         <p>
           Ateva shows one small, clearly labelled sponsored card while your AI coding agent works.
@@ -120,6 +120,11 @@ export default function PrivacyPage() {
               contact page
             </Link>
             .
+          </p>
+          <p>
+            We also count how many times the waitlist form is seen and started each day. These are
+            plain daily totals with no cookie, identifier or IP address attached. To count once per
+            tab, your browser keeps a marker that it clears when you close the tab.
           </p>
           <p>
             Service providers that process this data for us: Cloudflare hosts this site, runs the

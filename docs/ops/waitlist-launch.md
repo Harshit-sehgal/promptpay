@@ -30,8 +30,12 @@ and Vercel inlines `NEXT_PUBLIC_API_URL` at build time.
    for CI to go green.
 2. **Start the API on Contabo** from this branch's head
    (`contabo-api-deployment.md`, Cutover steps 1 to 4). Its entrypoint applies
-   `20261213000000_hot_path_indexes`, `20261213010000_waitlist_attribution` and
-   `20261214000000_waitlist_referrals` to Supabase. All three are additive.
+   `20261213000000_hot_path_indexes`, `20261213010000_waitlist_attribution`,
+   `20261214000000_waitlist_referrals` and `20261215000000_waitlist_funnel` to
+   Supabase. All four are additive. Then make sure you can open Admin → People:
+   sign in with your admin account, or create the first one with
+   `pnpm bootstrap:admin` (it refuses if an admin exists), and turn on
+   two-factor login, which admin changes need.
 3. **Prove the new API accepts the new form.** Expect only "Email must be
    valid":
 
@@ -78,9 +82,27 @@ You can share the link after step 8.
     (`cloudflare-deploy.md`) or a DNS record to the VM plus a Caddyfile host
     change. Update `API_BASE_URL`, `API_INTERNAL_URL` and `NEXT_PUBLIC_API_URL`.
 
+14. **Tell Google about the domain.** Add it in Search Console as a Domain
+    property (verified by a DNS record, no code needed) and submit
+    `https://<domain>/sitemap.xml`. Do this after step 12, so the canonical
+    URLs already name the domain. Redirect `ateva.vercel.app` to it.
+
 Until step 11, people who join see the on-page confirmation and their share
 link, but get no email. Nothing is lost: invites go out later from Admin →
 People.
+
+## Measuring what works
+
+- **Links to post:** developers get `/developers?utm_source=<place>`, sponsors
+  get `/advertisers?utm_source=<place>`. Use a different `utm_source` for each
+  post. Each signup's source is in Admin → People (details and CSV).
+- **Form funnel:** Admin → People shows how often the form was seen, started
+  and joined in the last 30 days. Few seen: post more. Seen but not started:
+  change the page. Started but not joined: the form or bot check is in the way.
+- **Page visits:** Cloudflare Web Analytics, once
+  `NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN` is set. It counts only visitors who
+  accept analytics cookies. Google Analytics is left out on purpose: the
+  product's pitch is privacy.
 
 ## Gaps this list closes, and why
 

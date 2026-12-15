@@ -98,6 +98,17 @@ export class CreateWaitlistDto {
   turnstileToken?: string;
 }
 
+/** Anonymous form step. Fixed values only, so the counter table stays tiny. */
+export class WaitlistEventDto {
+  @ApiProperty({ enum: ['view', 'start'] })
+  @IsIn(['view', 'start'])
+  step!: 'view' | 'start';
+
+  @ApiProperty({ enum: ['advertiser', 'developer'] })
+  @IsIn(['advertiser', 'developer'])
+  audience!: 'advertiser' | 'developer';
+}
+
 export const WAITLIST_SOURCE_FILTERS = [
   'developer',
   'advertiser',

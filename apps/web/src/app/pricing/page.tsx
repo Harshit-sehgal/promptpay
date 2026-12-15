@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 
 export const metadata: Metadata = {
-  title: 'Pricing - Ateva',
+  title: 'Beta pricing for developers and sponsors - Ateva',
   description:
     'Ateva private beta: wait-state verification is free and live advertiser billing and participant payouts are not yet enabled.',
 };

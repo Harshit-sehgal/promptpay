@@ -9,7 +9,7 @@ const APP_DIR = resolve(__dirname);
 const PUBLIC_DIR = resolve(__dirname, '../../public');
 
 /** Route segments that require authentication and must never be indexed. */
-const PRIVATE_PREFIXES = ['/admin', '/advertiser/', '/developer', '/auth', '/api'];
+const PRIVATE_PREFIXES = ['/admin', '/advertiser/', '/developer/', '/auth', '/api'];
 
 /** Every `page.tsx` under app/, as a URL path. */
 function allRoutes(dir = APP_DIR, prefix = ''): string[] {

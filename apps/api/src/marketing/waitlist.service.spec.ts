@@ -59,6 +59,21 @@ const BASE: CreateWaitlistDto = {
 };
 
 describe('WaitlistService', () => {
+  it('counts a form step on the current UTC day', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-15T23:30:00Z') });
+    const upsert = vi.fn();
+    const service = new WaitlistService({ waitlistFunnelDaily: { upsert } } as never, {} as never);
+    await service.countStep({ step: 'view', audience: 'developer' });
+    vi.useRealTimers();
+
+    const key = { day: new Date('2026-12-15T00:00:00Z'), step: 'view', audience: 'developer' };
+    expect(upsert).toHaveBeenCalledWith({
+      where: { day_step_audience: key },
+      create: { ...key, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+  });
+
   it('normalizes email to lowercase and persists consent + pseudonym', async () => {
     const { service, create, auditLog } = makeService();
     create.mockResolvedValue({ id: 'wl-1' });

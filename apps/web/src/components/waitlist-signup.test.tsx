@@ -31,6 +31,21 @@ describe('WaitlistSignup', () => {
     vi.unstubAllGlobals();
   });
 
+  it('counts a started form once per tab, without the typed value', async () => {
+    sessionStorage.clear();
+    const sendBeacon = vi.fn();
+    vi.stubGlobal('navigator', { sendBeacon });
+    render(<WaitlistSignup audience="developer" />);
+    const input = screen.getByLabelText(/^email$/i);
+    fireEvent.input(input, { target: { value: 'a' } });
+    fireEvent.input(input, { target: { value: 'ab' } });
+
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+    expect(sendBeacon.mock.calls[0][0]).toBe('/api/marketing/waitlist/event');
+    const blob = sendBeacon.mock.calls[0][1] as Blob;
+    expect(blob.size).toBe(JSON.stringify({ step: 'start', audience: 'developer' }).length);
+  });
+
   it('asks a developer only for email and consent, and tags the signup', async () => {
     fetchMock.mockResolvedValue({ ok: true });
     render(<WaitlistSignup audience="developer" />);

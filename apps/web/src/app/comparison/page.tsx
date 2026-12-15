@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 
 export const metadata: Metadata = {
-  title: 'Supported tools - Ateva',
+  title: 'Supported AI coding tools: VS Code, Cursor, Claude Code - Ateva',
   description: 'The AI coding tools Ateva works with in the private beta, and what is planned.',
 };
 

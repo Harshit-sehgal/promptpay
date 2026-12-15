@@ -36,6 +36,7 @@ export interface PeopleSummary {
     audiences?: { developer: number; advertiser: number; both: number };
     last7d: number;
     last30d: number;
+    funnel30d?: { views: number; starts: number; joined: number };
   };
   signupsByDay: Array<{ date: string; users: number; waitlist: number }>;
 }

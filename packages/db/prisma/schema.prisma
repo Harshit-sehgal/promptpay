@@ -2108,6 +2108,18 @@ model AdvertiserWaitlist {
   @@map("advertiser_waitlist")
 }
 
+// Anonymous daily counters for the waitlist form: how often it was seen and
+// started. No person, device or IP. Joins are the AdvertiserWaitlist rows.
+model WaitlistFunnelDaily {
+  day      DateTime @db.Date
+  step     String // 'view' | 'start'
+  audience String // 'developer' | 'advertiser'
+  count    Int      @default(0)
+
+  @@id([day, step, audience])
+  @@map("waitlist_funnel_daily")
+}
+
 // ── People CRM: admin notes and tags on registered users and waitlist entries ──
 // `subjectId` points at User.id or AdvertiserWaitlist.id depending on
 // `subjectType`, so there is no foreign key (two targets). Every erasure path

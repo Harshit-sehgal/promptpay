@@ -131,6 +131,7 @@ export class PeopleService {
       waitLast30d,
       userDates,
       waitDates,
+      funnelSteps,
     ] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.user.groupBy({ by: ['role'], _count: { _all: true } }),
@@ -152,8 +153,14 @@ export class PeopleService {
         where: { createdAt: { gte: seriesStart } },
         select: { createdAt: true },
       }),
+      this.prisma.waitlistFunnelDaily.groupBy({
+        by: ['step'],
+        where: { day: { gte: seriesStart } },
+        _sum: { count: true },
+      }),
     ]);
 
+    const funnel = new Map(funnelSteps.map((g) => [g.step, g._sum.count ?? 0]));
     const waitlistByStatus: Record<string, number> = {};
     for (const s of WAITLIST_STATUSES) waitlistByStatus[s] = 0;
     for (const g of waitByStatus) waitlistByStatus[g.status] = g._count._all;
@@ -184,6 +191,12 @@ export class PeopleService {
         },
         last7d: waitLast7d,
         last30d: waitLast30d,
+        // Joined uses the same 30 UTC days as the counters.
+        funnel30d: {
+          views: funnel.get('view') ?? 0,
+          starts: funnel.get('start') ?? 0,
+          joined: waitDates.length,
+        },
       },
       signupsByDay: buildSignupSeries(
         seriesStart,

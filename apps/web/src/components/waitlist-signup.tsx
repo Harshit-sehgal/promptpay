@@ -110,6 +110,24 @@ function failureMessage(status: number | undefined): string {
   return 'We could not add you just now. Please try again in a moment.';
 }
 
+/**
+ * Count a form step once per browser tab, with no identifier. `sendBeacon`
+ * never blocks or fails the form, and an API that lacks the route is ignored.
+ */
+function countStep(step: 'view' | 'start', audience: Audience): void {
+  try {
+    const key = `ateva-waitlist-${step}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    navigator.sendBeacon?.(
+      '/api/marketing/waitlist/event',
+      new Blob([JSON.stringify({ step, audience })], { type: 'application/json' }),
+    );
+  } catch {
+    // Storage blocked: skip the count.
+  }
+}
+
 export function WaitlistSignup({
   audience: initialAudience = 'advertiser',
 }: {
@@ -134,6 +152,7 @@ export function WaitlistSignup({
   const [turnstileToken, setTurnstileToken] = useState('');
   const [needsCheck, setNeedsCheck] = useState(false);
   const statusRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const turnstileRef = useRef<HTMLDivElement>(null);
   const turnstileTs = useRef<Turnstile | null>(null);
   const widgetId = useRef<string | null>(null);
@@ -175,6 +194,19 @@ export function WaitlistSignup({
     if (fromUrl) setAudience(fromUrl);
     rememberLandingParams();
   }, []);
+
+  // The form sits far down the homepage, so count it when it is on screen.
+  useEffect(() => {
+    const el = formRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      countStep('view', audienceFromUrl() ?? initialAudience);
+      observer.disconnect();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [initialAudience]);
 
   /** Change list. The consent text differs per list, so the tick must be given again. */
   const switchTo = (next: Audience) => {
@@ -322,7 +354,13 @@ export function WaitlistSignup({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" aria-label={copy.form}>
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      onInput={() => countStep('start', audience)}
+      className="space-y-4"
+      aria-label={copy.form}
+    >
       <fieldset>
         <legend className="text-surface-700 text-sm font-medium mb-1.5">I’m joining as</legend>
         <div className="grid grid-cols-2 gap-1 rounded-xl border border-surface-200 p-1">

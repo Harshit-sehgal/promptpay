@@ -23,6 +23,23 @@
   stash machinery produced phantom commits); if a commit is made with hooks
   bypassed, run `pnpm lint` + `pnpm typecheck` manually before pushing.
 
+## Resolved 2026-12-15 — waitlist funnel counts, developer page, SEO tags
+
+- **Funnel counts.** `POST /marketing/waitlist/event` adds one to
+  `waitlist_funnel_daily` (migration `20261215000000_waitlist_funnel`), keyed
+  by UTC day, step (`view`, `start`) and audience. No visitor data is stored.
+  The form sends each step once per tab with `sendBeacon`, `view` only when the
+  form is on screen. Admin → People shows seen, started and joined for 30 days.
+- **`/developers`** is the public developer landing page. The session-gated
+  dashboard is `/developer`; `sitemap.test.ts` now tells the two apart.
+- **SEO.** The root layout sets `alternates.canonical: './'`, which resolves to
+  each page's own path without its query string, and leaves the OpenGraph title
+  and description out so each page's own are used. The homepage carries
+  `WebSite` and `Organization` JSON-LD.
+- Verified: full web and API unit suites, `integration/waitlist.spec.ts` and
+  `signup-waitlist.spec.ts` on a fresh Postgres, no migration drift, typecheck,
+  lint, production builds, and a browser check of the tags, layout and events.
+
 ## Resolved 2026-12-15 — waitlist share links, and the real launch order
 
 - **Referral loop.** Every waitlist row gets a 12-character `referralCode`
