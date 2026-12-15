@@ -1152,8 +1152,8 @@ The repository-safe Waves 1–5 foundation from ADR-0008 is now implemented in
 shadow mode. The work is additive and does not change existing wait,
 impression, billing, reward, payout, attestation, or ledger authorization.
 
-- **104 migrations.** This is the current on-disk migration count after the
-  additive `20261213010000_waitlist_attribution` migration
+- **106 migrations.** This is the current on-disk migration count after the
+  additive `20261215000000_waitlist_funnel` migration
   (`20261213000000_hot_path_indexes` had brought it to 103); older dated
   snapshots below retain the counts that were true when they were written.
 
