@@ -1,9 +1,11 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 
 import { Prisma } from '@ateva/db';
+import { payoutMinimumMinor } from '@ateva/shared';
 
 import { AuditService } from '../../audit/audit.service';
 import { PrismaService } from '../../config/prisma.service';
+import { PLATFORM_BUCKETS } from '../../ledger/ledger.constants';
 import { isSerializationError } from './errors';
 
 const EARNINGS_OBLIGATION_STATUSES = ['estimated', 'pending', 'confirmed', 'held'] as const;
@@ -15,11 +17,6 @@ const NONTERMINAL_PAYOUT_STATUSES = [
   'processing',
 ] as const;
 const CAMPAIGN_OBLIGATION_STATUSES = ['submitted', 'approved', 'active', 'paused'] as const;
-
-/** Maximum total earnings (per currency, in minor units) that can be forfeited
- *  during account deletion. Matches the payout minimum — if the user can't
- *  withdraw it, they should be able to forfeit it for GDPR erasure. */
-const FORFEIT_THRESHOLD_MINOR = 1000;
 
 export interface EraseAccountOptions {
   forfeitBalance?: boolean;
@@ -170,9 +167,14 @@ function eraseAccountIdentityOnce(
         },
       });
       await Promise.all([
-        tx.waitStateEvent.updateMany({ where: { userId }, data: { ipHash: null } }),
+        tx.waitStateEvent.updateMany({
+          where: { userId },
+          data: { ipHash: null, falsePositiveNote: null },
+        }),
         tx.adImpression.updateMany({ where: { userId }, data: { ipHash: null } }),
         tx.adClick.updateMany({ where: { userId }, data: { ipHash: null } }),
+        tx.adReport.updateMany({ where: { userId }, data: { details: null } }),
+        tx.emailQueue.deleteMany({ where: { to: user.email } }),
       ]);
 
       if (advertiser) {
@@ -239,6 +241,14 @@ function eraseAccountIdentityOnce(
         where: { targetId: { in: auditIdentities } },
         data: auditScrub,
       });
+      await tx.auditOutbox.updateMany({
+        where: { actorId: { in: auditIdentities } },
+        data: auditScrub,
+      });
+      await tx.auditOutbox.updateMany({
+        where: { targetId: { in: auditIdentities } },
+        data: auditScrub,
+      });
 
       await tx.user.update({
         where: { id: userId },
@@ -272,7 +282,7 @@ function eraseAccountIdentityOnce(
             action: auditEntry.action ?? 'delete_account',
             targetType: 'user',
             targetId: userId,
-            beforeSnap: { priorEmail: user.email, status: user.status },
+            beforeSnap: { status: user.status, emailErased: true },
           },
           tx,
         );
@@ -289,23 +299,15 @@ async function assertNoFinancialErasureObligations(
   userId: string,
   options: EraseAccountOptions = {},
 ): Promise<void> {
-  const [earnings, recoveryDebit, recoveryCase, payout, advertiser] = await Promise.all([
-    tx.earningsLedger.aggregate({
+  const [earningsRows, recoveryCase, payout, advertiser] = await Promise.all([
+    tx.earningsLedger.groupBy({
+      by: ['currency', 'entryType', 'status'],
       where: {
         userId,
-        entryType: 'credit',
         status: { in: [...EARNINGS_OBLIGATION_STATUSES] },
+        entryType: { in: ['credit', 'debit'] },
       },
       _sum: { amountMinor: true },
-    }),
-    tx.earningsLedger.findFirst({
-      where: {
-        userId,
-        entryType: 'debit',
-        status: { notIn: ['reversed', 'void'] },
-        amountMinor: { gt: 0 },
-      },
-      select: { id: true },
     }),
     tx.recoveryDebtCase.findFirst({
       where: { userId, status: { in: ['open', 'in_collections'] } },
@@ -318,78 +320,33 @@ async function assertNoFinancialErasureObligations(
     tx.advertiser.findUnique({ where: { userId }, select: { id: true } }),
   ]);
 
-  const totalEarnings = BigInt(earnings._sum.amountMinor ?? 0n);
-
-  if (totalEarnings > 0n) {
-    if (options.forfeitBalance) {
-      // Only allow forfeiting when the total is below the payout minimum —
-      // if the user can withdraw it, they should, not forfeit it.
-      if (totalEarnings > FORFEIT_THRESHOLD_MINOR) {
-        throw new ConflictException(
-          `Cannot forfeit balance: total earnings (${totalEarnings} minor units) exceed the forfeit threshold (${FORFEIT_THRESHOLD_MINOR}). Withdraw available funds first.`,
-        );
+  const unwithdrawnCredits = new Map<string, bigint>();
+  const confirmedDebits = new Map<string, bigint>();
+  const confirmedCredits = new Map<string, bigint>();
+  for (const row of earningsRows) {
+    const currency = (row.currency ?? 'USD').toUpperCase();
+    const amount = BigInt(row._sum.amountMinor ?? 0n);
+    if (amount <= 0n) continue;
+    if (row.entryType === 'debit') {
+      if (row.status === 'confirmed') {
+        confirmedDebits.set(currency, (confirmedDebits.get(currency) ?? 0n) + amount);
       }
-      // Reverse all remaining credit earnings as forfeited. This zeroes the
-      // balance so the preflight passes. The reversed entries remain in the
-      // ledger as an audit trail.
-      //
-      // write matching forfeit credits to the platform cash bucket
-      // so the global split-conservation invariant stays balanced:
-      //   advertiser_spend = netEarnings + netPlatform + netReserve + netCash.
-      // Without this, flipping developer credits to 'reversed' (removed from
-      // netEarnings) while the platform_fee and fraud_reserve from those same
-      // ads stay confirmed produces a permanent discrepancy flagged by the
-      // money-integrity reconciliation cron. The forfeit amount is always
-      // sub-threshold (≤FORFEIT_THRESHOLD_MINOR, ~$10), so money at risk is
-      // small, but the integrity-report noise creates operator desensitization.
-      //
-      // Aggregate before flipping so the currency breakdown reflects the rows
-      // we are about to reverse; then flip; then write the cash credits from
-      // the pre-flip snapshot. All inside the same $transaction.
-      const forfeitByCurrencyPreFlip = await tx.earningsLedger.groupBy({
-        by: ['currency'],
-        where: {
-          userId,
-          entryType: 'credit',
-          status: { in: [...EARNINGS_OBLIGATION_STATUSES] },
-        },
-        _sum: { amountMinor: true },
-      });
-      await tx.earningsLedger.updateMany({
-        where: {
-          userId,
-          entryType: 'credit',
-          status: { in: [...EARNINGS_OBLIGATION_STATUSES] },
-        },
-        data: {
-          status: 'reversed',
-        },
-      });
-      for (const row of forfeitByCurrencyPreFlip.filter(
-        (r) => BigInt(r._sum.amountMinor ?? 0n) > 0n,
-      )) {
-        const currency = row.currency ?? 'USD';
-        const amount = BigInt(row._sum.amountMinor ?? 0n);
-        await tx.platformLedger.create({
-          data: {
-            entryType: 'credit',
-            status: 'confirmed',
-            amountMinor: amount,
-            currency,
-            bucket: 'cash',
-            referenceId: userId,
-            idempotencyKey: `gdpr-forfeit-${userId}-${currency}`,
-            description: `GDPR erasure forfeited developer balance for ${userId} (${currency})`,
-          },
-        });
-      }
-    } else {
-      throw new ConflictException(
-        'Account deletion is blocked while estimated, pending, confirmed, or held earnings remain. Withdraw available funds and resolve pending or held earnings first, or set forfeitBalance=true to forfeit sub-threshold earnings below the payout minimum.',
-      );
+      continue;
+    }
+    unwithdrawnCredits.set(currency, (unwithdrawnCredits.get(currency) ?? 0n) + amount);
+    if (row.status === 'confirmed') {
+      confirmedCredits.set(currency, (confirmedCredits.get(currency) ?? 0n) + amount);
     }
   }
-  if (recoveryDebit || recoveryCase) {
+
+  let hasNetRecoveryDebt = false;
+  for (const [currency, debitTotal] of confirmedDebits) {
+    if (debitTotal > (confirmedCredits.get(currency) ?? 0n)) {
+      hasNetRecoveryDebt = true;
+      break;
+    }
+  }
+  if (hasNetRecoveryDebt || recoveryCase) {
     throw new ConflictException(
       'Account deletion is blocked while recovery debt or an open collections case remains. Resolve the outstanding balance with support first.',
     );
@@ -399,46 +356,115 @@ async function assertNoFinancialErasureObligations(
       `Account deletion is blocked while payout ${payout.id} is ${payout.status}. Wait for it to settle or cancel it first.`,
     );
   }
-  if (!advertiser) return;
 
-  const [ledgerRows, pendingRefund, heldFunds, campaign] = await Promise.all([
-    tx.advertiserLedger.groupBy({
-      by: ['currency', 'entryType'],
+  // Advertiser balance/campaign preflight must be checked BEFORE forfeiting
+  // any sub-threshold developer earnings so rejected erasures never mutate.
+  if (advertiser) {
+    const [ledgerRows, pendingRefund, heldFunds, campaign] = await Promise.all([
+      tx.advertiserLedger.groupBy({
+        by: ['currency', 'entryType'],
+        where: {
+          advertiserId: advertiser.id,
+          status: 'confirmed',
+          entryType: { in: ['credit', 'debit', 'refund', 'reversal'] },
+        },
+        _sum: { amountMinor: true },
+      }),
+      tx.advertiserLedger.findFirst({
+        where: { advertiserId: advertiser.id, entryType: 'refund', status: 'pending' },
+        select: { id: true },
+      }),
+      tx.advertiserLedger.findFirst({
+        where: {
+          advertiserId: advertiser.id,
+          entryType: { in: ['credit', 'hold'] },
+          status: 'held',
+        },
+        select: { id: true },
+      }),
+      tx.campaign.findFirst({
+        where: { advertiserId: advertiser.id, status: { in: [...CAMPAIGN_OBLIGATION_STATUSES] } },
+        select: { id: true, status: true },
+      }),
+    ]);
+
+    const balances = new Map<string, bigint>();
+    for (const row of ledgerRows) {
+      const amount = BigInt(row._sum.amountMinor ?? 0);
+      const signed = row.entryType === 'credit' || row.entryType === 'reversal' ? amount : -amount;
+      balances.set(row.currency, (balances.get(row.currency) ?? 0n) + signed);
+    }
+    if ([...balances.values()].some((amount) => amount !== 0n) || pendingRefund || heldFunds) {
+      throw new ConflictException(
+        'Account deletion is blocked while funded balance, an outstanding deficit, a pending refund, or disputed funds remain. Withdraw/refund and reconcile the balance first.',
+      );
+    }
+    if (campaign) {
+      throw new ConflictException(
+        `Account deletion is blocked while campaign ${campaign.id} is ${campaign.status}. Pause/archive it and complete any refund obligation first.`,
+      );
+    }
+  }
+
+  // Net earnings per currency (unwithdrawn credits minus confirmed offset debits).
+  const netForfeitByCurrency = new Map<string, bigint>();
+  let totalNetEarnings = 0n;
+  for (const [currency, creditTotal] of unwithdrawnCredits) {
+    const net = creditTotal - (confirmedDebits.get(currency) ?? 0n);
+    if (net > 0n) {
+      netForfeitByCurrency.set(currency, net);
+      totalNetEarnings += net;
+    }
+  }
+
+  if (totalNetEarnings > 0n) {
+    if (!options.forfeitBalance) {
+      throw new ConflictException(
+        'Account deletion is blocked while estimated, pending, confirmed, or held earnings remain. Withdraw available funds and resolve pending or held earnings first, or set forfeitBalance=true to forfeit sub-threshold earnings below the payout minimum.',
+      );
+    }
+    for (const [currency, amount] of netForfeitByCurrency) {
+      const threshold = BigInt(payoutMinimumMinor(currency));
+      if (amount > threshold) {
+        throw new ConflictException(
+          `Cannot forfeit balance: total ${currency} earnings (${amount} minor units) exceed the forfeit threshold (${threshold}). Withdraw available funds first.`,
+        );
+      }
+    }
+
+    await tx.earningsLedger.updateMany({
       where: {
-        advertiserId: advertiser.id,
-        status: 'confirmed',
-        entryType: { in: ['credit', 'debit', 'refund'] },
+        userId,
+        entryType: 'credit',
+        status: { in: [...EARNINGS_OBLIGATION_STATUSES] },
       },
-      _sum: { amountMinor: true },
-    }),
-    tx.advertiserLedger.findFirst({
-      where: { advertiserId: advertiser.id, entryType: 'refund', status: 'pending' },
-      select: { id: true },
-    }),
-    tx.advertiserLedger.findFirst({
-      where: { advertiserId: advertiser.id, entryType: 'credit', status: 'held' },
-      select: { id: true },
-    }),
-    tx.campaign.findFirst({
-      where: { advertiserId: advertiser.id, status: { in: [...CAMPAIGN_OBLIGATION_STATUSES] } },
-      select: { id: true, status: true },
-    }),
-  ]);
-
-  const balances = new Map<string, bigint>();
-  for (const row of ledgerRows) {
-    const amount = BigInt(row._sum.amountMinor ?? 0);
-    const signed = row.entryType === 'credit' ? amount : -amount;
-    balances.set(row.currency, (balances.get(row.currency) ?? 0n) + signed);
-  }
-  if ([...balances.values()].some((amount) => amount !== 0n) || pendingRefund || heldFunds) {
-    throw new ConflictException(
-      'Account deletion is blocked while funded balance, an outstanding deficit, a pending refund, or disputed funds remain. Withdraw/refund and reconcile the balance first.',
-    );
-  }
-  if (campaign) {
-    throw new ConflictException(
-      `Account deletion is blocked while campaign ${campaign.id} is ${campaign.status}. Pause/archive it and complete any refund obligation first.`,
-    );
+      data: {
+        status: 'reversed',
+        description: 'Forfeited: GDPR account erasure',
+      },
+    });
+    const hasConfirmedDebit = [...confirmedDebits.values()].some((v) => v > 0n);
+    if (hasConfirmedDebit) {
+      // Offset debits were already subtracted from `netForfeitByCurrency`;
+      // retire them to `void` so no stranded negative developer balance stays behind.
+      await tx.earningsLedger.updateMany({
+        where: { userId, entryType: 'debit', status: 'confirmed' },
+        data: { status: 'void' },
+      });
+    }
+    for (const [currency, amount] of netForfeitByCurrency) {
+      await tx.platformLedger.create({
+        data: {
+          entryType: 'credit',
+          status: 'confirmed',
+          amountMinor: amount,
+          currency,
+          bucket: PLATFORM_BUCKETS.FRAUD_RESERVE,
+          referenceId: userId,
+          idempotencyKey: `gdpr-forfeit-${userId}-${currency}`,
+          description: `GDPR erasure forfeited developer balance for ${userId} (${currency})`,
+        },
+      });
+    }
   }
 }

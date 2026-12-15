@@ -77,11 +77,11 @@ export class AuthSessionTrait {
           aud: [audience, 'access'],
           mfaAt,
         } as AccessTokenPayload,
-        { expiresIn: this.accessTtl },
+        { expiresIn: this.accessTtl, ...this.primaryKeyIdOption() },
       ),
       this.jwt.signAsync(
         { sub: userId, role, family, jti, iss: issuer, aud: [audience, 'refresh'], mfaAt },
-        { expiresIn: this.refreshTtl },
+        { expiresIn: this.refreshTtl, ...this.primaryKeyIdOption() },
       ),
     ]);
     // Store session with token family for rotation tracking
@@ -126,14 +126,15 @@ export class AuthSessionTrait {
   async logoutByRefreshToken(refreshToken: string) {
     let payload: { sub?: string; jti?: string; aud?: string | string[] };
     try {
-      payload = await this.jwt.verifyAsync(refreshToken, {
-        secret: this.publicKey,
-        algorithms: ['RS256'],
-        issuer: this.config.get<string>('JWT_ISSUER', 'ateva'),
-        audience: this.config.get<string>('JWT_AUDIENCE', 'ateva-client'),
-        // Expiration is enforced: a stale or expired refresh token cannot be
-        // used to perform a logout, matching the refresh endpoint's contract.
-      });
+      payload = await this.verifyAuthJwt<{ sub?: string; jti?: string; aud?: string | string[] }>(
+        refreshToken,
+        {
+          issuer: this.config.get<string>('JWT_ISSUER', 'ateva'),
+          audience: this.config.get<string>('JWT_AUDIENCE', 'ateva-client'),
+          // Expiration is enforced: a stale or expired refresh token cannot be
+          // used to perform a logout, matching the refresh endpoint's contract.
+        },
+      );
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }

@@ -88,15 +88,122 @@ const REVIEWED_PACKAGE_LICENSES = new Map([
   ],
 ]);
 
+function tokenizeSpdx(expression) {
+  const tokens = [];
+  let i = 0;
+  let atomParts = [];
+
+  const flushAtom = () => {
+    const atom = atomParts.join(' ').trim();
+    if (atom) tokens.push({ type: 'atom', value: atom });
+    atomParts = [];
+  };
+
+  while (i < expression.length) {
+    const ch = expression[i];
+    if (ch === '(' || ch === ')') {
+      flushAtom();
+      tokens.push({ type: ch === '(' ? 'lparen' : 'rparen' });
+      i += 1;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    let start = i;
+    while (i < expression.length && !/[\s()]/.test(expression[i])) {
+      i += 1;
+    }
+    const word = expression.slice(start, i);
+    const upper = word.toUpperCase();
+    if (upper === 'AND' || upper === 'OR') {
+      flushAtom();
+      tokens.push({ type: upper.toLowerCase() });
+    } else {
+      atomParts.push(word);
+    }
+  }
+  flushAtom();
+  return tokens;
+}
+
+function classifyAtom(atom) {
+  if (DENY.some((re) => re.test(atom))) return 'denied';
+  if (ACCEPTED.some((re) => re.test(atom))) return 'accepted';
+  return 'review';
+}
+
+function combineOr(a, b) {
+  if (a === 'accepted' || b === 'accepted') return 'accepted';
+  if (a === 'review' || b === 'review') return 'review';
+  return 'denied';
+}
+
+function combineAnd(a, b) {
+  if (a === 'denied' || b === 'denied') return 'denied';
+  if (a === 'review' || b === 'review') return 'review';
+  return 'accepted';
+}
+
 export function classify(license) {
   if (!license || license === 'Unknown') return 'unknown';
-  const parts = license
-    .split(/\s+(OR|AND)\s+/i)
-    .map((s) => s.replace(/[()]/g, '').trim())
-    .filter(Boolean);
-  if (parts.some((p) => DENY.some((re) => re.test(p)))) return 'denied';
-  if (parts.some((p) => ACCEPTED.some((re) => re.test(p)))) return 'accepted';
-  return 'review'; // known license string we haven't explicitly catalogued
+  const tokens = tokenizeSpdx(license);
+  if (tokens.length === 0) return 'unknown';
+
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const parsePrimary = () => {
+    const tok = peek();
+    if (!tok) return null;
+    if (tok.type === 'lparen') {
+      consume();
+      const inner = parseOr();
+      if (!inner || peek()?.type !== 'rparen') return null;
+      consume();
+      return inner;
+    }
+    if (tok.type === 'atom') {
+      consume();
+      return classifyAtom(tok.value);
+    }
+    return null;
+  };
+
+  const parseAnd = () => {
+    let left = parsePrimary();
+    if (!left) return null;
+    while (peek()?.type === 'and') {
+      consume();
+      const right = parsePrimary();
+      if (!right) return null;
+      left = combineAnd(left, right);
+    }
+    return left;
+  };
+
+  const parseOr = () => {
+    let left = parseAnd();
+    if (!left) return null;
+    while (peek()?.type === 'or') {
+      consume();
+      const right = parseAnd();
+      if (!right) return null;
+      left = combineOr(left, right);
+    }
+    return left;
+  };
+
+  const result = parseOr();
+  if (result && pos === tokens.length) return result;
+
+  // Fail closed on malformed/unbalanced expressions, preserving denied signal.
+  const hasDenied = tokens.some(
+    (t) => t.type === 'atom' && classifyAtom(t.value) === 'denied',
+  );
+  return hasDenied ? 'denied' : 'review';
 }
 
 export function evaluateLicenseInventory(json) {
@@ -109,18 +216,21 @@ export function evaluateLicenseInventory(json) {
     const bucket = classify(license);
     summary[license] = (summary[license] || 0) + pkgs.length;
     for (const p of pkgs) {
-      const entry = { license, name: p.name, version: p.versions?.[0] };
-      if (bucket === 'denied') {
-        offenders.push(entry);
-        continue;
-      }
-      if (bucket !== 'unknown' && bucket !== 'review') continue;
+      const versions = Array.isArray(p.versions) && p.versions.length > 0 ? p.versions : [undefined];
+      for (const version of versions) {
+        const entry = { license, name: p.name, version };
+        if (bucket === 'denied') {
+          offenders.push(entry);
+          continue;
+        }
+        if (bucket !== 'unknown' && bucket !== 'review') continue;
 
-      const reviewed = REVIEWED_PACKAGE_LICENSES.get(`${entry.name}@${entry.version}`);
-      if (reviewed?.reportedLicense === entry.license) {
-        reviewedOverrides.push({ ...entry, ...reviewed });
-      } else {
-        unresolvedReviews.push(entry);
+        const reviewed = REVIEWED_PACKAGE_LICENSES.get(`${entry.name}@${entry.version}`);
+        if (reviewed?.reportedLicense === entry.license) {
+          reviewedOverrides.push({ ...entry, ...reviewed });
+        } else {
+          unresolvedReviews.push(entry);
+        }
       }
     }
   }

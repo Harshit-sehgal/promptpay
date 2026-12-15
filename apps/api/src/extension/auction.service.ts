@@ -142,15 +142,12 @@ export class AuctionService {
       campaignDayCounts.set(imp.campaignId, (campaignDayCounts.get(imp.campaignId) ?? 0) + 1);
     }
 
-    // Build the where clause with as many filters as possible BEFORE the
-    // candidate limit so eligible campaigns are not excluded by an arbitrary
-    // take cap. Category filtering, frequency-de-dup, and the active-status
-    // gate all go into the query. Budget, country targeting, and per-campaign
-    // frequency caps are applied post-query.
+    // Build the where clause with category filters BEFORE candidate fetch.
+    // Frequency caps are enforced per campaign via `isUnderFrequencyCap`
+    // (`frequencyCapPerHour` / `frequencyCapPerDay`) rather than hard-banning
+    // any campaign seen in the last hour.
     const campaignWhere: Prisma.CampaignWhereInput = {
       status: 'active',
-      // Frequency cap: don't show same campaign within the hour
-      id: { notIn: await this.recentBillableCampaignIds(userId, oneHourAgo) },
     };
     // Category filter: exclude blocked categories in the DB query itself
     if (effectiveBlocked.length > 0) {
@@ -256,14 +253,6 @@ export class AuctionService {
     });
 
     return eligible as AuctionCampaign[];
-  }
-
-  private async recentBillableCampaignIds(userId: string, oneHourAgo: Date): Promise<string[]> {
-    const recent = await this.prisma.adImpression.findMany({
-      where: { userId, isBillable: true, createdAt: { gte: oneHourAgo } },
-      select: { campaignId: true },
-    });
-    return [...new Set(recent.map((i: { campaignId: string }) => i.campaignId))];
   }
 
   /**

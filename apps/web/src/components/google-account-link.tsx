@@ -107,6 +107,24 @@ export function GoogleAccountLink({ initiallyLinked = false }: GoogleAccountLink
       googleInitialized.current = true;
     };
 
+    if (window.google?.accounts?.id) {
+      initializeGoogle();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
+    if (existingScript) {
+      existingScript.addEventListener('load', initializeGoogle);
+      return () => {
+        cancelled = true;
+        existingScript.removeEventListener('load', initializeGoogle);
+      };
+    }
+
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
@@ -144,11 +162,7 @@ export function GoogleAccountLink({ initiallyLinked = false }: GoogleAccountLink
                 disabled={busy}
                 className="w-full px-4 py-3 text-sm"
               />
-              <div
-                ref={buttonRef}
-                className="min-h-[44px] w-full"
-                aria-label="Link Google account"
-              />
+              <div ref={buttonRef} className="min-h-[44px] w-full" />
             </div>
           ) : (
             <p className="text-sm text-[var(--copy)]">Google linking is currently unavailable.</p>
@@ -160,12 +174,14 @@ export function GoogleAccountLink({ initiallyLinked = false }: GoogleAccountLink
               </Notice>
             </div>
           )}
-          {success && (
-            <div className="mt-4">
-              <Notice tone="ok">{success}</Notice>
-            </div>
-          )}
         </>
+      )}
+      {success && (
+        <div className="mt-4">
+          <Notice tone="ok" role="status">
+            {success}
+          </Notice>
+        </div>
       )}
     </Panel>
   );

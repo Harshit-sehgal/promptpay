@@ -194,6 +194,7 @@ export class AttentionStateMachine {
         this.transition('foreground_not_visible', reason);
         return;
       }
+      this.removeFromWaiting();
     } else if (this.ownsAttention) {
       this.releaseOwner();
     } else {
@@ -261,20 +262,25 @@ export class AttentionStateMachine {
    */
   private promoteNext(): void {
     const list = AttentionStateMachine.waiting.get(this.installationId) ?? [];
+    const remaining: AttentionStateMachine[] = [];
+    let candidateToPromote: AttentionStateMachine | undefined;
     for (const candidate of list) {
-      if (candidate.disposed) continue;
+      if (candidate.disposed || candidate.ownsAttention) continue;
       if (
-        !candidate.ownsAttention &&
+        !candidateToPromote &&
         candidate.focused &&
         candidate.surfaceVisible &&
         !candidate.locked &&
         candidate.connected
       ) {
-        candidate.recompute('promotion');
-        return;
+        candidateToPromote = candidate;
+        continue;
       }
+      remaining.push(candidate);
     }
-    AttentionStateMachine.waiting.delete(this.installationId);
+    if (remaining.length) AttentionStateMachine.waiting.set(this.installationId, remaining);
+    else AttentionStateMachine.waiting.delete(this.installationId);
+    candidateToPromote?.recompute('promotion');
   }
 
   private transition(current: AttentionState, reason: AttentionStateChangeReason): void {

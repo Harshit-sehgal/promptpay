@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 
-import { AdminMfaStepUpGuard } from './admin-mfa-step-up.guard';
+import { AdminMfaStepUpGuard, RequireAdminMfa } from './admin-mfa-step-up.guard';
 
-function context(req: Record<string, unknown>): ExecutionContext {
+function context(req: Record<string, unknown>, handler?: object, cls?: object): ExecutionContext {
   return {
     switchToHttp: () => ({ getRequest: () => req }),
+    ...(handler ? { getHandler: () => handler } : {}),
+    ...(cls ? { getClass: () => cls } : {}),
   } as unknown as ExecutionContext;
 }
 
@@ -42,5 +44,53 @@ describe('AdminMfaStepUpGuard', () => {
     const user = { role: 'admin', twoFactorEnabled: false };
     expect(guard().canActivate(context({ method: 'GET', user }))).toBe(true);
     expect(guard('test').canActivate(context({ method: 'POST', user }))).toBe(true);
+  });
+
+  it('requires recent MFA for support mutating requests in production', () => {
+    const okUser = {
+      role: 'support',
+      twoFactorEnabled: true,
+      mfaAt: Math.floor(Date.now() / 1000),
+    };
+    expect(guard().canActivate(context({ method: 'POST', user: okUser }))).toBe(true);
+
+    expect(() =>
+      guard().canActivate(
+        context({ method: 'POST', user: { role: 'support', twoFactorEnabled: false } }),
+      ),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('requires recent MFA on @RequireAdminMfa() GET handlers in production', () => {
+    class DummyController {
+      export() {
+        return true;
+      }
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(DummyController.prototype, 'export')!;
+    RequireAdminMfa()(DummyController.prototype, 'export', descriptor);
+    const handler = DummyController.prototype.export;
+    expect(() =>
+      guard().canActivate(
+        context(
+          { method: 'GET', user: { role: 'admin', twoFactorEnabled: false } },
+          handler,
+          DummyController,
+        ),
+      ),
+    ).toThrow(ForbiddenException);
+
+    expect(
+      guard().canActivate(
+        context(
+          {
+            method: 'GET',
+            user: { role: 'admin', twoFactorEnabled: true, mfaAt: Math.floor(Date.now() / 1000) },
+          },
+          handler,
+          DummyController,
+        ),
+      ),
+    ).toBe(true);
   });
 });

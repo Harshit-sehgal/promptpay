@@ -1,17 +1,33 @@
 import chalk from 'chalk';
 import * as fs from 'fs';
+import * as path from 'path';
 
 import { WaitAttestationFlow } from '@ateva/shared';
 
 import { runAdFlow } from '../lib/ad-flow';
-import { ApiClient } from '../lib/api-client';
+import { type Ad, ApiClient } from '../lib/api-client';
 import { getCredentials } from '../lib/credentials';
 import { printSandboxBanner } from '../lib/environment-label';
 import { getErrorCode, getErrorMessage, getErrorStatus } from '../lib/errors';
 import { canPresentTo } from '../lib/presentation-context';
 import { createCliWaitAssertionProvider } from '../lib/wait-attestation-provider';
 
-const STATE_FILE = `${process.cwd()}/.ateva-wait`;
+function renderTerminalAd(ad: Ad): boolean {
+  if (!canPresentTo(process.stdout)) return false;
+  const label = ad.label?.trim() || 'Sponsored';
+  const domain = ad.displayDomain?.trim();
+  const lines = [
+    chalk.dim(`[${label}] `) + chalk.bold(ad.title) + (domain ? chalk.dim(` (${domain})`) : ''),
+    chalk.dim(`  ${ad.message}`),
+    ...(ad.ctaText && ad.destinationUrl
+      ? [chalk.dim(`  ${ad.ctaText}: ${ad.destinationUrl}`)]
+      : []),
+  ];
+  for (const line of lines) {
+    console.log(line);
+  }
+  return true;
+}
 
 interface WaitState {
   startTime: number;
@@ -52,79 +68,85 @@ export async function runWatch(opts: { once?: boolean; ads?: boolean }) {
     );
   }
 
+  const stateFile = path.join(process.cwd(), '.ateva-wait');
   await printSandboxBanner(api);
-  console.log(chalk.cyan('Ateva watch') + chalk.dim(` — watching ${STATE_FILE}`));
+  console.log(chalk.cyan('Ateva watch') + chalk.dim(` - watching ${stateFile}`));
   console.log(chalk.dim('Press Ctrl+C to stop.'));
 
   let lastState: WaitState | null = null;
   let activeWaitStateId: string | null = null;
   let activeStartTime: number | null = null;
-  // A-040: Ad flow uses the tested runAdFlow() helper. Since the wait-state
-  // duration is unknown until the marker file is removed/emptied, we split:
-  //   - poll() runs requestAd + recordAdRendered (first half of runAdFlow)
-  //   - endActiveWait() calls recordImpressionQualified (second half) using
-  //     the total elapsed duration, matching runAdFlow's qualify logic.
-  // We track the impressionToken here so the qualify call in endActiveWait
-  // can reference the same impression.
   let activeImpressionToken: string | null = null;
+  let endInFlight: Promise<void> | null = null;
 
   /** End the current active wait state and reset tracking. Shared by both
    *  the file-empty and ENOENT paths — ensures the wait-end logic lives in
    *  one place rather than being duplicated across try/catch branches. */
   const endActiveWait = async () => {
+    if (endInFlight) {
+      await endInFlight;
+      return;
+    }
     if (!activeWaitStateId || activeStartTime === null) return;
-    const durationMs = Date.now() - activeStartTime;
-    const durationSeconds = Math.floor(durationMs / 1000);
-    console.log(
-      chalk.dim(`[wait-end] ${activeWaitStateId} — ${durationMs}ms (${durationSeconds}s)`),
-    );
-
-    try {
-      await api.endWaitState({ waitStateId: activeWaitStateId, durationSeconds });
-    } catch (err: unknown) {
-      console.error(chalk.red(`end wait-state error: ${getErrorMessage(err)}`));
-    }
-
-    // The assertion is consumed after the server-recorded end and before
-    // qualification, so neither CPM nor CPC can reach a money path without
-    // the provider's single-use proof.
-    let attestationConsumed = false;
-    try {
-      await attestation.consume(activeWaitStateId);
-      attestationConsumed = true;
-    } catch (err: unknown) {
-      console.error(chalk.red(`wait attestation error: ${getErrorMessage(err)}`));
-    }
-
-    // A-040: Qualify the impression via runAdFlow's logic if the wait state
-    // lasted long enough.  We preserve the original order (endWaitState first,
-    // qualify second) to minimize behavioral changes from the refactoring.
-    if (activeImpressionToken && durationMs >= 5000 && attestationConsumed) {
-      try {
-        await api.recordImpressionQualified({
-          impressionToken: activeImpressionToken,
-          qualifiedAt: new Date().toISOString(),
-          visibleDurationMs: durationMs,
-          idempotencyKey: `imp-${activeImpressionToken}`,
-        });
-      } catch (err: unknown) {
-        console.error(chalk.red(`ad qualify error: ${getErrorMessage(err)}`));
-      }
-    } else if (activeImpressionToken && durationMs >= 5000) {
-      console.warn(
-        chalk.yellow('Skipping ad qualification: independent wait attestation was not consumed.'),
-      );
-    }
-
+    const waitStateId = activeWaitStateId;
+    const startTime = activeStartTime;
+    const impressionToken = activeImpressionToken;
     activeWaitStateId = null;
     activeStartTime = null;
     activeImpressionToken = null;
     lastState = null;
+
+    endInFlight = (async () => {
+      const durationMs = Math.max(0, Date.now() - startTime);
+      const durationSeconds = Math.floor(durationMs / 1000);
+      console.log(chalk.dim(`[wait-end] ${waitStateId} - ${durationMs}ms (${durationSeconds}s)`));
+
+      try {
+        await api.endWaitState({ waitStateId, durationSeconds });
+      } catch (err: unknown) {
+        console.error(chalk.red(`end wait-state error: ${getErrorMessage(err)}`));
+      }
+
+      // The assertion is consumed after the server-recorded end and before
+      // qualification, so neither CPM nor CPC can reach a money path without
+      // the provider's single-use proof.
+      let attestationConsumed = false;
+      try {
+        await attestation.consume(waitStateId);
+        attestationConsumed = true;
+      } catch (err: unknown) {
+        console.error(chalk.red(`wait attestation error: ${getErrorMessage(err)}`));
+      }
+
+      // A-040: Qualify the impression via runAdFlow's logic if the wait state
+      // lasted long enough. We preserve the original order (endWaitState first,
+      // qualify second) to minimize behavioral changes from the refactoring.
+      if (impressionToken && durationMs >= 5000 && attestationConsumed) {
+        try {
+          await api.recordImpressionQualified({
+            impressionToken,
+            qualifiedAt: new Date().toISOString(),
+            visibleDurationMs: durationMs,
+            idempotencyKey: `imp-${impressionToken}`,
+          });
+        } catch (err: unknown) {
+          console.error(chalk.red(`ad qualify error: ${getErrorMessage(err)}`));
+        }
+      } else if (impressionToken && durationMs >= 5000) {
+        console.warn(
+          chalk.yellow('Skipping ad qualification: independent wait attestation was not consumed.'),
+        );
+      }
+    })().finally(() => {
+      endInFlight = null;
+    });
+
+    await endInFlight;
   };
 
   const poll = async () => {
     try {
-      const raw = fs.readFileSync(STATE_FILE, 'utf-8').trim();
+      const raw = fs.readFileSync(stateFile, 'utf-8').trim();
 
       // ── Wait state ended (file removed/emptied) ──
       if (!raw) {
@@ -154,10 +176,14 @@ export async function runWatch(opts: { once?: boolean; ads?: boolean }) {
         return;
       }
 
+      if (activeWaitStateId) {
+        await endActiveWait();
+      }
+
       const durationMs = Date.now() - state.startTime;
       if (durationMs < 1000) return;
 
-      console.log(chalk.dim(`[wait] ${state.tool} — ${durationMs}ms`));
+      console.log(chalk.dim(`[wait] ${state.tool} - ${durationMs}ms`));
 
       // Generate a stable waitStateId for this wait period
       const waitStateId = `cli-${state.startTime}-${state.tool}`;
@@ -232,10 +258,10 @@ export async function runWatch(opts: { once?: boolean; ads?: boolean }) {
               // but does NOT qualify it yet (qualify only happens when >= 5000ms).
               // The qualify step will run in endActiveWait() with the real total.
               durationMs: 0,
+              renderAd: (ad) => renderTerminalAd(ad),
             });
             if (result.served && result.impressionToken) {
               activeImpressionToken = result.impressionToken;
-              console.log(chalk.dim('[ad] served'));
             } else if (result.mode === 'paused' || result.mode === 'telemetry_only') {
               // Mirrors the VS Code extension: never render an ad surface when
               // the platform is fail-closed. Inform the user instead.
@@ -282,23 +308,6 @@ export async function runWatch(opts: { once?: boolean; ads?: boolean }) {
     }
   };
 
-  // ── SIGINT/SIGTERM cleanup ──
-  // Send the final endWaitState before the process exits so we don't leave
-  // dangling wait states on the server when the user presses Ctrl+C. The
-  // flush is BOUNDED: a hung API must not leave Ctrl+C hanging forever — the
-  // process force-exits after the budget expires. The signal listener is
-  // one-shot, so a second Ctrl+C immediately terminates (default behavior).
-  const handleSignal = async () => {
-    const flush = endActiveWait().finally(() => process.exit(0));
-    setTimeout(() => {
-      console.error(chalk.red('Flush timed out — exiting.'));
-      process.exit(1);
-    }, 5000).unref();
-    await flush;
-  };
-  process.once('SIGINT', handleSignal);
-  process.once('SIGTERM', handleSignal);
-
   if (opts.once) {
     await poll();
     return;
@@ -315,5 +324,27 @@ export async function runWatch(opts: { once?: boolean; ads?: boolean }) {
     });
     return inFlight;
   };
-  setInterval(tick, 3000);
+  const pollInterval = setInterval(tick, 3000);
+
+  // ── SIGINT/SIGTERM cleanup ──
+  // Send the final endWaitState before the process exits so we don't leave
+  // dangling wait states on the server when the user presses Ctrl+C. The
+  // flush is BOUNDED: a hung API must not leave Ctrl+C hanging forever.
+  const handleSignal = async () => {
+    clearInterval(pollInterval);
+    const timeout = setTimeout(() => {
+      console.error(chalk.red('Flush timed out; exiting.'));
+      process.exit(1);
+    }, 5000);
+    timeout.unref();
+    try {
+      if (inFlight) await inFlight.catch(() => undefined);
+      await endActiveWait();
+    } finally {
+      clearTimeout(timeout);
+      process.exit(0);
+    }
+  };
+  process.once('SIGINT', handleSignal);
+  process.once('SIGTERM', handleSignal);
 }

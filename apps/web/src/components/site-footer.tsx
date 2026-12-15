@@ -4,22 +4,10 @@ import Link from 'next/link';
 import { BrandMark } from '@/components/brand-mark';
 import { openCookieSettings } from '@/components/cookie-consent';
 
-function apiDocsUrl(): string | null {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!apiUrl) return null;
-
-  try {
-    const url = new URL(apiUrl);
-    url.pathname = `${url.pathname.replace(/\/+$/, '')}/docs`;
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
 const PRODUCT_LINKS = [
   ['How it works', '/#how-it-works'],
   ['Privacy', '/#privacy'],
+  ['For developers', '/developers'],
   ['Sponsors', '/#sponsors'],
   ['Desktop widget', '/desktop'],
   ['Pricing', '/pricing'],
@@ -44,8 +32,6 @@ const COMPANY_LINKS = [
 ] as const;
 
 export default function SiteFooter() {
-  const docsUrl = apiDocsUrl();
-
   return (
     <footer className="site-footer">
       <div className="mx-auto max-w-[1240px] px-5 py-14 sm:px-6 sm:py-16 lg:px-8">
@@ -86,18 +72,6 @@ export default function SiteFooter() {
           <div>
             <p className="site-footer__heading">Resources</p>
             <ul className="site-footer__list">
-              {docsUrl && (
-                <li>
-                  <a
-                    href={docsUrl}
-                    className="site-footer__link"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    API docs
-                  </a>
-                </li>
-              )}
               {RESOURCE_LINKS.map(([label, href]) => (
                 <li
                   key={href}

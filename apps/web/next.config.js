@@ -110,18 +110,42 @@ const nextConfig = {
   },
 
   async redirects() {
-    return [
+    const rules = [
       {
         source: '/apply',
         destination: '/auth/signup?role=developer',
         permanent: false,
       },
     ];
+    // The public site now runs on Cloudflare. The Vercel copy stays up only for
+    // `/api/*`, which installed CLIs and extensions still call; its pages would
+    // otherwise be a second public site whose waitlist has no bot-check key.
+    // Temporary (307) because the address changes again when the domain lands.
+    // Production only, so Vercel PR previews still show the PR.
+    if (process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'production') {
+      const origin = (
+        process.env.ATEVA_PUBLIC_SITE_ORIGIN || 'https://ateva-web.pricedapp.workers.dev'
+      ).replace(/\/+$/, '');
+      rules.push(
+        { source: '/', destination: `${origin}/`, permanent: false },
+        { source: '/:path((?!api(?:/|$)).+)', destination: `${origin}/:path`, permanent: false },
+      );
+    }
+    return rules;
   },
 };
 
+// Cloudflare Workers builds (`pnpm cf:build`) skip Sentry's server-side
+// wrapping: @sentry/node does not load in workerd, and every wrapped route then
+// fails with a 500. Browser Sentry still runs; server errors go to Workers
+// Observability logs instead.
+const cloudflareBuild = process.env.ATEVA_DEPLOY_TARGET === 'cloudflare';
+
 // Wrap with Sentry config — only active when SENTRY_DSN is set (no-op otherwise)
 module.exports = withSentryConfig(nextConfig, {
+  autoInstrumentServerFunctions: !cloudflareBuild,
+  autoInstrumentMiddleware: !cloudflareBuild,
+  autoInstrumentAppDirectory: !cloudflareBuild,
   org: process.env.SENTRY_ORG,
   project: process.env.SENTRY_PROJECT,
   // Source maps are uploaded only when an auth token is provided (CI/CD builds)

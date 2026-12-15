@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 
 export interface BridgeConfig {
+  host?: string;
   port: number;
   provider: string;
   issuer: string;
@@ -34,18 +35,28 @@ export function loadConfig(): BridgeConfig {
   if (tokenPath) {
     bridgeToken = readEnvFile(tokenPath);
   } else {
-    bridgeToken = getEnv('BRIDGE_TOKEN');
+    bridgeToken = getEnv('BRIDGE_TOKEN').trim();
+  }
+  if (!bridgeToken) {
+    throw new Error('BRIDGE_TOKEN must not be empty or whitespace');
+  }
+
+  const rawPort = getEnv('PORT', '4003').trim();
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new Error(`Invalid PORT value: ${rawPort}`);
   }
 
   return {
-    port: Number.parseInt(getEnv('PORT', '4003'), 10),
+    host: getEnv('HOST', '127.0.0.1').trim() || '127.0.0.1',
+    port,
     provider: getEnv('ATTESTATION_PROVIDER', 'ateva-stub-bridge'),
     issuer: getEnv('ISSUER', 'https://ateva.local/attestation'),
     audience: getEnv('AUDIENCE', 'ateva-client'),
     attestationVersion: getEnv('ATTESTATION_VERSION', 'stub-v1'),
     bridgeToken,
-    privateKeyPath: join(process.cwd(), privateKeyPath),
-    publicKeyPath: join(process.cwd(), publicKeyPath),
+    privateKeyPath: resolve(process.cwd(), privateKeyPath),
+    publicKeyPath: resolve(process.cwd(), publicKeyPath),
     generateKeyPair: getEnv('GENERATE_KEY_PAIR', 'true') === 'true',
   };
 }

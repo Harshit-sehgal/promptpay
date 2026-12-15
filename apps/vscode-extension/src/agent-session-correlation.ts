@@ -138,14 +138,22 @@ export class AgentSessionCorrelation {
     nextPriority: number,
   ): CorrelatedAgentSession {
     const preferredSource = nextPriority >= existing.sourcePriority;
-    const newer = isNewer(event, existing);
+    const upgradedPriority = nextPriority > existing.sourcePriority;
+    const sameChannel =
+      nextPriority === existing.sourcePriority &&
+      event.integrationMode === existing.integrationMode;
+    const newer = isNewer(event, existing, sameChannel);
     const updateLifecycle = newer && (preferredSource || nextPriority === existing.sourcePriority);
+    const base: CorrelatedAgentSession =
+      updateLifecycle && upgradedPriority && event.sequence === undefined
+        ? (({ lastSequence: _dropped, ...rest }) => rest)(existing)
+        : existing;
     return {
-      ...existing,
-      provider: preferredSource ? event.provider : existing.provider,
-      providerFamily: preferredSource ? providerFamily(event) : existing.providerFamily,
-      integrationMode: preferredSource ? event.integrationMode : existing.integrationMode,
-      sourcePriority: Math.max(existing.sourcePriority, nextPriority),
+      ...base,
+      provider: preferredSource ? event.provider : base.provider,
+      providerFamily: preferredSource ? providerFamily(event) : base.providerFamily,
+      integrationMode: preferredSource ? event.integrationMode : base.integrationMode,
+      sourcePriority: Math.max(base.sourcePriority, nextPriority),
       ...(updateLifecycle
         ? {
             status: statusForEvent(event.eventType),
@@ -154,7 +162,7 @@ export class AgentSessionCorrelation {
             ...(event.sequence !== undefined ? { lastSequence: event.sequence } : {}),
           }
         : {}),
-      eventCount: existing.eventCount + 1,
+      eventCount: base.eventCount + 1,
     };
   }
 
@@ -184,15 +192,26 @@ function providerFamily(event: AgentLifecycleEventV1): string {
   return event.metadata.executableFamily ?? event.provider;
 }
 
-function isNewer(event: AgentLifecycleEventV1, existing: CorrelatedAgentSession): boolean {
-  if (event.sequence !== undefined && existing.lastSequence !== undefined) {
-    if (event.sequence !== existing.lastSequence) return event.sequence > existing.lastSequence;
-    if (event.occurredAt !== existing.lastOccurredAt)
-      return event.occurredAt > existing.lastOccurredAt;
-    return event.eventId > existing.lastEventId;
-  }
+function isNewer(
+  event: AgentLifecycleEventV1,
+  existing: CorrelatedAgentSession,
+  sameChannel = false,
+): boolean {
   const eventTime = Date.parse(event.occurredAt);
   const existingTime = Date.parse(existing.lastOccurredAt);
+  if (sameChannel && event.sequence !== undefined && existing.lastSequence !== undefined) {
+    if (event.sequence !== existing.lastSequence) return event.sequence > existing.lastSequence;
+    if (Number.isFinite(eventTime) && Number.isFinite(existingTime) && eventTime !== existingTime) {
+      return eventTime > existingTime;
+    }
+    if (
+      (!Number.isFinite(eventTime) || !Number.isFinite(existingTime)) &&
+      event.occurredAt !== existing.lastOccurredAt
+    ) {
+      return event.occurredAt > existing.lastOccurredAt;
+    }
+    return event.eventId > existing.lastEventId;
+  }
   return (
     Number.isFinite(eventTime) && (!Number.isFinite(existingTime) || eventTime >= existingTime)
   );

@@ -290,6 +290,25 @@ describe('PayoutService.getPayoutInfo payout policy metadata', () => {
     expect(queryRaw).toHaveBeenCalled();
     expect(info.availableBalanceMinor).toBe(750n);
     expect(info.availableBalanceByCurrency).toEqual({ USD: 750n });
+    expect(info.minimumThresholdMinor).toBe(1000n);
+  });
+
+  it('fails closed in getPayoutInfo when confirmedDebits query rejects', async () => {
+    const { service } = makePayoutService({
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      user: { findUnique: vi.fn().mockResolvedValue({ twoFactorEnabled: true }) },
+      payoutAccount: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn() },
+      earningsLedger: {
+        groupBy: vi.fn((args: { where?: { entryType?: string } }) => {
+          if (args.where?.entryType === 'debit') {
+            return Promise.reject(new Error('debit query failed'));
+          }
+          return Promise.resolve([{ currency: 'USD', _sum: { amountMinor: 1000n } }]);
+        }),
+      },
+    });
+
+    await expect(service.getPayoutInfo('u1')).rejects.toThrow('debit query failed');
   });
 });
 
@@ -2393,5 +2412,154 @@ describe('PayoutService.requestPayout payout-account freeze gate', () => {
         currency: 'USD',
       }),
     ).rejects.not.toThrow(/frozen by operator/i);
+  });
+
+  it('re-checks recovery debt inside the advisory-locked transaction to block TOCTOU payouts', async () => {
+    const outerCredits = vi.fn().mockResolvedValue({ _sum: { amountMinor: 2000n } });
+    const outerDebits = vi.fn().mockResolvedValue({ _sum: { amountMinor: 0n } });
+    const txDebits = vi.fn().mockResolvedValue({ _sum: { amountMinor: 1500n } });
+    const payoutCreate = vi.fn();
+
+    const { service } = makePayoutService({
+      payoutAccount: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'acc1',
+          userId: 'u1',
+          isActive: true,
+          isVerified: true,
+          isFrozen: false,
+          currency: 'USD',
+          createdAt: new Date(),
+        }),
+      },
+      earningsLedger: {
+        aggregate: vi.fn((args: { where?: { entryType?: string } }) =>
+          args?.where?.entryType === 'debit' ? outerDebits() : outerCredits(),
+        ),
+      },
+      $transaction: vi.fn((cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          $executeRaw: vi.fn().mockResolvedValue(1),
+          payoutAccount: {
+            findUnique: vi.fn().mockResolvedValue({
+              userId: 'u1',
+              isActive: true,
+              isVerified: true,
+              isFrozen: false,
+              initiationPayoutId: null,
+              currency: 'USD',
+            }),
+          },
+          fraudFlag: { count: vi.fn().mockResolvedValue(0) },
+          earningsLedger: {
+            aggregate: vi.fn((args: { where?: { entryType?: string } }) =>
+              args?.where?.entryType === 'debit' ? txDebits() : outerCredits(),
+            ),
+          },
+          payoutAllocation: {
+            aggregate: vi.fn().mockResolvedValue({ _sum: { amountMinor: 0n } }),
+          },
+          payoutRequest: { create: payoutCreate },
+        }),
+      ),
+    });
+
+    await expect(
+      service.requestPayout('u1', {
+        payoutAccountId: 'acc1',
+        amountMinor: 1000n,
+        currency: 'USD',
+      }),
+    ).rejects.toThrow('Insufficient available earnings');
+    expect(payoutCreate).not.toHaveBeenCalled();
+  });
+
+  it('skips providerTxId cross-payout lookup when providerTxId is undefined in markPayoutPaid and markPayoutFailed', async () => {
+    const txFindFirst = vi.fn();
+    const txCreate = vi.fn().mockResolvedValue({ id: 'ptx-new' });
+    const approvedPayout = {
+      id: 'payout-1',
+      userId: 'u1',
+      status: 'approved',
+      approvedAmountMinor: 1000n,
+      currency: 'usd',
+      payoutAccount: { id: 'pa-1', provider: 'manual', isActive: true, isVerified: true },
+      allocations: [{ id: 'alloc-1', earningsEntryId: 'earn-1' }],
+    };
+
+    const $txPaid = vi.fn((cb: (tx: Record<string, unknown>) => Promise<unknown>) =>
+      cb({
+        payoutRequest: {
+          findUnique: vi
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce({
+              ...approvedPayout,
+              status: 'paid',
+            }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        payoutTransaction: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          findFirst: txFindFirst,
+          create: txCreate,
+        },
+        earningsLedger: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          aggregate: vi.fn().mockResolvedValue({ _count: { _all: 1 } }),
+        },
+        platformLedger: { upsert: vi.fn().mockResolvedValue({ id: 'pl-1' }) },
+        payoutAccount: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        payoutAllocation: { updateMany: vi.fn(), deleteMany: vi.fn() },
+      }),
+    );
+
+    const { service: paidService } = makePayoutService({
+      payoutRequest: { findUnique: vi.fn().mockResolvedValue(approvedPayout) },
+      $transaction: $txPaid,
+    });
+
+    await paidService.markPayoutPaid('payout-1', { paidAt: new Date().toISOString() });
+    expect(txFindFirst).not.toHaveBeenCalled();
+    expect(txCreate).toHaveBeenCalledTimes(1);
+
+    txFindFirst.mockClear();
+    txCreate.mockClear();
+
+    const $txFailed = vi.fn((cb: (tx: Record<string, unknown>) => Promise<unknown>) =>
+      cb({
+        payoutRequest: {
+          findUnique: vi
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce({
+              ...approvedPayout,
+              status: 'failed',
+            }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        payoutTransaction: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          findFirst: txFindFirst,
+          create: txCreate,
+        },
+        payoutAccount: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        payoutAllocation: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        earningsLedger: { updateMany: vi.fn(), aggregate: vi.fn() },
+        platformLedger: { upsert: vi.fn() },
+      }),
+    );
+
+    const { service: failedService } = makePayoutService({
+      payoutRequest: { findUnique: vi.fn().mockResolvedValue(approvedPayout) },
+      $transaction: $txFailed,
+    });
+
+    await failedService.markPayoutFailed('payout-1', {
+      provider: 'manual',
+      failureReason: 'Missing reference',
+    });
+    expect(txFindFirst).not.toHaveBeenCalled();
+    expect(txCreate).toHaveBeenCalledTimes(1);
   });
 });

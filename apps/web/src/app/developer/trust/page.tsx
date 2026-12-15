@@ -6,7 +6,7 @@ import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Pill, Stat, type Tone } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { developerApi } from '@/lib/api/services';
-import { formatRelativeTime } from '@/lib/format';
+import { formatRelativeTime, humanizeEnum } from '@/lib/format';
 
 interface TrustFactor {
   key: string;
@@ -140,7 +140,9 @@ export default function DevTrustPage() {
                 {data.openFlags.map((flag) => (
                   <div key={flag.id} className="flex items-center justify-between gap-4">
                     <div>
-                      <p className="text-sm font-medium text-[var(--ink)]">{flag.reason}</p>
+                      <p className="text-sm font-medium text-[var(--ink)]">
+                        {humanizeEnum(flag.reason)}
+                      </p>
                       <p className="mt-0.5 text-xs text-[var(--muted)]">
                         Detected {formatRelativeTime(flag.createdAt)}
                       </p>

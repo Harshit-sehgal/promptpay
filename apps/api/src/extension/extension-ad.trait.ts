@@ -60,6 +60,12 @@ type SandboxPlacementType =
   | 'failure_recovery'
   | 'dashboard_native';
 
+class ImpressionInvalidatedError extends Error {
+  constructor() {
+    super('Impression has been invalidated');
+  }
+}
+
 /**
  * Run a best-effort, non-blocking async task without letting a missing method
  * or a rejected promise escape into the ad-serving critical path. These signals
@@ -1200,6 +1206,14 @@ export class ExtensionAdTrait {
       });
       return { qualified: false, impressionId: impression.id, reason: 'wait_earnings_disabled' };
     }
+    if (impression.invalidatedAt) {
+      return {
+        qualified: false,
+        impressionId: impression.id,
+        alreadyInvalidated: true,
+        reason: impression.invalidationReason ?? 'invalidated',
+      };
+    }
     if (impression.qualifiedAt)
       return { qualified: true, impressionId: impression.id, alreadyQualified: true };
     // Fraud check via rate limits
@@ -1260,7 +1274,7 @@ export class ExtensionAdTrait {
     }
     if (impression.campaign.bidType === 'cpc') {
       const claim = await this.prisma.adImpression.updateMany({
-        where: { id: impression.id, qualifiedAt: null },
+        where: { id: impression.id, qualifiedAt: null, invalidatedAt: null },
         data: {
           qualifiedAt: new Date(),
           visibleDurationMs: effectiveDurationMs,
@@ -1347,6 +1361,15 @@ export class ExtensionAdTrait {
           impression.campaign.currency,
         );
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${balanceLockKey})`;
+        if (tx.adImpression?.findUnique) {
+          const freshImpression = await tx.adImpression.findUnique({
+            where: { id: impression.id },
+            select: { invalidatedAt: true },
+          });
+          if (freshImpression?.invalidatedAt != null) {
+            throw new ImpressionInvalidatedError();
+          }
+        }
         // (1) Atomic CAS: only flip this impression to billable if it has NOT
         // been qualified concurrently. Two concurrent recordQualifiedImpression
         // calls for the same impression both pass the outer
@@ -1545,6 +1568,9 @@ export class ExtensionAdTrait {
       return { clicked: true, clickId: existing.id, isDuplicate: true };
     }
     if (!impression.qualifiedAt) throw new BadRequestException('Impression not yet qualified');
+    if (impression.invalidatedAt || !impression.isQualified) {
+      throw new BadRequestException('Impression was invalidated and cannot be clicked');
+    }
     // The same fail-closed settlement gate used by CPM qualification must also
     // cover already-qualified CPC impressions. Otherwise an operator disabling
     // the gate could still incur a fresh advertiser debit from a click on a
@@ -1619,6 +1645,13 @@ export class ExtensionAdTrait {
       waitStartForClick,
       this.runtimeConfig.getVerifiedDetectorVersions(),
     );
+    if (waitStartForClick?.isFalsePositive) {
+      return {
+        clicked: false,
+        impressionId: impression.id,
+        reason: 'user_reported_false_positive',
+      };
+    }
     if (
       isCpcBid &&
       (!clickClassification.adEligible || !(await this.hasVerifiedWaitAttestation(impression)))
@@ -1646,6 +1679,15 @@ export class ExtensionAdTrait {
           impression.campaign.currency,
         );
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${balanceLockKey})`;
+        if (tx.adImpression?.findUnique) {
+          const freshImpression = await tx.adImpression.findUnique({
+            where: { id: impression.id },
+            select: { invalidatedAt: true },
+          });
+          if (freshImpression?.invalidatedAt != null) {
+            throw new ImpressionInvalidatedError();
+          }
+        }
         // (0.5) Account-level balance guard (issue A-055): re-check the
         // spendable balance INSIDE the locked transaction before billing.
         if (isCpcBid) {
@@ -1760,6 +1802,13 @@ export class ExtensionAdTrait {
         return click;
       });
     } catch (error) {
+      if (error instanceof ImpressionInvalidatedError) {
+        return {
+          clicked: false,
+          impressionId: impression.id,
+          reason: 'impression_invalidated',
+        };
+      }
       if (error instanceof AdvertiserBalanceExhaustedError) {
         return {
           clicked: false,

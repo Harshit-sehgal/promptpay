@@ -105,6 +105,15 @@ describe('@ateva/agent-protocol', () => {
         nested: [{ prompt: 'discard' }, { cwd: '/private' }, { terminalOutput: 'discard' }],
       }),
     ).toEqual(['<sensitive-value>', 'cwd', 'prompt', 'terminal_output']);
+
+    // Bare words like "home" or "workspace" without path separators do not trip path scanning.
+    expect(scanForbiddenAgentFields({ label: 'workspace', area: 'home' })).toEqual([]);
+    expect(scanForbiddenAgentFields({ pathLike: '/home/alice' })).toEqual(['<sensitive-value>']);
+
+    // Cycles do not overflow the stack.
+    const cyclic: Record<string, unknown> = { ok: 1 };
+    cyclic.self = cyclic;
+    expect(scanForbiddenAgentFields(cyclic)).toEqual([]);
   });
 
   it('canonicalizes batch signing order deterministically', () => {

@@ -3,6 +3,7 @@ import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@ne
 
 import { backgroundJobsEnabled } from '../common/utils/background-jobs';
 import { acquireCronLease, renewCronLease } from '../common/utils/cron-lease';
+import { envNumber } from '../common/utils/env-number';
 import { PrismaService } from '../config/prisma.service';
 import { MetricsService } from '../observability/metrics.service';
 
@@ -36,13 +37,18 @@ export type AgentSessionReconciliationResult = {
  * an in-flight ingestion cannot be mistaken for an orphan.
  */
 @Injectable()
-export class AgentSessionReconciliationCron
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class AgentSessionReconciliationCron implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AgentSessionReconciliationCron.name);
   private readonly ownerId = randomUUID();
   private intervalId?: NodeJS.Timeout;
   private running = false;
+  /**
+   * Keyset position after the last scanned candidate. Skipped sessions keep
+   * their `updatedAt`, so restarting at the oldest every tick would rescan the
+   * same skipped batch forever and starve newer stale sessions. The scan wraps
+   * to the start after a short page. In-memory: a new lease holder starts over.
+   */
+  private cursor: { updatedAt: Date; id: string } | null = null;
 
   private readonly intervalMs = clampDuration(
     process.env.AGENT_SESSION_RECONCILIATION_INTERVAL_MS,
@@ -56,6 +62,7 @@ export class AgentSessionReconciliationCron
     MIN_RECOVERY_WINDOW_MS,
     MAX_RECOVERY_WINDOW_MS,
   );
+  private readonly batchSize = envNumber('AGENT_SESSION_RECONCILIATION_BATCH_SIZE', 500, 1, 5_000);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -73,6 +80,7 @@ export class AgentSessionReconciliationCron
     this.intervalId = setInterval(() => {
       void this.tick();
     }, this.intervalMs);
+    this.intervalId.unref?.();
   }
 
   onModuleDestroy() {
@@ -101,33 +109,55 @@ export class AgentSessionReconciliationCron
       );
       if (!leaseAcquired) return emptyResult(false);
 
-      heartbeat = setInterval(() => {
-        void renewCronLease(
-          this.prisma,
-          'agent-session-reconciliation',
-          this.ownerId,
-          leaseTtlMs,
-        ).then(
-          (renewed) => {
-            if (!renewed) {
-              leaseLost = true;
-              this.logger.error(
-                'Lost agent-session reconciliation lease; stopping before the next candidate',
-              );
-            }
-          },
-          (error: unknown) =>
-            this.logger.error('Failed to renew agent-session reconciliation lease', error),
-        );
-      }, Math.max(Math.floor(leaseTtlMs / 3), 10_000));
+      heartbeat = setInterval(
+        () => {
+          void renewCronLease(
+            this.prisma,
+            'agent-session-reconciliation',
+            this.ownerId,
+            leaseTtlMs,
+          ).then(
+            (renewed) => {
+              if (!renewed) {
+                leaseLost = true;
+                this.logger.error(
+                  'Lost agent-session reconciliation lease; stopping before the next candidate',
+                );
+              }
+            },
+            (error: unknown) =>
+              this.logger.error('Failed to renew agent-session reconciliation lease', error),
+          );
+        },
+        Math.max(Math.floor(leaseTtlMs / 3), 10_000),
+      );
       heartbeat.unref?.();
 
       const cutoff = new Date(Date.now() - this.recoveryWindowMs);
+      const after = this.cursor;
       const candidates = await this.prisma.agentSession.findMany({
-        where: { status: 'active', endedAt: null, updatedAt: { lt: cutoff } },
-        select: { id: true, correlationId: true },
+        where: {
+          status: 'active',
+          endedAt: null,
+          updatedAt: { lt: cutoff },
+          ...(after
+            ? {
+                OR: [
+                  { updatedAt: { gt: after.updatedAt } },
+                  { updatedAt: after.updatedAt, id: { gt: after.id } },
+                ],
+              }
+            : {}),
+        },
+        select: { id: true, correlationId: true, updatedAt: true },
         orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+        take: this.batchSize,
       });
+      const last = candidates.at(-1);
+      this.cursor =
+        candidates.length < this.batchSize || !last
+          ? null
+          : { updatedAt: last.updatedAt, id: last.id };
 
       const result: AgentSessionReconciliationResult = {
         acquired: true,
@@ -239,7 +269,8 @@ export class AgentSessionReconciliationCron
     });
 
     if (reason === 'abandoned') this.metrics.recordAgentSessionAbandoned();
-    else if (reason === 'recent_event') this.metrics.recordAgentSessionReconciliationSkipped('recent_event');
+    else if (reason === 'recent_event')
+      this.metrics.recordAgentSessionReconciliationSkipped('recent_event');
     else if (reason === 'active_work_unit') {
       this.metrics.recordAgentSessionReconciliationSkipped('active_work_unit');
     }

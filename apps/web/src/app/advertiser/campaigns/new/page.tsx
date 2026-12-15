@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner } from '@/components';
 import { ActionLink, Notice, PageHeader, Panel, PanelHeader } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -31,7 +31,10 @@ export default function NewCampaignPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftRecoveryId, setDraftRecoveryId] = useState<string | null>(null);
+  const [draftCreativeId, setDraftCreativeId] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const currencyTouchedRef = useRef(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Campaign basics
   const [name, setName] = useState('');
@@ -59,13 +62,14 @@ export default function NewCampaignPage() {
           .filter((b) => (b.balanceMinor ?? 0) > 0)
           .map((b) => b.currency.toUpperCase());
         setFundedCurrencies(Array.from(new Set(['USD', ...funded])));
-        if (funded.length > 0) setCurrency(funded[0]);
+        if (funded.length > 0 && !currencyTouchedRef.current) setCurrency(funded[0]);
       })
       .catch(() => {
         /* leave default USD */
       });
     return () => {
       active = false;
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
     };
   }, []);
   const [targetCountries, setTargetCountries] = useState('');
@@ -79,8 +83,8 @@ export default function NewCampaignPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting || success) return;
     setError(null);
-    setDraftRecoveryId(null);
     setSubmitting(true);
 
     const bidAmountMinor = parseCampaignAmountMinor(bidAmount, currency);
@@ -96,18 +100,28 @@ export default function NewCampaignPage() {
       return;
     }
 
-    let campaignCreated: string | null = null;
+    let campaignCreated: string | null = draftRecoveryId;
     try {
-      const campaignRes: { data: CampaignCreateResponse } = await advertiserApi.createCampaign({
-        name,
-        bidType,
-        bidAmountMinor,
-        budgetTotalMinor,
-        currency,
-        category,
-      });
-
-      const campaignId = campaignRes.data.id;
+      let campaignId: string;
+      if (draftRecoveryId) {
+        await advertiserApi.updateCampaign(draftRecoveryId, {
+          name,
+          bidAmountMinor,
+          budgetTotalMinor,
+          currency,
+        });
+        campaignId = draftRecoveryId;
+      } else {
+        const campaignRes: { data: CampaignCreateResponse } = await advertiserApi.createCampaign({
+          name,
+          bidType,
+          bidAmountMinor,
+          budgetTotalMinor,
+          currency,
+          category,
+        });
+        campaignId = campaignRes.data.id;
+      }
 
       // A-051: Track that the campaign was created using a local variable
       // (NOT React state, which would be stale in the catch closure). If a
@@ -125,13 +139,24 @@ export default function NewCampaignPage() {
         // fallback
       }
 
-      await campaignApi.createCreative(campaignId, {
-        title: headline,
-        sponsoredMessage: message,
-        destinationUrl: finalCtaUrl,
-        displayDomain,
-        ctaText: ctaText?.trim() || undefined,
-      });
+      if (draftCreativeId) {
+        await campaignApi.updateCreative(draftCreativeId, {
+          title: headline,
+          sponsoredMessage: message,
+          destinationUrl: finalCtaUrl,
+          displayDomain,
+          ctaText: ctaText?.trim() || undefined,
+        });
+      } else {
+        const creativeRes = await campaignApi.createCreative(campaignId, {
+          title: headline,
+          sponsoredMessage: message,
+          destinationUrl: finalCtaUrl,
+          displayDomain,
+          ctaText: ctaText?.trim() || undefined,
+        });
+        setDraftCreativeId(creativeRes.data.id);
+      }
 
       // Set country targeting if provided
       if (targetCountries.trim()) {
@@ -149,7 +174,7 @@ export default function NewCampaignPage() {
       await advertiserApi.submitCampaign(campaignId);
 
       setSuccess(true);
-      setTimeout(() => router.push('/advertiser/campaigns'), 1500);
+      redirectTimerRef.current = setTimeout(() => router.push('/advertiser/campaigns'), 1500);
     } catch (err: unknown) {
       // A-051: If the campaign was created but a later step (creative,
       // targeting, or submit) failed, show a recovery message instead of
@@ -222,7 +247,10 @@ export default function NewCampaignPage() {
                 id="campaign-currency"
                 data-testid="campaign-currency-select"
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
+                onChange={(e) => {
+                  currencyTouchedRef.current = true;
+                  setCurrency(e.target.value);
+                }}
                 className="w-full"
               >
                 {fundedCurrencies.map((c) => (
@@ -464,7 +492,7 @@ export default function NewCampaignPage() {
         <div className="flex items-center gap-4">
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || success}
             className="dash-btn dash-btn--primary dash-btn--lg"
           >
             {submitting ? 'Submitting…' : 'Submit for review'}

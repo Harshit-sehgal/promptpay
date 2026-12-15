@@ -119,7 +119,7 @@ function isTwoFactorChallenge(err: unknown): boolean {
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, googleLogin, refreshUser } = useAuth();
+  const { login, googleLogin, refreshUser, user, isLoading, isAuthenticated } = useAuth();
   const [email, setEmail] = useState('');
   // Held from a refused Google sign-in so the password submit below can
   // complete the link in the same flow instead of sending the visitor away.
@@ -148,6 +148,13 @@ export default function LoginPage() {
   useEffect(() => {
     twoFactorInputRef.current = twoFactorInput;
   }, [twoFactorInput]);
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated && user && !pendingGoogleCredential && !googleLinkFailure) {
+      const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+      (router.replace ?? router.push)(resolvePostLoginPath(user.role, returnTo));
+    }
+  }, [isLoading, isAuthenticated, user, pendingGoogleCredential, googleLinkFailure, router]);
 
   useEffect(() => {
     setAccountDeleted(new URLSearchParams(window.location.search).get('deleted') === '1');

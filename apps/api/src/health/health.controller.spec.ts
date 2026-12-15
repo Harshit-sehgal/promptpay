@@ -310,6 +310,25 @@ describe('HealthController metrics endpoint', () => {
     expect(res.providerFailures).toEqual({ error: 'computation_failed' });
     expect(res.ledgerDiscrepancies).toBeDefined();
   });
+
+  it('uses confirmed reversals (not refunds) and accounts for referral_bonus in ledger discrepancy SQL', async () => {
+    const prisma = metricsPrisma();
+    prisma.waitStateEvent.count = vi
+      .fn()
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0);
+    const redis = { check: vi.fn().mockResolvedValue({ status: 'connected' }) };
+    const controller = new HealthController(prisma as never, redis as never);
+
+    await controller.metrics();
+
+    const queryCall = prisma.$queryRaw.mock.calls[0]?.[0];
+    const sqlText = Array.isArray(queryCall) ? queryCall.join(' ') : String(queryCall);
+    expect(sqlText).not.toContain("'refund'");
+    expect(sqlText).toContain('referral_bonus');
+    expect(sqlText).toContain('rb.amount');
+  });
 });
 
 describe('HealthController readiness (A-042)', () => {

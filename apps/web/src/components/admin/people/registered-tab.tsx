@@ -7,7 +7,14 @@ import { adminApi, type PeopleUsersParams } from '@/lib/api/services';
 import type { CsvColumn } from '@/lib/csv';
 import { formatRelativeTime, humanizeEnum } from '@/lib/format';
 
-import { DebouncedInput, formatDay, Pager, SelectFilter, userStatusTone } from './controls';
+import {
+  DebouncedInput,
+  formatDateTime,
+  formatDay,
+  Pager,
+  SelectFilter,
+  userStatusTone,
+} from './controls';
 import { ExportButton } from './export-button';
 import { TagFilter } from './tag-filter';
 import { TagChips } from './tags-editor';
@@ -243,10 +250,7 @@ export function RegisteredTab({
                     <td className="tabular-nums">{row.deviceCount}</td>
                     <td className="text-xs whitespace-nowrap">
                       {row.lastSeenAt ? (
-                        <time
-                          dateTime={row.lastSeenAt}
-                          title={new Date(row.lastSeenAt).toLocaleString()}
-                        >
+                        <time dateTime={row.lastSeenAt} title={formatDateTime(row.lastSeenAt)}>
                           {formatRelativeTime(row.lastSeenAt)}
                         </time>
                       ) : (

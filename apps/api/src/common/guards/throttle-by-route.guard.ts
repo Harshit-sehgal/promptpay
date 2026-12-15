@@ -46,13 +46,14 @@ function resolveThrottleName(path: string): string {
     path.includes('/auth/signup') ||
     path.includes('/auth/password') ||
     path.includes('/auth/google') ||
+    path.includes('/auth/link/google') ||
     path.includes('/auth/verify-email') ||
     path.includes('/auth/2fa') ||
     path.includes('/auth/step-up')
   ) {
     return 'auth-short';
   }
-  if (path.includes('/auth/refresh')) {
+  if (path.includes('/auth/logout/refresh') || path.includes('/auth/refresh')) {
     return 'auth-long';
   }
   if (path.includes('/extension') || path.includes('/agent-events')) {

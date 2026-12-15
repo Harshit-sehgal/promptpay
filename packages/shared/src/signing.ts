@@ -12,10 +12,19 @@ function sortKeysDeep<T>(value: T): T {
     return value.map((item) => sortKeysDeep(item)) as T;
   }
   if (value && typeof value === 'object') {
+    const withToJson = value as { toJSON?: unknown };
+    if (typeof withToJson.toJSON === 'function') {
+      return sortKeysDeep((withToJson as { toJSON: () => unknown }).toJSON()) as T;
+    }
     const obj = value as Record<string, unknown>;
     const sorted: Record<string, unknown> = {};
     for (const key of Object.keys(obj).sort()) {
-      sorted[key] = sortKeysDeep(obj[key]);
+      Object.defineProperty(sorted, key, {
+        value: sortKeysDeep(obj[key]),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
     return sorted as T;
   }
@@ -48,22 +57,12 @@ export function verifySignature(
   secret: string,
   signature: string,
 ): boolean {
-  const expected = signPayload(payload, secret);
-  // Decode as hex — signatures are produced via .digest('hex') so any
-  // non-hex string would produce a buffer of mismatched UTF-8 length and
-  // fall through to `length !== expBuf.length` → false. Earlier versions
-  // used Buffer.from(signature) with the default UTF-8 encoding, which let
-  // a non-hex garbage input silently decode to a different-length buffer
-  // and produce an opaque length-mismatch failure rather than the intended
-  // clean rejection.
-  let sigBuf: Buffer;
-  let expBuf: Buffer;
-  try {
-    sigBuf = Buffer.from(signature, 'hex');
-    expBuf = Buffer.from(expected, 'hex');
-  } catch {
+  if (typeof signature !== 'string' || !/^[0-9a-f]{64}$/i.test(signature)) {
     return false;
   }
+  const expected = signPayload(payload, secret);
+  const sigBuf = Buffer.from(signature, 'hex');
+  const expBuf = Buffer.from(expected, 'hex');
   if (sigBuf.length !== expBuf.length) return false;
   return crypto.timingSafeEqual(sigBuf, expBuf);
 }

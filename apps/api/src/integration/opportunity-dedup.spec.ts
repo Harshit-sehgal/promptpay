@@ -129,7 +129,7 @@ describe('Sandbox opportunity dedup matrix (real app, real DB)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email,
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         name: 'Dedup Tester',
         role,
         ageConfirmed: true,
@@ -145,7 +145,7 @@ describe('Sandbox opportunity dedup matrix (real app, real DB)', () => {
     const advertiserUser = await prisma.user.create({
       data: {
         email: HOUSE_ADVERTISER_EMAIL,
-        passwordHash: await bcrypt.hash('Password123!', 12),
+        passwordHash: await bcrypt.hash('Ateva-Fixture-Pass9!', 12),
         name: 'House Ads',
         role: UserRole.ADVERTISER,
         country: 'US',

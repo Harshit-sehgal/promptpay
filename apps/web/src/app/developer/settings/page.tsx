@@ -1,7 +1,7 @@
 'use client';
 
 import type { AxiosResponse } from 'axios';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { LoadingSpinner } from '@/components';
 import { AccountErasure } from '@/components/account-erasure';
 import { Notice, PageHeader, Panel, PanelHeader, Pill } from '@/components/dash';
@@ -12,6 +12,8 @@ import { stringifyApiData } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import { authApi, developerApi } from '@/lib/api/services';
 import { useAuth } from '@/lib/auth-context';
+import { triggerBlobDownload } from '@/lib/download';
+import { formatDate } from '@/lib/format';
 
 import { AD_SERVING } from '@ateva/shared';
 import { useToast } from '@ateva/ui';
@@ -103,12 +105,25 @@ const detectedTimezone = (() => {
 // A-058: returns the union of the curated common timezones and the browser-
 // detected one (so a user whose local tz isn't in the common list still sees
 // it as a selectable option). Duplicates are removed.
-function buildTimezoneOptions(common: string[]): Set<string> {
+function buildTimezoneOptions(common: string[], current?: string): Set<string> {
   const set = new Set(common);
   if (detectedTimezone && detectedTimezone !== 'unknown') set.add(detectedTimezone);
+  if (current && current !== 'UTC') set.add(current);
   // 'UTC' is offered as the "default" labelled option, not in the list.
   set.delete('UTC');
   return set;
+}
+
+function parseBlockedCategories(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((s) =>
+      s
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, ''),
+    )
+    .filter(Boolean);
 }
 
 export default function DevSettingsPage() {
@@ -117,12 +132,14 @@ export default function DevSettingsPage() {
   const [apiKeys, setApiKeys] = useState<DeveloperApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [newApiKey, setNewApiKey] = useState<string | null>(null);
   const [apiKeyBusy, setApiKeyBusy] = useState(false);
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const [copiedApiKey, setCopiedApiKey] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [emailVerified, setEmailVerified] = useState<boolean>(!!user?.emailVerified);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
@@ -136,6 +153,7 @@ export default function DevSettingsPage() {
   const [maxAdsPerHour, setMaxAdsPerHour] = useState(6);
   const [timezone, setTimezone] = useState<string>(''); // '' = UTC unset / server default
   const [blockedCategories, setBlockedCategories] = useState<string[]>([]);
+  const [blockedCategoriesInput, setBlockedCategoriesInput] = useState('');
 
   // 2FA state
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
@@ -156,7 +174,9 @@ export default function DevSettingsPage() {
         setQuietModeEnd(s.quietModeEnd ?? '08:00');
         setMaxAdsPerHour(s.maxAdsPerHour ?? 6);
         setTimezone(s.timezone ?? '');
-        setBlockedCategories(s.blockedCategories ?? []);
+        const categories = s.blockedCategories ?? [];
+        setBlockedCategories(categories);
+        setBlockedCategoriesInput(categories.join(', '));
         setTwoFactorEnabled(s.twoFactorEnabled ?? false);
       })
       .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load settings')))
@@ -165,6 +185,9 @@ export default function DevSettingsPage() {
 
   useEffect(() => {
     fetchSettings();
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
   }, []);
 
   // Keep the local email-verified flag in sync with the authenticated user.
@@ -185,7 +208,7 @@ export default function DevSettingsPage() {
         quietModeEnd,
         maxAdsPerHour,
         timezone,
-        blockedCategories,
+        blockedCategories: parseBlockedCategories(blockedCategoriesInput),
       });
       setSuccess(true);
       toast.success('Settings saved successfully.');
@@ -198,16 +221,13 @@ export default function DevSettingsPage() {
   };
 
   const handleExport = async () => {
+    setExportBusy(true);
+    setError(null);
     try {
       const res = await developerApi.exportData();
       const exportData = res.data as SelfServiceExportPayload;
       const blob = new Blob([stringifyApiData(exportData, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'ateva-export.json';
-      a.click();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, 'ateva-export.json');
       if (exportData.exportMeta?.truncated) {
         toast.info('Export downloaded. Some long activity sections were shortened.');
       } else {
@@ -215,6 +235,8 @@ export default function DevSettingsPage() {
       }
     } catch (err: unknown) {
       setError(getErrorMessage(err, 'Export failed'));
+    } finally {
+      setExportBusy(false);
     }
   };
 
@@ -250,12 +272,18 @@ export default function DevSettingsPage() {
     }
   };
 
-  const copyNewApiKey = () => {
+  const copyNewApiKey = async () => {
     if (!newApiKey) return;
-    navigator.clipboard.writeText(newApiKey);
-    setCopiedApiKey(true);
-    toast.success('API key copied to clipboard');
-    setTimeout(() => setCopiedApiKey(false), 2000);
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(newApiKey);
+      setCopiedApiKey(true);
+      toast.success('API key copied to clipboard');
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopiedApiKey(false), 2000);
+    } catch {
+      toast.error('Copy failed. Select the API key and copy it manually.');
+    }
   };
 
   // A-015: self-service email verification request / resend. Payouts are
@@ -305,109 +333,113 @@ export default function DevSettingsPage() {
       {success && <Notice tone="ok">Settings saved successfully.</Notice>}
 
       {settings && (
-        <form onSubmit={handleSave} className="grid gap-5">
+        <div className="grid gap-5">
           {/* Ad preferences */}
-          <Panel label="Ad preferences">
-            <PanelHeader title="Ad preferences" />
-            <div className="space-y-6">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Show ads while waiting</p>
-                  <p className="mt-0.5 text-sm text-[var(--copy)]">
-                    A labelled sponsored card appears while your agent works.
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={adsEnabled}
-                    aria-label="Show ads while waiting"
-                    onClick={() => setAdsEnabled(!adsEnabled)}
-                    className={switchClass(adsEnabled)}
-                  >
-                    <span className={thumbClass(adsEnabled)} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-[var(--ink)]">Quiet mode</p>
-                  <p className="mt-0.5 text-sm text-[var(--copy)]">
-                    No ads during the hours you choose.
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={quietMode}
-                    aria-label="Quiet mode"
-                    onClick={() => setQuietMode(!quietMode)}
-                    className={switchClass(quietMode)}
-                  >
-                    <span className={thumbClass(quietMode)} />
-                  </button>
-                </div>
-              </div>
-
-              {quietMode && (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label htmlFor="quiet-start" className={fieldLabel}>
-                        Quiet start
-                      </label>
-                      <input
-                        id="quiet-start"
-                        type="time"
-                        value={quietModeStart}
-                        onChange={(e) => setQuietModeStart(e.target.value)}
-                        className="w-full px-4 py-3"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="quiet-end" className={fieldLabel}>
-                        Quiet end
-                      </label>
-                      <input
-                        id="quiet-end"
-                        type="time"
-                        value={quietModeEnd}
-                        onChange={(e) => setQuietModeEnd(e.target.value)}
-                        className="w-full px-4 py-3"
-                      />
-                    </div>
-                  </div>
-                  {/* A-058: quiet mode is evaluated in the developer's selected
-                      timezone. Without a timezone we fall back to UTC, which is
-                      rarely the developer's local wall-clock. */}
+          <form onSubmit={handleSave}>
+            <Panel label="Ad preferences">
+              <PanelHeader title="Ad preferences" />
+              <div className="space-y-6">
+                <div className="flex items-center justify-between gap-4">
                   <div>
-                    <label htmlFor="quiet-timezone" className={fieldLabel}>
-                      Timezone
-                    </label>
-                    <select
-                      id="quiet-timezone"
-                      value={timezone}
-                      onChange={(e) => setTimezone(e.target.value)}
-                      className="w-full px-4 py-3"
-                    >
-                      <option value="">UTC (default)</option>
-                      {[...buildTimezoneOptions(COMMON_TIMEZONES)].map((tz) => (
-                        <option key={tz} value={tz}>
-                          {tz}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1.5 text-sm text-[var(--copy)]">
-                      Your quiet hours are evaluated in this timezone. Detected: {detectedTimezone}
+                    <p className="text-sm font-semibold text-[var(--ink)]">
+                      Show ads while waiting
+                    </p>
+                    <p className="mt-0.5 text-sm text-[var(--copy)]">
+                      A labelled sponsored card appears while your agent works.
                     </p>
                   </div>
-                </>
-              )}
+                  <div className="flex shrink-0 items-center gap-3">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={adsEnabled}
+                      aria-label="Show ads while waiting"
+                      onClick={() => setAdsEnabled(!adsEnabled)}
+                      className={switchClass(adsEnabled)}
+                    >
+                      <span className={thumbClass(adsEnabled)} />
+                    </button>
+                  </div>
+                </div>
 
-              {/*
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--ink)]">Quiet mode</p>
+                    <p className="mt-0.5 text-sm text-[var(--copy)]">
+                      No ads during the hours you choose.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={quietMode}
+                      aria-label="Quiet mode"
+                      onClick={() => setQuietMode(!quietMode)}
+                      className={switchClass(quietMode)}
+                    >
+                      <span className={thumbClass(quietMode)} />
+                    </button>
+                  </div>
+                </div>
+
+                {quietMode && (
+                  <>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="quiet-start" className={fieldLabel}>
+                          Quiet start
+                        </label>
+                        <input
+                          id="quiet-start"
+                          type="time"
+                          value={quietModeStart}
+                          onChange={(e) => setQuietModeStart(e.target.value)}
+                          className="w-full px-4 py-3"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="quiet-end" className={fieldLabel}>
+                          Quiet end
+                        </label>
+                        <input
+                          id="quiet-end"
+                          type="time"
+                          value={quietModeEnd}
+                          onChange={(e) => setQuietModeEnd(e.target.value)}
+                          className="w-full px-4 py-3"
+                        />
+                      </div>
+                    </div>
+                    {/* A-058: quiet mode is evaluated in the developer's selected
+                      timezone. Without a timezone we fall back to UTC, which is
+                      rarely the developer's local wall-clock. */}
+                    <div>
+                      <label htmlFor="quiet-timezone" className={fieldLabel}>
+                        Timezone
+                      </label>
+                      <select
+                        id="quiet-timezone"
+                        value={timezone}
+                        onChange={(e) => setTimezone(e.target.value)}
+                        className="w-full px-4 py-3"
+                      >
+                        <option value="">UTC (default)</option>
+                        {[...buildTimezoneOptions(COMMON_TIMEZONES, timezone)].map((tz) => (
+                          <option key={tz} value={tz}>
+                            {tz}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1.5 text-sm text-[var(--copy)]">
+                        Your quiet hours are evaluated in this timezone. Detected:{' '}
+                        {detectedTimezone}
+                      </p>
+                    </div>
+                  </>
+                )}
+
+                {/*
                   A typed field rather than a slider: this is a number the
                   developer already has in mind ("no more than four an hour"),
                   and a slider makes stating a known value a guessing game while
@@ -418,66 +450,60 @@ export default function DevSettingsPage() {
                   the range is stated in the hint rather than discovered by
                   dragging.
                 */}
-              <div>
-                <NumberField
-                  boxClassName="max-w-[160px]"
-                  label="Max ads per hour"
-                  value={maxAdsPerHour}
-                  min={MAX_ADS_PER_HOUR_MIN}
-                  max={MAX_ADS_PER_HOUR_MAX}
-                  suffix="/ hr"
-                  hint={`How many sponsored cards can appear in an hour, from ${MAX_ADS_PER_HOUR_MIN} to ${MAX_ADS_PER_HOUR_MAX}.`}
-                  onCommit={setMaxAdsPerHour}
-                />
-              </div>
+                <div>
+                  <NumberField
+                    boxClassName="max-w-[160px]"
+                    label="Max ads per hour"
+                    value={maxAdsPerHour}
+                    min={MAX_ADS_PER_HOUR_MIN}
+                    max={MAX_ADS_PER_HOUR_MAX}
+                    suffix="/ hr"
+                    hint={`How many sponsored cards can appear in an hour, from ${MAX_ADS_PER_HOUR_MIN} to ${MAX_ADS_PER_HOUR_MAX}.`}
+                    onCommit={setMaxAdsPerHour}
+                  />
+                </div>
 
-              {/* A-057: blocked category preferences persisted server-side */}
-              <div>
-                <label htmlFor="blocked-categories" className={fieldLabel}>
-                  Blocked categories
-                </label>
-                <p className="mb-2 text-sm text-[var(--copy)]">
-                  Separate categories with commas, for example gambling, crypto. Ads in these
-                  categories are never shown, in the extension or the CLI.
-                </p>
-                <input
-                  id="blocked-categories"
-                  type="text"
-                  placeholder="gambling, crypto"
-                  value={blockedCategories.join(', ')}
-                  onChange={(e) => {
-                    const slugs = e.target.value
-                      .split(',')
-                      .map((s) =>
-                        s
-                          .trim()
-                          .toLowerCase()
-                          .replace(/[^a-z0-9_-]/g, ''),
-                      )
-                      .filter(Boolean);
-                    setBlockedCategories(slugs);
-                  }}
-                  className="w-full px-4 py-3"
-                />
-                {blockedCategories.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {blockedCategories.map((slug) => (
-                      <Pill key={slug}>{slug}</Pill>
-                    ))}
-                  </div>
-                )}
+                {/* A-057: blocked category preferences persisted server-side */}
+                <div>
+                  <label htmlFor="blocked-categories" className={fieldLabel}>
+                    Blocked categories
+                  </label>
+                  <p className="mb-2 text-sm text-[var(--copy)]">
+                    Separate categories with commas, for example gambling, crypto. Ads in these
+                    categories are never shown, in the extension or the CLI.
+                  </p>
+                  <input
+                    id="blocked-categories"
+                    type="text"
+                    placeholder="gambling, crypto"
+                    value={blockedCategoriesInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setBlockedCategoriesInput(raw);
+                      setBlockedCategories(parseBlockedCategories(raw));
+                    }}
+                    className="w-full px-4 py-3"
+                  />
+                  {blockedCategories.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {blockedCategories.map((slug) => (
+                        <Pill key={slug}>{slug}</Pill>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="dash-btn dash-btn--primary dash-btn--md"
+                  >
+                    {saving ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
               </div>
-              <div>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="dash-btn dash-btn--primary dash-btn--md"
-                >
-                  {saving ? 'Saving…' : 'Save'}
-                </button>
-              </div>
-            </div>
-          </Panel>
+            </Panel>
+          </form>
 
           {/* Account info */}
           <Panel label="Account">
@@ -526,12 +552,14 @@ export default function DevSettingsPage() {
                   </dd>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-4 py-3">
-                <dt className="text-sm text-[var(--copy)]">GitHub</dt>
-                <dd className="text-sm text-[var(--ink)]">
-                  {settings.githubLinked ? <Pill tone="ok">Linked</Pill> : 'Not linked'}
-                </dd>
-              </div>
+              {settings.githubLinked && (
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <dt className="text-sm text-[var(--copy)]">GitHub</dt>
+                  <dd className="text-sm text-[var(--ink)]">
+                    <Pill tone="ok">Linked</Pill>
+                  </dd>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-4 py-3">
                 <dt>
                   <span className="block text-sm text-[var(--copy)]">Your data</span>
@@ -544,9 +572,10 @@ export default function DevSettingsPage() {
                   <button
                     type="button"
                     onClick={handleExport}
+                    disabled={exportBusy}
                     className="dash-btn dash-btn--secondary dash-btn--md"
                   >
-                    Export my data
+                    {exportBusy ? 'Preparing…' : 'Export my data'}
                   </button>
                 </dd>
               </div>
@@ -638,12 +667,8 @@ export default function DevSettingsPage() {
                         <tr key={key.id}>
                           <td className="dash-code text-[var(--ink)]">{key.keyPrefix}…</td>
                           <td>{key.scopes.join(', ')}</td>
-                          <td>{new Date(key.createdAt).toLocaleDateString()}</td>
-                          <td>
-                            {key.lastUsedAt
-                              ? new Date(key.lastUsedAt).toLocaleDateString()
-                              : 'Never'}
-                          </td>
+                          <td>{formatDate(key.createdAt)}</td>
+                          <td>{key.lastUsedAt ? formatDate(key.lastUsedAt) : 'Never'}</td>
                           <td className="text-right">
                             {key.isActive ? (
                               <button
@@ -679,7 +704,7 @@ export default function DevSettingsPage() {
             twoFactorEnabled={twoFactorEnabled}
             accountEmail={user?.email ?? settings.email}
           />
-        </form>
+        </div>
       )}
     </>
   );

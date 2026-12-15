@@ -3,15 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Notice } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
-import { adminApi, type PeopleWaitlistParams } from '@/lib/api/services';
+import {
+  adminApi,
+  type PeopleWaitlistParams,
+  type WaitlistAudienceFilter,
+} from '@/lib/api/services';
 import type { CsvColumn } from '@/lib/csv';
 import { formatRelativeTime } from '@/lib/format';
 
-import { DebouncedInput, formatDay, Pager } from './controls';
+import { DebouncedInput, formatDateTime, formatDay, Pager } from './controls';
 import { ExportButton } from './export-button';
 import { TagFilter } from './tag-filter';
 import { TagChips } from './tags-editor';
 import {
+  audienceLabel,
   type ListResponse,
   PAGE_SIZE,
   type PeopleQuery,
@@ -34,6 +39,11 @@ const EXPORT_COLUMNS: CsvColumn<WaitlistRow>[] = [
   { header: 'Status', value: (r) => r.status },
   { header: 'Consent', value: (r) => r.consent },
   { header: 'Source', value: (r) => r.source },
+  { header: 'UTM source', value: (r) => r.utmSource ?? '' },
+  { header: 'UTM medium', value: (r) => r.utmMedium ?? '' },
+  { header: 'UTM campaign', value: (r) => r.utmCampaign ?? '' },
+  { header: 'Referrer', value: (r) => r.referrer ?? '' },
+  { header: 'Referrals', value: (r) => r.referrals ?? 0 },
   { header: 'Joined', value: (r) => r.createdAt },
   { header: 'Updated', value: (r) => r.updatedAt },
   { header: 'Registered user ID', value: (r) => r.registeredUserId },
@@ -65,7 +75,12 @@ export function WaitlistTab({
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState<Set<string>>(new Set());
+  const [inviting, setInviting] = useState<Set<string>>(new Set());
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<{
+    tone: 'ok' | 'warn' | 'bad';
+    text: string;
+  } | null>(null);
   const [notesRow, setNotesRow] = useState<WaitlistRow | null>(null);
   const closeNotes = useCallback(() => setNotesRow(null), []);
 
@@ -73,10 +88,11 @@ export function WaitlistTab({
     () => ({
       ...(query.q ? { search: query.q } : {}),
       ...(query.status ? { status: query.status as WaitlistStatus } : {}),
+      ...(query.source ? { source: query.source as WaitlistAudienceFilter } : {}),
       ...(query.country ? { country: query.country } : {}),
       ...(query.tag ? { tag: query.tag } : {}),
     }),
-    [query.q, query.status, query.country, query.tag],
+    [query.q, query.status, query.source, query.country, query.tag],
   );
 
   useEffect(() => {
@@ -130,9 +146,59 @@ export function WaitlistTab({
     }
   };
 
+  const sendInvite = async (row: WaitlistRow) => {
+    setInviteNotice(null);
+    setInviting((current) => new Set(current).add(row.id));
+    try {
+      const res = (await adminApi.sendWaitlistInvite(row.id)) as {
+        data: { row?: WaitlistRow; emailSent?: boolean };
+      };
+      patchRow(row.id, res.data?.row ?? { status: 'invited' });
+      onStatusChanged();
+      setInviteNotice(
+        res.data?.emailSent
+          ? { tone: 'ok', text: `Invited ${row.email} and queued their invitation email.` }
+          : {
+              tone: 'warn',
+              text: `${row.email} is marked invited, but the email could not be sent right now.`,
+            },
+      );
+    } catch (err: unknown) {
+      setInviteNotice({
+        tone: 'bad',
+        text: `Could not invite ${row.email}: ${getErrorMessage(err, 'invite failed')}`,
+      });
+    } finally {
+      setInviting((current) => {
+        const copy = new Set(current);
+        copy.delete(row.id);
+        return copy;
+      });
+    }
+  };
+
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
   const counts = summary?.waitlist;
+
+  const audienceTabs: Array<{ value: string; label: string; count: number | null }> = [
+    { value: '', label: 'All', count: counts ? counts.total : null },
+    {
+      value: 'developer',
+      label: 'Developers',
+      count: counts?.audiences ? counts.audiences.developer : null,
+    },
+    {
+      value: 'advertiser',
+      label: 'Advertisers',
+      count: counts?.audiences ? counts.audiences.advertiser : null,
+    },
+    {
+      value: 'both',
+      label: 'Both',
+      count: counts?.audiences ? counts.audiences.both : null,
+    },
+  ];
 
   const statusTabs: Array<{ value: string; label: string; count: number | null }> = [
     { value: '', label: 'All', count: counts ? counts.total : null },
@@ -145,6 +211,27 @@ export function WaitlistTab({
 
   return (
     <>
+      <div
+        className="dash-bar flex flex-wrap items-center gap-x-5 gap-y-1"
+        role="group"
+        aria-label="Waitlist audience"
+      >
+        {audienceTabs.map((tab) => (
+          <button
+            key={tab.value || 'all-audiences'}
+            type="button"
+            aria-pressed={query.source === tab.value}
+            onClick={() => onQuery({ source: tab.value })}
+            className="dash-btn dash-btn--ghost dash-btn--sm"
+          >
+            {tab.label}
+            {tab.count !== null && (
+              <span className="dash-mono text-xs font-normal">{tab.count.toLocaleString()}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
       <div
         className="dash-bar flex flex-wrap items-center gap-x-5 gap-y-1"
         role="group"
@@ -215,6 +302,11 @@ export function WaitlistTab({
           {statusError}
         </Notice>
       )}
+      {inviteNotice && (
+        <Notice tone={inviteNotice.tone} role={inviteNotice.tone === 'bad' ? 'alert' : 'status'}>
+          {inviteNotice.text}
+        </Notice>
+      )}
 
       <section aria-label="Waitlist" aria-busy={loading} className="dash-panel dash-panel--flush">
         {error && !data ? null : loading && !data ? (
@@ -244,6 +336,7 @@ export function WaitlistTab({
                   <th>Source</th>
                   <th>Joined</th>
                   <th>Notes</th>
+                  <th>Invite</th>
                 </tr>
               </thead>
               <tbody>
@@ -259,7 +352,7 @@ export function WaitlistTab({
                       <select
                         aria-label={`Status for ${row.email}`}
                         value={row.status}
-                        disabled={saving.has(row.id)}
+                        disabled={saving.has(row.id) || inviting.has(row.id)}
                         onChange={(event) =>
                           changeStatus(row, event.target.value as WaitlistStatus)
                         }
@@ -288,14 +381,9 @@ export function WaitlistTab({
                         </span>
                       )}
                     </td>
+                    <td className="text-xs whitespace-nowrap">{audienceLabel(row.source)}</td>
                     <td className="text-xs whitespace-nowrap">
-                      {label(row.source.replace(/_/g, ' '))}
-                    </td>
-                    <td className="text-xs whitespace-nowrap">
-                      <time
-                        dateTime={row.createdAt}
-                        title={new Date(row.createdAt).toLocaleString()}
-                      >
+                      <time dateTime={row.createdAt} title={formatDateTime(row.createdAt)}>
                         {formatDay(row.createdAt)}
                       </time>
                       <span className="block text-[var(--muted)]">
@@ -311,6 +399,29 @@ export function WaitlistTab({
                       >
                         Notes
                       </button>
+                    </td>
+                    <td>
+                      {row.status === 'pending' || row.status === 'invited' ? (
+                        <button
+                          type="button"
+                          disabled={inviting.has(row.id) || saving.has(row.id)}
+                          aria-label={
+                            row.status === 'pending'
+                              ? `Invite ${row.email}`
+                              : `Resend invite to ${row.email}`
+                          }
+                          onClick={() => sendInvite(row)}
+                          className="dash-btn dash-btn--secondary dash-btn--sm whitespace-nowrap"
+                        >
+                          {inviting.has(row.id)
+                            ? 'Sending…'
+                            : row.status === 'pending'
+                              ? 'Invite'
+                              : 'Resend invite'}
+                        </button>
+                      ) : (
+                        <span className="text-[var(--muted)]">–</span>
+                      )}
                     </td>
                   </tr>
                 ))}

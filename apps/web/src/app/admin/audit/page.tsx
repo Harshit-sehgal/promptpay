@@ -15,7 +15,8 @@ interface AuditEntry {
   targetType?: string;
   targetId?: string;
   metadata?: Record<string, unknown>;
-  ip?: string;
+  ip?: string | null;
+  ipHash?: string | null;
   createdAt: string;
 }
 
@@ -62,10 +63,6 @@ export default function AdminAuditPage() {
       .finally(() => setLoading(false));
   }, [actorFilter, page]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [actorFilter]);
-
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const visibleEntries = actionFilter.trim()
     ? entries.filter((e) => e.action.toLowerCase().includes(actionFilter.trim().toLowerCase()))
@@ -81,7 +78,10 @@ export default function AdminAuditPage() {
           <select
             id="admin-audit-actor"
             value={actorFilter}
-            onChange={(e) => setActorFilter(e.target.value)}
+            onChange={(e) => {
+              setActorFilter(e.target.value);
+              setPage(1);
+            }}
             className="h-9 px-4 py-0 text-sm"
           >
             <option value="">All actors</option>
@@ -156,7 +156,12 @@ export default function AdminAuditPage() {
                         </span>
                       )}
                     </td>
-                    <td className="dash-code text-xs text-[var(--muted)]">{e.ip}</td>
+                    <td
+                      className="dash-code text-xs text-[var(--muted)]"
+                      title={e.ipHash ?? e.ip ?? undefined}
+                    >
+                      {e.ipHash ? `${e.ipHash.slice(0, 12)}…` : e.ip || 'None'}
+                    </td>
                   </tr>
                 ))}
               </tbody>

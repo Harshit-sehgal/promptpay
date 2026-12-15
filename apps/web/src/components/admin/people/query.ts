@@ -2,6 +2,7 @@ import { isValidTag } from './tags';
 import { type PeopleQuery, type PeopleTab, WAITLIST_STATUSES } from './types';
 
 const ROLES = ['developer', 'advertiser', 'admin', 'super_admin', 'support'];
+const WAITLIST_SOURCES = ['developer', 'advertiser', 'both'];
 const USER_STATUSES = ['active', 'restricted', 'banned', 'deleted'];
 const VERIFIED = ['email', 'unverified'];
 
@@ -9,6 +10,7 @@ export const EMPTY_QUERY: PeopleQuery = {
   tab: 'registered',
   q: '',
   role: '',
+  source: '',
   status: '',
   country: '',
   verified: '',
@@ -31,6 +33,7 @@ export function parseQuery(params: Pick<URLSearchParams, 'get'> | null): PeopleQ
     tab,
     q: params.get('q') ?? '',
     role: tab === 'registered' ? oneOf(params.get('role'), ROLES) : '',
+    source: tab === 'waitlist' ? oneOf(params.get('source'), WAITLIST_SOURCES) : '',
     status: oneOf(params.get('status'), tab === 'registered' ? USER_STATUSES : WAITLIST_STATUSES),
     country: /^[A-Z]{2}$/.test(country) ? country : '',
     verified: tab === 'registered' ? oneOf(params.get('verified'), VERIFIED) : '',
@@ -42,7 +45,7 @@ export function parseQuery(params: Pick<URLSearchParams, 'get'> | null): PeopleQ
 export function serialiseQuery(query: PeopleQuery): string {
   const params = new URLSearchParams();
   if (query.tab !== 'registered') params.set('tab', query.tab);
-  for (const key of ['q', 'role', 'status', 'country', 'verified', 'tag'] as const) {
+  for (const key of ['q', 'role', 'source', 'status', 'country', 'verified', 'tag'] as const) {
     if (query[key]) params.set(key, query[key]);
   }
   if (query.page > 1) params.set('page', String(query.page));

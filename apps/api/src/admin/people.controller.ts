@@ -17,7 +17,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { PersonSubject } from '@ateva/db';
 
 import { CurrentUser, Roles } from '../common/decorators';
-import { AdminMfaStepUpGuard } from '../common/guards/admin-mfa-step-up.guard';
+import { AdminMfaStepUpGuard, RequireAdminMfa } from '../common/guards/admin-mfa-step-up.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { parsePaginationParam } from '../common/utils/pagination-query';
@@ -91,11 +91,13 @@ export class PeopleController {
     @Query('page') page?: unknown,
     @Query('limit') limit?: unknown,
     @Query('tag') tag?: unknown,
+    @Query('source') source?: unknown,
   ) {
     return this.service.listWaitlist(
       {
         search: one(search, 'search'),
         status: one(status, 'status'),
+        source: one(source, 'source'),
         country: one(country, 'country'),
         tag: one(tag, 'tag'),
       },
@@ -114,8 +116,19 @@ export class PeopleController {
     return this.service.setWaitlistStatus(actorId, actorRole, id, dto.status);
   }
 
+  @ApiOperation({ summary: 'Mark waitlist entry invited and email invite notification' })
+  @Post('waitlist/:id/invite')
+  sendWaitlistInvite(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') actorId: string,
+    @CurrentUser('role') actorRole: string,
+  ) {
+    return this.service.sendWaitlistInvite(actorId, actorRole, id);
+  }
+
   @ApiOperation({ summary: 'Export people (JSON, capped at 10 000 rows)' })
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RequireAdminMfa()
   @Get('export')
   exportPeople(
     @CurrentUser('id') actorId: string,
@@ -129,11 +142,13 @@ export class PeopleController {
     @Query('from') from?: unknown,
     @Query('to') to?: unknown,
     @Query('tag') tag?: unknown,
+    @Query('source') source?: unknown,
   ) {
     return this.service.exportPeople(actorId, actorRole, one(kind, 'kind') ?? '', {
       search: one(search, 'search'),
       role: one(role, 'role'),
       status: one(status, 'status'),
+      source: one(source, 'source'),
       country: one(country, 'country'),
       verified: one(verified, 'verified'),
       from: one(from, 'from'),

@@ -120,8 +120,8 @@ export class DeveloperService {
     for (const entry of entries) {
       const amountMinor = BigInt(entry._sum.amountMinor ?? 0);
       if (entry.entryType === 'debit') {
-        addCurrencyAmount(summary.recoveryDebtByCurrency, entry.currency, amountMinor);
         if (entry.status !== 'reversed' && entry.status !== 'void') {
+          addCurrencyAmount(summary.recoveryDebtByCurrency, entry.currency, amountMinor);
           addCurrencyAmount(summary.lifetimeEarningsByCurrency, entry.currency, -amountMinor);
           if (entry.status === 'confirmed') {
             addCurrencyAmount(summary.confirmedEarningsByCurrency, entry.currency, -amountMinor);
@@ -130,10 +130,8 @@ export class DeveloperService {
         continue;
       }
 
-      // reversed entries are NOT credited toward lifetime — they represent
-      // money that was earned but then clawed back (fraud reversal). Adding
-      // them back into the displayed lifetime total inflates the metric.
-      if (entry.status !== 'reversed') {
+      // reversed/void entries are NOT credited toward lifetime earnings.
+      if (entry.status !== 'reversed' && entry.status !== 'void') {
         addCurrencyAmount(summary.lifetimeEarningsByCurrency, entry.currency, amountMinor);
       }
       if (entry.status === 'estimated')
@@ -213,6 +211,8 @@ export class DeveloperService {
       summary.pendingEarningsByCurrency[primaryCurrency(summary.pendingEarningsByCurrency)] ?? 0n;
     summary.heldEarnings =
       summary.heldEarningsByCurrency[primaryCurrency(summary.heldEarningsByCurrency)] ?? 0n;
+    summary.reversedEarnings =
+      summary.reversedEarningsByCurrency[primaryCurrency(summary.reversedEarningsByCurrency)] ?? 0n;
     summary.recoveryDebtMinor =
       summary.recoveryDebtByCurrency[primaryCurrency(summary.recoveryDebtByCurrency)] ?? 0n;
     summary.availableForPayoutMinor =

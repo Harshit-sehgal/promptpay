@@ -72,6 +72,8 @@ describe('AdminFraudPage escalated queue behavior', () => {
     expect(screen.queryByRole('button', { name: 'Escalate' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm fraud' }));
+    expect(screen.getByRole('dialog', { name: 'Confirm fraud' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
       expect(adminApi.resolveFraudFlag).toHaveBeenCalledWith(
         'flag-escalated',

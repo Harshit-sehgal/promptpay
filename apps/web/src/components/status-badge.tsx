@@ -28,6 +28,7 @@ export function StatusBadge({
       case 'requested':
       case 'reviewing':
       case 'pending':
+      case 'pending_review':
       case 'paused':
       case 'held':
       case 'low_trust':
@@ -39,6 +40,7 @@ export function StatusBadge({
       case 'failed':
       case 'open':
       case 'escalated':
+      case 'resolved_valid':
       case 'reversed':
       case 'restricted':
       case 'banned':

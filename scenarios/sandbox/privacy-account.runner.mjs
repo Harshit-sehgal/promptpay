@@ -76,6 +76,7 @@ async function runDeletion() {
     },
     earningsLedger: {
       aggregate: async () => ({ _sum: { amountMinor: 0n } }),
+      groupBy: async () => [],
       findFirst: async () => null,
     },
     recoveryDebtCase: { findFirst: async () => null },
@@ -96,7 +97,10 @@ async function runDeletion() {
     waitStateEvent: { updateMany: async () => ({ count: 0 }) },
     adImpression: { updateMany: async () => ({ count: 0 }) },
     adClick: { updateMany: async () => ({ count: 0 }) },
+    adReport: { updateMany: async () => ({ count: 0 }) },
     auditLog: { updateMany: async () => ({ count: 0 }) },
+    auditOutbox: { updateMany: async () => ({ count: 0 }) },
+    emailQueue: { deleteMany: async () => ({ count: 0 }) },
     personNote: { deleteMany: async () => ({ count: 0 }) },
     personTag: { deleteMany: async () => ({ count: 0 }) },
     $executeRaw: async () => 1,

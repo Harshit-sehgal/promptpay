@@ -6,6 +6,7 @@ import {
   applyRateLimitIdentity,
   clearAuthCookies,
   COOKIE_ACCESS,
+  COOKIE_REFRESH,
   isSecure,
   rateLimitIdentity,
   readAuthCookie,
@@ -21,42 +22,62 @@ export async function POST(req: NextRequest) {
     // Forward the access token to the API's /auth/logout so it can revoke
     // the server-side session row. The API's `JwtStrategy` checks the session
     // row's `revoked` flag on every request — it is the sole server-side kill
-    // switch (there is no JWT blacklist). If this call fails silently and we
-    // clear cookies anyway, an already-exfiltrated access JWT remains valid
-    // for up to 15 minutes (the access token TTL) despite the user's logout.
-    //
-    // We treat a 401 response as confirmation that the token is already dead
-    // (expired or previously revoked) — the session is unusable, so clearing
-    // cookies is correct. Network errors and 5xx responses propagate as
-    // non-200 so the client surfaces a retryable failure rather than a false
-    // sense of security.
-    const accessToken = readAuthCookie(req, COOKIE_ACCESS, isSecure(req.headers));
+    // switch (there is no JWT blacklist). If the access token has already
+    // expired (401 or absent) and a refresh cookie is still present, fall back
+    // to POST /auth/logout/refresh so the 30-day session row is still revoked
+    // server-side. Network errors and 5xx responses leave cookies intact so the
+    // user can retry rather than getting a false sense of security.
+    const secure = isSecure(req.headers);
+    const accessToken = readAuthCookie(req, COOKIE_ACCESS, secure);
+    const refreshToken = readAuthCookie(req, COOKIE_REFRESH, secure);
     const identity = rateLimitIdentity(req);
-    const headers: Record<string, string> = {
+    const baseHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
       ...identity.headers,
     };
+
+    let needsRefreshRevoke = !accessToken;
     if (accessToken) {
-      headers['Authorization'] = `Bearer ${accessToken}`;
-    }
-    const apiRes = await fetchApiJson(`${apiBaseUrl()}/auth/logout`, {
-      method: 'POST',
-      headers,
-    });
+      const apiRes = await fetchApiJson(`${apiBaseUrl()}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          ...baseHeaders,
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
 
-    if (!apiRes.ok && apiRes.status !== 401) {
-      // The API failed to process the request (5xx, 400, etc.) but it's not
-      // a definitive "token is dead" signal. Don't clear cookies — the user
-      // should retry.
-      return NextResponse.json(
-        { message: 'Sign-out failed because of a server error. Try again.' },
-        { status: upstreamStatus(apiRes.status) },
-      );
+      if (!apiRes.ok && apiRes.status !== 401) {
+        // The API failed to process the request (5xx, 400, etc.) but it's not
+        // a definitive "token is dead" signal. Don't clear cookies — the user
+        // should retry.
+        return NextResponse.json(
+          { message: 'Sign-out failed because of a server error. Try again.' },
+          { status: upstreamStatus(apiRes.status) },
+        );
+      }
+
+      if (apiRes.status === 401) {
+        needsRefreshRevoke = true;
+      }
     }
 
-    // The API confirmed revocation (2xx) OR the token was already dead (401).
-    // In either case the session row is either now revoked or already was —
-    // clearing cookies is safe.
+    if (needsRefreshRevoke && refreshToken) {
+      const refreshRes = await fetchApiJson(`${apiBaseUrl()}/auth/logout/refresh`, {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (!refreshRes.ok && refreshRes.status !== 401) {
+        return NextResponse.json(
+          { message: 'Sign-out failed because of a server error. Try again.' },
+          { status: upstreamStatus(refreshRes.status) },
+        );
+      }
+    }
+
+    // The API confirmed revocation (2xx) OR all present session tokens were
+    // already dead (401). Clearing cookies is safe.
     return applyRateLimitIdentity(
       clearAuthCookies(NextResponse.json({ ok: true }, { status: 200 }), req.headers),
       identity,

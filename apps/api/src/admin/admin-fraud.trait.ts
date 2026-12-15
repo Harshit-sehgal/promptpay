@@ -1,6 +1,6 @@
-import { FraudFlagStatus, FraudSeverity, Prisma } from '@ateva/db';
+import { FraudFlagStatus, FraudFlagType, FraudSeverity, Prisma } from '@ateva/db';
 
-import { parseEnumListQuery } from '../common/utils/enum-query';
+import { parseEnumListQuery, parseEnumQuery } from '../common/utils/enum-query';
 import { PrismaService } from '../config/prisma.service';
 import { ACTIVE_FRAUD_FLAG_STATUSES } from '../fraud/fraud.constants';
 import { FraudService } from '../fraud/fraud.service';
@@ -29,13 +29,10 @@ export class AdminFraudTrait {
     } else if (statuses.length > 1) {
       where.status = { in: statuses };
     }
-    if (params.severity) where.severity = params.severity as FraudSeverity;
-    if (params.flagType)
-      (
-        where as {
-          flagType: string;
-        }
-      ).flagType = params.flagType;
+    const severity = parseEnumQuery(params.severity, Object.values(FraudSeverity), 'severity');
+    if (severity) where.severity = severity;
+    const flagType = parseEnumQuery(params.flagType, Object.values(FraudFlagType), 'flagType');
+    if (flagType) where.flagType = flagType;
     // Search by user email
     if (params.search) {
       const matchingUsers = await this.prisma.user.findMany({

@@ -45,9 +45,13 @@ export function SiteHeader({
 }: SiteHeaderProps) {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
-  const isAdvertiserLanding = pathname === '/advertisers';
   const resolvedPrimaryHref =
-    primaryHref ?? (isAdvertiserLanding ? '/advertisers#advertiser-waitlist' : '/#waitlist');
+    primaryHref ??
+    (pathname === '/advertisers'
+      ? '/advertisers#advertiser-waitlist'
+      : pathname === '/developers'
+        ? '/developers#developer-waitlist'
+        : '/#waitlist');
   const resolvedPrimaryLabel = primaryLabel ?? 'Join waitlist';
   const resolvedPrimaryShortLabel = primaryShortLabel ?? 'Join waitlist';
 

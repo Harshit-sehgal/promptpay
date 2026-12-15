@@ -9,6 +9,7 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { authApi, payoutApi } from '@/lib/api/services';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrency, formatCurrencyBreakdown, formatRelativeTime } from '@/lib/format';
+import { formatPayoutProvider } from '@/lib/payout-provider';
 import {
   type PayoutProviderReadiness,
   payoutProviderStatusLabel,
@@ -430,8 +431,14 @@ export default function DevPayoutsPage() {
                 <form onSubmit={handleRequestPayout} className="space-y-5">
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                     <div>
-                      <label className="mb-1.5 block text-sm font-medium">Payout method</label>
+                      <label
+                        htmlFor="payout-request-method"
+                        className="mb-1.5 block text-sm font-medium"
+                      >
+                        Payout method
+                      </label>
                       <select
+                        id="payout-request-method"
                         value={selectedAccountId}
                         onChange={(e) => setSelectedAccountId(e.target.value)}
                         required
@@ -446,8 +453,7 @@ export default function DevPayoutsPage() {
                               !acc.isVerified || acc.isFrozen || Boolean(acc.initiationPayoutId)
                             }
                           >
-                            {acc.provider === 'paypal_email' ? 'PayPal' : acc.provider},{' '}
-                            {acc.destination} ({acc.currency})
+                            {formatPayoutProvider(acc.provider)}, {acc.destination} ({acc.currency})
                             {!acc.isVerified
                               ? ' (pending verification)'
                               : acc.initiationPayoutId
@@ -460,10 +466,14 @@ export default function DevPayoutsPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-sm font-medium">
+                      <label
+                        htmlFor="payout-request-amount"
+                        className="mb-1.5 block text-sm font-medium"
+                      >
                         Amount ({selectedCurrency})
                       </label>
                       <input
+                        id="payout-request-amount"
                         type="number"
                         step={minorToMajorInputValue(1n, selectedCurrency)}
                         min={minorToMajorInputValue(info.minimumThresholdMinor, selectedCurrency)}
@@ -569,8 +579,14 @@ export default function DevPayoutsPage() {
                   >
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
                       <div className={provider === 'stripe_connect' ? 'md:col-span-2' : ''}>
-                        <label className="mb-1.5 block text-sm font-medium">Provider</label>
+                        <label
+                          htmlFor="payout-method-provider"
+                          className="mb-1.5 block text-sm font-medium"
+                        >
+                          Provider
+                        </label>
                         <select
+                          id="payout-method-provider"
                           value={provider}
                           onChange={(e) => {
                             setProvider(e.target.value);
@@ -608,10 +624,14 @@ export default function DevPayoutsPage() {
                       </div>
                       {provider !== 'stripe_connect' && (
                         <div className="md:col-span-2">
-                          <label className="mb-1.5 block text-sm font-medium">
+                          <label
+                            htmlFor="payout-method-destination"
+                            className="mb-1.5 block text-sm font-medium"
+                          >
                             {provider === 'paypal_email' ? 'PayPal email' : 'Account details'}
                           </label>
                           <input
+                            id="payout-method-destination"
                             type="text"
                             value={destination}
                             onChange={(e) => setDestination(e.target.value)}
@@ -626,8 +646,14 @@ export default function DevPayoutsPage() {
                         </div>
                       )}
                       <div className={provider === 'stripe_connect' ? 'md:col-span-2' : ''}>
-                        <label className="mb-1.5 block text-sm font-medium">Currency</label>
+                        <label
+                          htmlFor="payout-method-currency"
+                          className="mb-1.5 block text-sm font-medium"
+                        >
+                          Currency
+                        </label>
                         <select
+                          id="payout-method-currency"
                           value={methodCurrency}
                           onChange={(e) => setMethodCurrency(e.target.value)}
                           className="w-full px-4 py-3 text-sm"
@@ -667,10 +693,8 @@ export default function DevPayoutsPage() {
                 {info.payoutAccounts.map((acc) => (
                   <div key={acc.id} className="flex items-center justify-between gap-4">
                     <div>
-                      <p className="text-sm font-medium text-[var(--ink)] capitalize">
-                        {acc.provider === 'paypal_email'
-                          ? 'PayPal'
-                          : acc.provider.replace('_', ' ')}
+                      <p className="text-sm font-medium text-[var(--ink)]">
+                        {formatPayoutProvider(acc.provider)}
                       </p>
                       <p className="dash-mono mt-0.5 text-xs text-[var(--copy)]">
                         {acc.destination}

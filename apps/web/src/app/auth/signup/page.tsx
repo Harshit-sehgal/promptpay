@@ -7,10 +7,10 @@ import { z } from 'zod';
 import { AuthShell } from '@/components/auth-shell';
 import { isSignupsClosedError, SignupWaitlistGate } from '@/components/signup-waitlist-gate';
 import { Button } from '@/components/ui/button';
-import api from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useAuth } from '@/lib/auth-context';
 import { getDashboardPath, resolveSignupIntent, SignupRole } from '@/lib/auth-routing';
+import { getRequiredConsentVersions } from '@/lib/consent-versions';
 import {
   inviteTokenEmail,
   isInviteEmailSent,
@@ -33,10 +33,20 @@ async function handleGoogleCredential(
     idToken: string,
     role?: string,
     twoFactorToken?: string,
-    consent?: { ageConfirmed?: boolean; termsAccepted?: boolean; policyVersion?: string },
+    consent?: {
+      ageConfirmed?: boolean;
+      termsAccepted?: boolean;
+      policyVersion?: string;
+      referrerCode?: string;
+    },
   ) => Promise<AuthenticatedUser>,
   role: SignupRole,
-  consent?: { ageConfirmed?: boolean; termsAccepted?: boolean; policyVersion?: string },
+  consent?: {
+    ageConfirmed?: boolean;
+    termsAccepted?: boolean;
+    policyVersion?: string;
+    referrerCode?: string;
+  },
 ): Promise<{ error: string | null; closed: boolean; user?: AuthenticatedUser }> {
   try {
     // credential from GIS is the ID token itself
@@ -95,12 +105,17 @@ export default function SignupPage() {
   // date that drifts after a backend bump.
   const [policyVersion, setPolicyVersion] = useState<string | null>(null);
   const policyRef = useRef(policyVersion);
+  const referrerCodeRef = useRef(referrerCode);
+
+  useEffect(() => {
+    referrerCodeRef.current = referrerCode;
+  }, [referrerCode]);
 
   useEffect(() => {
     const fetchVersions = async () => {
       try {
-        const res = await api.get<Record<string, string>>('/consent/required-versions');
-        const version = res.data?.terms_of_service || res.data?.privacy_policy;
+        const versions = await getRequiredConsentVersions();
+        const version = versions?.terms_of_service || versions?.privacy_policy;
         if (!version) throw new Error('Required consent versions missing from server response');
         setPolicyVersion(version);
       } catch {
@@ -166,6 +181,7 @@ export default function SignupPage() {
         ageConfirmed: true,
         termsAccepted: true,
         policyVersion: policyRef.current,
+        referrerCode: referrerCode.trim() || undefined,
       });
       router.push(getDashboardPath(user.role));
     } catch (err: unknown) {
@@ -248,7 +264,12 @@ export default function SignupPage() {
               response.credential,
               googleLogin,
               roleRef.current,
-              { ageConfirmed: true, termsAccepted: true, policyVersion: policyRef.current },
+              {
+                ageConfirmed: true,
+                termsAccepted: true,
+                policyVersion: policyRef.current,
+                referrerCode: referrerCodeRef.current.trim() || undefined,
+              },
             );
             setLoading(false);
             if (errorMsg.error) {

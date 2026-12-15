@@ -20,11 +20,28 @@ if (mode === 'split-cpm' || mode === 'split-cpc') {
   if (normal !== 14 || unverified !== 60) throw new Error('earning hold policy was not extended for unverified source');
   process.stdout.write(`${JSON.stringify([event('finance.earning_hold', { normalDays: normal, unverifiedDays: unverified })])}\n`);
 } else if (mode === 'release') {
-  let query;
-  service.prisma = { earningsLedger: { updateMany: async (args) => { query = args; return { count: 2 }; } } };
+  const queries = [];
+  service.prisma = {
+    earningsLedger: {
+      updateMany: async (args) => {
+        queries.push(args);
+        if (args.data.status === 'confirmed') return { count: 2 };
+        if (args.data.status === 'estimated') return { count: 1 };
+        return { count: 0 };
+      },
+    },
+  };
   const result = await service.releaseEarnings('scenario-user', { flagId: 'scenario-flag' });
-  if (result.count !== 2 || query.where.heldByFlagId !== 'scenario-flag' || query.data.status !== 'confirmed')
+  const statuses = queries.map((q) => q.data.status).sort();
+  if (
+    result.count !== 3 ||
+    queries.length !== 2 ||
+    !queries.every((q) => q.where.heldByFlagId === 'scenario-flag' && q.where.status === 'held') ||
+    statuses[0] !== 'confirmed' ||
+    statuses[1] !== 'estimated'
+  ) {
     throw new Error('flag-scoped earning release was not applied');
+  }
   process.stdout.write(`${JSON.stringify([event('finance.hold_released', { count: result.count })])}\n`);
 } else if (mode === 'reversal') {
   const writes = [];

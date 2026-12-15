@@ -137,6 +137,34 @@ describe('PayPalPayoutsProvider', () => {
       );
     });
 
+    it('keeps batch_status SUCCESS in processing at initiate() until item status is verified', async () => {
+      const p = makeProvider({ clientId: 'id', clientSecret: 'secret' });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (url.includes('/v1/oauth2/token')) {
+            return new Response(JSON.stringify({ access_token: 'tok', expires_in: 3600 }), {
+              status: 200,
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              batch_header: { payout_batch_id: 'paypal_batch_immediate', batch_status: 'SUCCESS' },
+            }),
+            { status: 200 },
+          );
+        }),
+      );
+
+      const res = await p.initiate({
+        payoutRequestId: 'req_4b',
+        destination: 'dev@example.com',
+        amountMinor: 2500,
+        currency: 'USD',
+      });
+      expect(res).toEqual({ providerTxId: 'paypal_batch_immediate', status: 'processing' });
+    });
+
     it('fails closed when PayPal omits the authoritative batch id', async () => {
       const p = makeProvider({ clientId: 'id', clientSecret: 'secret' });
       vi.stubGlobal(
@@ -235,6 +263,41 @@ describe('PayPalPayoutsProvider', () => {
       });
       expect(String(fetchMock.mock.calls[1][0])).toContain('/v1/payments/payouts/PBATCH-1?');
       expect(String(fetchMock.mock.calls[1][0])).not.toContain('payouts-item');
+    });
+
+    it('prefers item transaction_status over batch_header.batch_status (FAILED / UNCLAIMED)', async () => {
+      const p = makeProvider({ clientId: 'id', clientSecret: 'secret' });
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(
+            new Response(JSON.stringify({ access_token: 'access-token', expires_in: 3600 }), {
+              status: 200,
+            }),
+          )
+          .mockResolvedValueOnce(
+            new Response(
+              JSON.stringify({
+                batch_header: { batch_status: 'SUCCESS' },
+                items: [{ transaction_status: 'FAILED' }],
+              }),
+              { status: 200 },
+            ),
+          )
+          .mockResolvedValueOnce(
+            new Response(
+              JSON.stringify({
+                batch_header: { batch_status: 'SUCCESS' },
+                items: [{ transaction_status: 'UNCLAIMED' }],
+              }),
+              { status: 200 },
+            ),
+          ),
+      );
+
+      await expect(p.checkStatus('PBATCH-FAIL')).resolves.toEqual({ status: 'failed' });
+      await expect(p.checkStatus('PBATCH-UNCLAIMED')).resolves.toEqual({ status: 'processing' });
     });
   });
   describe('fail-closed safety branches', () => {

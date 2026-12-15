@@ -63,5 +63,14 @@ describe('attention model contracts', () => {
         validationWindow: { start: '2026-08-21T00:00:00.000Z', end: '2026-08-25T00:00:00.000Z' },
       }).modelVersion,
     ).toBe('v1');
+
+    expect(() =>
+      attentionModelArtifactSchema.parse({
+        ...base,
+        trainWindow: { start: '2026-08-01T00:00:00.000Z', end: '2026-08-20T00:00:00.000Z' },
+        validationWindow: { start: '2026-08-21T00:00:00.000Z', end: '2026-08-25T00:00:00.000Z' },
+        uncertainty: { ...base.uncertainty, lowerBound: 0.9, upperBound: 0.2 },
+      }),
+    ).toThrow(/lowerBound/);
   });
 });

@@ -15,6 +15,7 @@ import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nes
 export class CacheControlInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const response = context.switchToHttp().getResponse<{
+      getHeader?: (k: string) => unknown;
       setHeader: (k: string, v: string) => void;
     }>();
 
@@ -22,12 +23,16 @@ export class CacheControlInterceptor implements NestInterceptor {
     const url = req.url ?? '';
 
     let directive = 'no-store';
-    if (url.startsWith('/health') || url.startsWith('/api/v1/docs') || url.startsWith('/docs')) {
+    if (/^\/(?:api\/v\d+\/)?(?:health|docs)(?:\/|\?|$)/.test(url)) {
       directive = 'public, max-age=5';
+    } else if (/^\/(?:api\/v\d+\/)?auth\/\.well-known\/jwks\.json(?:\?|$)/.test(url)) {
+      directive = 'public, max-age=300';
     }
 
     try {
-      response.setHeader('Cache-Control', directive);
+      if (!response.getHeader?.('Cache-Control')) {
+        response.setHeader('Cache-Control', directive);
+      }
     } catch {
       // best-effort
     }

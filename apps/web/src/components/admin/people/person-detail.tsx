@@ -128,7 +128,7 @@ function DetailBody({
             {person.devices.map((device) => (
               <li key={device.id}>
                 <span className="people-list__main">
-                  {device.toolType}
+                  {humanizeEnum(device.toolType)}
                   <span className="people-list__sub">
                     {' '}
                     {[device.platform, device.extensionVersion && `v${device.extensionVersion}`]

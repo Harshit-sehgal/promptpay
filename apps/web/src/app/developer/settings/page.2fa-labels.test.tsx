@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authApi, developerApi } from '@/lib/api/services';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import DevSettingsPage from './page';
 
@@ -34,6 +34,7 @@ vi.mock('@/lib/api/services', () => ({
   },
   developerApi: {
     getSettings: vi.fn(),
+    updateSettings: vi.fn().mockResolvedValue({}),
     listApiKeys: vi.fn(),
   },
 }));
@@ -132,5 +133,29 @@ describe('developer settings 2FA labels', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Disable 2FA' }));
     expect(screen.queryByLabelText('Authentication code')).toBeNull();
     expect(screen.getByRole('button', { name: 'Confirm disable' })).toBeTruthy();
+  });
+
+  it('avoids nested forms, handles comma-separated blocked categories, and hides unlinked GitHub row', async () => {
+    const { container } = render(<DevSettingsPage />);
+
+    const input = (await screen.findByLabelText('Blocked categories')) as HTMLInputElement;
+    expect(container.querySelectorAll('form form')).toHaveLength(0);
+    expect(screen.queryByText('GitHub')).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'gambling, ' } });
+    expect(input.value).toBe('gambling, ');
+
+    fireEvent.change(input, { target: { value: 'gambling, crypto' } });
+    expect(input.value).toBe('gambling, crypto');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(developerApi.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          blockedCategories: ['gambling', 'crypto'],
+        }),
+      ),
+    );
   });
 });

@@ -73,6 +73,24 @@ describe('AdminWaitlistPage', () => {
     });
   });
 
+  it('filters by audience and renders human-readable audience labels', async () => {
+    vi.mocked(adminApi.getWaitlist).mockResolvedValue(
+      listResponse([{ ...waitlistEntry, source: 'developers_page' }], 1),
+    );
+
+    render(<AdminWaitlistPage />);
+    expect(await screen.findByText('Developer')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Audience'), { target: { value: 'advertiser' } });
+    await waitFor(() => {
+      expect(adminApi.getWaitlist).toHaveBeenLastCalledWith({
+        source: 'advertiser',
+        page: 1,
+        limit: 50,
+      });
+    });
+  });
+
   it('shows an empty state without presenting stale rows', async () => {
     vi.mocked(adminApi.getWaitlist).mockResolvedValue(listResponse([], 0));
 

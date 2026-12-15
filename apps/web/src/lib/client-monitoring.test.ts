@@ -101,4 +101,24 @@ describe('consent-gated client monitoring', () => {
     monitoring.enableClientMonitoring('v2');
     expect(sentry.init).toHaveBeenCalledTimes(2);
   });
+
+  it('reloads on decline only when the analytics beacon is on the page', async () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    let beacon: object | null = null;
+    vi.stubGlobal('document', { getElementById: () => beacon });
+    vi.stubGlobal('window', { location: { reload } });
+    const { monitoring } = await modules();
+
+    monitoring.disableClientMonitoring();
+    vi.runAllTimers();
+    expect(reload).not.toHaveBeenCalled();
+
+    beacon = {};
+    monitoring.disableClientMonitoring();
+    expect(reload).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
 });

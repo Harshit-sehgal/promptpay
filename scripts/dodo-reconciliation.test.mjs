@@ -311,7 +311,7 @@ test('flags a terminal dispute whose hold was never retired', () => {
   assert.ok(report.mismatches.some((item) => item.code === 'dispute_hold_not_retired'));
 });
 
-test('won-dispute restoration credits do not double-count the deposit', () => {
+test('won-dispute restoration credits do not double-count the deposit and sum cleanly after in-place decrement', () => {
   const report = buildDodoReconciliationReport({
     now: NOW,
     webhookEvents: [
@@ -329,13 +329,17 @@ test('won-dispute restoration credits do not double-count the deposit', () => {
       webhook('wh-dis-won', 'dispute.won', { dispute_id: 'dis-1', payment_id: 'pay-1' }),
     ],
     advertiserLedger: [
-      advertiserRow('adv-dep', { paymentId: 'pay-1' }),
+      advertiserRow('adv-dep', { paymentId: 'pay-1', amountMinor: 750 }),
       {
-        ...advertiserRow('adv-restore', { paymentId: 'pay-1', disputeId: 'dis-1' }),
+        ...advertiserRow('adv-restore', {
+          paymentId: 'pay-1',
+          disputeId: 'dis-1',
+          amountMinor: 250,
+        }),
         idempotencyKey: 'dodo_dispute_restore_dis-1_adv-hold-1',
       },
       {
-        ...advertiserRow('adv-hold-1', { paymentId: 'pay-1', disputeId: 'dis-1' }),
+        ...advertiserRow('adv-hold-1', { paymentId: 'pay-1', disputeId: 'dis-1', amountMinor: 250 }),
         entryType: 'hold',
         status: 'reversed',
       },
@@ -345,6 +349,83 @@ test('won-dispute restoration credits do not double-count the deposit', () => {
   assert.equal(report.status, 'reconciled_platform_side');
   assert.deepEqual(report.mismatches, []);
   assert.equal(report.duplicates.advertiserPaymentCredits.length, 0);
+});
+
+test('open and lost disputes reconcile parent deposit parity alongside held and write-off slices', () => {
+  const openReport = buildDodoReconciliationReport({
+    now: NOW,
+    webhookEvents: [
+      webhook('wh-pay', 'payment.succeeded', {
+        payment_id: 'pay-open',
+        total_amount: '1000',
+        currency: 'USD',
+      }),
+      webhook('wh-dis-open', 'dispute.opened', {
+        dispute_id: 'dis-open',
+        payment_id: 'pay-open',
+        amount: '250',
+        currency: 'USD',
+      }),
+    ],
+    advertiserLedger: [
+      advertiserRow('adv-dep', { paymentId: 'pay-open', amountMinor: 750 }),
+      {
+        ...advertiserRow('adv-hold', {
+          paymentId: 'pay-open',
+          disputeId: 'dis-open',
+          amountMinor: 250,
+        }),
+        entryType: 'hold',
+        status: 'held',
+      },
+    ],
+    platformLedger: [platformRow('plat-dep', { paymentId: 'pay-open' })],
+  });
+  assert.equal(openReport.status, 'reconciled_platform_side');
+  assert.deepEqual(openReport.mismatches, []);
+
+  const lostReport = buildDodoReconciliationReport({
+    now: NOW,
+    webhookEvents: [
+      webhook('wh-pay', 'payment.succeeded', {
+        payment_id: 'pay-lost',
+        total_amount: '1000',
+        currency: 'USD',
+      }),
+      webhook('wh-dis-open', 'dispute.opened', {
+        dispute_id: 'dis-lost',
+        payment_id: 'pay-lost',
+        amount: '250',
+        currency: 'USD',
+      }),
+      webhook('wh-dis-lost', 'dispute.lost', { dispute_id: 'dis-lost', payment_id: 'pay-lost' }),
+    ],
+    advertiserLedger: [
+      advertiserRow('adv-dep', { paymentId: 'pay-lost', amountMinor: 750 }),
+      {
+        ...advertiserRow('adv-writeoff', {
+          paymentId: 'pay-lost',
+          disputeId: 'dis-lost',
+          amountMinor: 250,
+        }),
+        entryType: 'reversal',
+        status: 'reversed',
+        idempotencyKey: 'dodo_dispute_writeoff_dis-lost_adv-hold-lost',
+      },
+      {
+        ...advertiserRow('adv-hold-lost', {
+          paymentId: 'pay-lost',
+          disputeId: 'dis-lost',
+          amountMinor: 250,
+        }),
+        entryType: 'hold',
+        status: 'reversed',
+      },
+    ],
+    platformLedger: [platformRow('plat-dep', { paymentId: 'pay-lost' })],
+  });
+  assert.equal(lostReport.status, 'reconciled_platform_side');
+  assert.deepEqual(lostReport.mismatches, []);
 });
 
 test('linkedReferences covers every id the parity checks look up', () => {

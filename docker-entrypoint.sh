@@ -68,7 +68,7 @@ phase "starting application"
 APP_PID=$!
 
 forward() {
-  kill -"$1" "$APP_PID" 2>/dev/null
+  kill -"$1" "$APP_PID" 2>/dev/null || true
 }
 trap 'forward TERM' TERM
 trap 'forward INT' INT
@@ -120,8 +120,8 @@ fi
 #
 # `wait` returns early when a trap fires, so loop until the child is really gone.
 while :; do
-  wait "$APP_PID"
-  status=$?
+  status=0
+  wait "$APP_PID" || status=$?
   # 128+n means `wait` was interrupted by signal n, not that the child exited.
   if [ "$status" -gt 128 ] && kill -0 "$APP_PID" 2>/dev/null; then
     continue

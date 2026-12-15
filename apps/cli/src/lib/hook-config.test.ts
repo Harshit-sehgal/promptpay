@@ -8,6 +8,7 @@ import {
   diffJsonLines,
   HookConfigManager,
   resolveCodexHooksPath,
+  windowsQuote,
 } from './hook-config';
 
 const temporaryDirectories: string[] = [];
@@ -328,6 +329,18 @@ describe('HookConfigManager', () => {
     expect(fs.readFileSync(configPath, 'utf8')).toBe(after);
   });
 
+  it('plans prospective active status rather than stale drift and clears orphaned state on uninstall', () => {
+    const { manager, configPath } = makeManager({});
+    manager.install('claude-code');
+    // User manually clears hooks without running uninstall first
+    fs.writeFileSync(configPath, '{}\n');
+    expect(manager.status('claude-code').status).toBe('degraded');
+    expect(manager.plan('claude-code').status).toBe('active');
+    const uninstalled = manager.uninstall('claude-code');
+    expect(uninstalled.status).toBe('not_installed');
+    expect(manager.status('claude-code').status).toBe('not_installed');
+  });
+
   it('refuses to plan against a managed or locked provider config', () => {
     const { manager, configPath } = makeManager({ managedBy: 'enterprise', hooks: {} });
     const before = fs.readFileSync(configPath, 'utf8');
@@ -368,5 +381,16 @@ describe('diffJsonLines', () => {
     const diff = diffJsonLines(before, after);
     expect(diff).toContain('  ...');
     expect(diff.length).toBeLessThan(30);
+  });
+});
+
+describe('windowsQuote', () => {
+  it('follows the Windows argv rules for quotes and backslashes', () => {
+    expect(windowsQuote('C:\\Program Files\\ateva.exe')).toBe('"C:\\Program Files\\ateva.exe"');
+    // A trailing backslash is doubled so it does not escape the closing quote.
+    expect(windowsQuote('C:\\tools\\')).toBe('"C:\\tools\\\\"');
+    // Backslashes before an embedded quote are doubled, then the quote escaped.
+    expect(windowsQuote('a\\"b')).toBe('"a\\\\\\"b"');
+    expect(windowsQuote('say "hi"')).toBe('"say \\"hi\\""');
   });
 });

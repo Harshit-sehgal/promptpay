@@ -45,10 +45,21 @@ export interface Ad {
  * Returns undefined when unavailable; the server falls back to profile country.
  */
 function detectCountryCode(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const raw = env.LC_ALL ?? env.LC_CTYPE ?? env.LANG ?? env.LANGUAGE;
+  const raw =
+    env.LC_ALL ??
+    env.LC_CTYPE ??
+    env.LANG ??
+    env.LANGUAGE ??
+    vscode.env?.language ??
+    Intl.DateTimeFormat().resolvedOptions().locale;
   if (!raw) return undefined;
-  const match = raw.split(/[.\s]/)[0]?.split('_')[1];
-  if (match && /^[A-Za-z]{2}$/.test(match)) return match.toUpperCase();
+  const tag = raw.split(/[.@\s]/)[0] ?? '';
+  const parts = tag.split(/[_-]/);
+  for (let i = 1; i < parts.length; i++) {
+    if (/^[A-Za-z]{2}$/.test(parts[i])) {
+      return parts[i].toUpperCase();
+    }
+  }
   return undefined;
 }
 
@@ -244,19 +255,20 @@ export class ApiClient {
       if (!res.eventSecret) {
         throw new Error('Device registration did not return an event secret');
       }
-      this.deviceUUID = res.id;
-      this.deviceEventSecret = res.eventSecret;
+      // Persist eventSecret BEFORE deviceUUID so a SecretStorage failure never
+      // leaves a registered device UUID orphaned without its signing secret.
       try {
-        await this.config.storeDeviceUUID(res.id);
         await this.config.storeDeviceEventSecret(res.eventSecret);
-        // Persist the owning userId so handleLoginSuccess can detect
-        // account-switch vs same-user re-auth and avoid bricking the
-        // latter behind the support-token recovery wall.
+        await this.config.storeDeviceUUID(res.id);
         await this.config.storeDeviceUserId(res.userId);
       } catch (e: unknown) {
+        await this.config.clearDeviceRegistration().catch(() => {});
         const msg = e instanceof Error ? e.message : String(e);
         console.warn(`[Ateva] Failed to persist device registration: ${msg}`);
+        throw e;
       }
+      this.deviceEventSecret = res.eventSecret;
+      this.deviceUUID = res.id;
       return res.id;
     }
     throw new Error('Failed to register device');
@@ -336,7 +348,10 @@ export class ApiClient {
     // Omitted from the payload entirely when not provided, so older callers
     // (and server builds) that don't expect it stay backward compatible.
     if (reason !== undefined) payload.reason = reason;
-    await this.post(`/extension/wait-state/${waitStateId}/false-positive`, payload);
+    await this.post(
+      `/extension/wait-state/${encodeURIComponent(waitStateId)}/false-positive`,
+      payload,
+    );
   }
 
   async requestAd(input: {
@@ -500,11 +515,16 @@ export class ApiClient {
   }
 
   async promptLogin(): Promise<boolean> {
-    const email = await vscode.window.showInputBox({ prompt: 'Email' });
+    const rawEmail = await vscode.window.showInputBox({
+      prompt: 'Email',
+      ignoreFocusOut: true,
+    });
+    const email = rawEmail?.trim();
     if (!email) return false;
     const password = await vscode.window.showInputBox({
       prompt: 'Password',
       password: true,
+      ignoreFocusOut: true,
     });
     if (!password) return false;
 
@@ -528,14 +548,16 @@ export class ApiClient {
       const errBody = isRecord(err) ? err : {};
       const is2fa =
         errBody.twoFactorRequired === true ||
-        errBody.message === 'Invalid two-factor authentication code';
+        errBody.message === 'Invalid two-factor authentication code' ||
+        errBody.message === 'Two-factor authentication code required';
       if (is2fa) {
-        const twoFactorToken = await vscode.window.showInputBox({
+        const rawToken = await vscode.window.showInputBox({
           prompt: 'Enter 6-digit Two-Factor Authentication (2FA) Code',
           placeHolder: '123456',
           password: true,
           ignoreFocusOut: true,
         });
+        const twoFactorToken = rawToken?.trim();
         if (!twoFactorToken) {
           vscode.window.showWarningMessage('Ateva: login cancelled — 2FA code required');
           return false;
@@ -598,7 +620,7 @@ export class ApiClient {
 
   async logout(): Promise<void> {
     try {
-      await this.post('/auth/logout', {});
+      await this.post('/auth/logout', {}, false, { skipRetry: true });
     } catch {
       // Local cleanup must still happen if the access token has already expired.
     } finally {
@@ -784,9 +806,36 @@ export class ApiClient {
         },
       },
       (res) => {
-        let data = '';
-        res.on('data', (chunk) => (data += chunk));
+        const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        let failed = false;
+        res.on('data', (chunk: Buffer | string) => {
+          if (failed) return;
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
+          totalBytes += buf.length;
+          if (totalBytes > MAX_RESPONSE_BYTES) {
+            failed = true;
+            const sizeErr = new Error('Ateva API response exceeded 5 MiB limit');
+            req.destroy(sizeErr);
+            reject(sizeErr);
+            return;
+          }
+          chunks.push(buf);
+        });
+        res.on('error', (err) => {
+          if (failed) return;
+          failed = true;
+          reject(err);
+        });
+        res.on('aborted', () => {
+          if (failed) return;
+          failed = true;
+          reject(new Error('Ateva API response stream aborted'));
+        });
         res.on('end', async () => {
+          if (failed) return;
+          const data = Buffer.concat(chunks).toString('utf8');
           try {
             // A gateway or CDN answers 502/503 with an HTML page. Parsing
             // that threw a bare SyntaxError, which skipped the 5xx retry and

@@ -14,11 +14,12 @@ import { noDatabase } from '../test-support/database';
 import { TEST_JWT_PRIVATE_KEY, TEST_JWT_PUBLIC_KEY } from './__fixtures__/test-keys';
 import { TEST_JWT_PRIVATE_KEY_2, TEST_JWT_PUBLIC_KEY_2 } from './__fixtures__/test-keys-2';
 import { AuthService } from './auth.service';
+import { deriveKeyId } from './jwt-key-id';
 import { GoogleTokenVerifier } from './strategies/google-token-verifier';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 const EMAIL = 'refresh-rotate@ateva.com';
-const PASSWORD = 'Password123!';
+const PASSWORD = 'Ateva-Fixture-Pass9!';
 
 describe.skipIf(noDatabase)('Auth refresh / JWT rotation (P1 #15)', () => {
   let prisma: PrismaService;
@@ -40,7 +41,11 @@ describe.skipIf(noDatabase)('Auth refresh / JWT rotation (P1 #15)', () => {
     jwt = new JwtService({
       privateKey: TEST_JWT_PRIVATE_KEY,
       publicKey: TEST_JWT_PUBLIC_KEY,
-      signOptions: { algorithm: 'RS256', expiresIn: '15m' },
+      signOptions: {
+        algorithm: 'RS256',
+        keyid: deriveKeyId(TEST_JWT_PUBLIC_KEY),
+        expiresIn: '15m',
+      },
       verifyOptions: { algorithms: ['RS256'] },
     });
     auth = new AuthService(

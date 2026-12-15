@@ -66,7 +66,7 @@ export function makeTestUser(role: 'developer' | 'advertiser'): TestUser {
   const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   return {
     email: `e2e-${role}-${suffix}@ateva.test`,
-    password: 'TestPassword123!',
+    password: 'TestAteva-Fixture-Pass9!',
     role,
   };
 }

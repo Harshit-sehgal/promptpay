@@ -13,6 +13,7 @@ import {
   minorToMajorInputValue,
   minorUnitExponent,
   primaryCurrency,
+  referralFirstPayoutThresholdMinor,
   TEST_CURRENCY_CODE,
   TEST_CURRENCY_POLICY,
 } from './currency';
@@ -199,5 +200,14 @@ describe('highValueFenceReleaseMinor — precedence chain (P1.11)', () => {
       else CURRENCY_POLICY[code].highValueFenceReleaseMinor = original;
       restoreEnv();
     }
+  });
+});
+
+describe('referralFirstPayoutThresholdMinor — per-currency threshold', () => {
+  it('scales threshold by currency instead of using raw USD minor units', () => {
+    expect(referralFirstPayoutThresholdMinor('USD')).toBe(1_000n);
+    expect(referralFirstPayoutThresholdMinor('INR')).toBe(85_000n);
+    expect(referralFirstPayoutThresholdMinor('JPY')).toBe(1_500n);
+    expect(referralFirstPayoutThresholdMinor('XXX')).toBe(1_000n);
   });
 });

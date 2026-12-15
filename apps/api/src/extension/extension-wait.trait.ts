@@ -101,13 +101,15 @@ export class ExtensionWaitTrait {
         // cli.runner.* adapters without an explicit entry.
       ]);
       // Adapter prefix allowlist for dynamic adapter IDs (e.g. vscode.ai-tool.*, vscode.heuristic.*).
-      // Test adapters (test.*) are included so the evidence test helper can produce
-      // valid evidence items without being blocked by the production allowlist.
+      // Test adapters (test.*) are allowed only in test environments so the evidence
+      // test helper works without weakening production allowlisting.
+      const isTestEnv =
+        process.env.NODE_ENV === 'test' || this.runtimeConfig?.getEnvironmentKind?.() === 'test';
       const KNOWN_ADAPTER_PREFIXES = [
         'vscode.ai-tool.',
         'vscode.heuristic.',
         'cli.runner.',
-        'test.',
+        ...(isTestEnv ? ['test.'] : []),
       ];
       // P0.2: Evidence freshness — reject evidence older than 60 seconds.
       const now = Date.now();
@@ -126,13 +128,15 @@ export class ExtensionWaitTrait {
         if (item.waitStateId !== dto.waitStateId || item.sessionId !== dto.sessionId) {
           throw new ForbiddenException('Evidence does not belong to this wait state');
         }
-        // Evidence freshness check — reject stale evidence within a bounded window.
+        // Evidence freshness check — require a finite timestamp and reject stale/future evidence.
         if (
-          item.timestamp &&
-          (now - item.timestamp > MAX_EVIDENCE_AGE_MS || item.timestamp > now + 5_000)
+          typeof item.timestamp !== 'number' ||
+          !Number.isFinite(item.timestamp) ||
+          now - item.timestamp > MAX_EVIDENCE_AGE_MS ||
+          item.timestamp > now + 5_000
         ) {
           throw new BadRequestException(
-            `Evidence timestamp is outside the acceptable window (max ${MAX_EVIDENCE_AGE_MS}ms old, max 5s in future)`,
+            `Evidence timestamp is missing or outside the acceptable window (max ${MAX_EVIDENCE_AGE_MS}ms old, max 5s in future)`,
           );
         }
         // Detector version consistency check

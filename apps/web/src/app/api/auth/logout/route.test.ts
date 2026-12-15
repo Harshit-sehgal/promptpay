@@ -101,4 +101,57 @@ describe('logout route (A-049)', () => {
     expect(res.status).toBe(503);
     expect(res.cookies.getAll().length).toBe(0);
   });
+
+  it('revokes via /auth/logout/refresh when access token is expired (401) and clears cookies', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401))
+      .mockResolvedValueOnce(jsonResponse(200));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await POST(makeReq({ cookie: 'access_token=expired; refresh_token=still-valid' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toContain('/auth/logout');
+    expect(fetchMock.mock.calls[1][0]).toContain('/auth/logout/refresh');
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
+      refreshToken: 'still-valid',
+    });
+    const cleared = res.cookies
+      .getAll()
+      .filter((c) => c.name.includes('access_token') || c.name.includes('refresh_token'));
+    expect(cleared.length).toBeGreaterThan(0);
+    for (const c of cleared) {
+      expect(c.value).toBe('');
+      expect(c.maxAge).toBe(0);
+    }
+  });
+
+  it('revokes via /auth/logout/refresh when access cookie is absent', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await POST(makeReq({ cookie: 'refresh_token=only-refresh' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toContain('/auth/logout/refresh');
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      refreshToken: 'only-refresh',
+    });
+  });
+
+  it('does NOT clear cookies when fallback /auth/logout/refresh returns 503', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401))
+      .mockResolvedValueOnce(jsonResponse(503));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await POST(makeReq({ cookie: 'access_token=expired; refresh_token=still-valid' }));
+
+    expect(res.status).toBe(503);
+    expect(res.cookies.getAll().length).toBe(0);
+  });
 });

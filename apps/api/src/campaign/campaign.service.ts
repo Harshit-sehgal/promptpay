@@ -249,7 +249,7 @@ export class CampaignService {
     // A reviewer-supplied reason is required so the rejection is auditable and
     // advertiser-visible. Without this guard a creative could be rejected with
     // an empty placeholder, defeating A-045's "cannot reject without a reason".
-    if (!reason || reason.trim().length === 0) {
+    if (typeof reason !== 'string' || reason.trim().length === 0) {
       throw new BadRequestException('A non-empty rejection reason is required');
     }
     // P2.2.1 — fail-closed rejection. From `pending_review` or `draft`; an

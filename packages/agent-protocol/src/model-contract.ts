@@ -159,6 +159,13 @@ export const attentionModelArtifactSchema = z
         message: 'all model windows must have positive duration',
       });
     }
+    if (artifact.uncertainty.lowerBound > artifact.uncertainty.upperBound) {
+      context.addIssue({
+        code: 'custom',
+        path: ['uncertainty'],
+        message: 'uncertainty lowerBound must not exceed upperBound',
+      });
+    }
   });
 export type AttentionModelArtifact = z.infer<typeof attentionModelArtifactSchema>;
 

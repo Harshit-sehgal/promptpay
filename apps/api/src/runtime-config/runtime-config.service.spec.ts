@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 
@@ -344,6 +345,15 @@ describe('RuntimeConfigService', () => {
   // provisioned database, or one where a row was deleted — was asserted
   // nowhere. `getBoolean` also used to DEFAULT to true, so a new switch added
   // without an explicit default would have failed open.
+  describe('setRaw', () => {
+    it('throws BadRequestException on invalid JSON without writing to DB', async () => {
+      await expect(service.setRaw('ads', 'global', '{not-json', 'admin-1')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockPrisma.systemSetting.upsert).not.toHaveBeenCalled();
+    });
+  });
+
   describe('fail-closed money switches with no row present', () => {
     const moneyGates: Array<[string, () => Promise<boolean>]> = [
       ['ads.global', () => service.isAdsEnabled()],

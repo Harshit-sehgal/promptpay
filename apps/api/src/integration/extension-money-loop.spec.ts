@@ -205,7 +205,7 @@ describe('Extension Money-Loop E2E (real app, real DB)', () => {
     // makes the beforeAll idempotent even when test-isolation cleanup races.
     await prisma.user.deleteMany({ where: { email: 'admin-money@ateva.com' } });
 
-    const adminPasswordHash = await bcrypt.hash('Password123!', 12);
+    const adminPasswordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'admin-money@ateva.com',
@@ -219,7 +219,7 @@ describe('Extension Money-Loop E2E (real app, real DB)', () => {
 
     const adminRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'admin-money@ateva.com', password: 'Password123!' })
+      .send({ email: 'admin-money@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
     adminToken = adminRes.body.accessToken;
     const meRes = await request(app.getHttpServer())
@@ -290,7 +290,7 @@ describe('Extension Money-Loop E2E (real app, real DB)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: devEmail,
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.DEVELOPER,
         name: `Dev ${tag}`,
         country: 'US',
@@ -325,7 +325,7 @@ describe('Extension Money-Loop E2E (real app, real DB)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: advEmail,
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.ADVERTISER,
         name: `Adv ${tag}`,
         country: 'US',

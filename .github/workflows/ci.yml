@@ -90,7 +90,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_DB: ateva_test
           POSTGRES_USER: ateva
@@ -183,7 +183,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_DB: ateva_test
           POSTGRES_USER: ateva
@@ -282,6 +282,7 @@ jobs:
           API_PID=$!
           for i in $(seq 1 30); do
             if curl -fsS -o /dev/null http://localhost:4002/api/v1/health/ready; then break; fi
+            if ! kill -0 "$API_PID" 2>/dev/null; then echo "API exited prematurely"; exit 1; fi
             if [ "$i" -eq 30 ]; then echo "API not ready"; kill $API_PID 2>/dev/null; exit 1; fi
             sleep 2
           done
@@ -365,7 +366,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_DB: ateva_e2e_production
           POSTGRES_USER: ateva
@@ -1057,7 +1058,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_USER: ateva
           POSTGRES_PASSWORD: ateva-ci
@@ -1203,10 +1204,14 @@ jobs:
       - name: Boot the API in production mode
         run: |
           node apps/api/dist/apps/api/src/main.js > /tmp/prod-api.log 2>&1 &
-          echo $! > /tmp/prod-api.pid
+          API_PID=$!
+          echo "$API_PID" > /tmp/prod-api.pid
           for i in $(seq 1 45); do
             if curl -fsS http://localhost:4002/api/v1/health >/dev/null 2>&1; then
               echo "production API healthy"; exit 0
+            fi
+            if ! kill -0 "$API_PID" 2>/dev/null; then
+              echo "production API exited prematurely:"; tail -40 /tmp/prod-api.log; exit 1
             fi
             sleep 2
           done
@@ -1272,6 +1277,10 @@ jobs:
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: 11.9.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: 22
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Enforce license policy (deny AGPL/GPL/SSPL/OSL/CC-BY-NC)
         run: node scripts/check-licenses.mjs

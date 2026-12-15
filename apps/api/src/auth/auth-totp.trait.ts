@@ -9,6 +9,7 @@ import { buildOtpAuthUrl, generateTotpSecret, matchTotpStep } from '@ateva/share
 
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../config/prisma.service';
+import type { AuthEmailTrait } from './auth-email.trait';
 import { TwoFactorSetupDto } from './dto';
 import { GoogleTokenVerifier } from './strategies/google-token-verifier';
 
@@ -93,6 +94,9 @@ export class AuthTotpTrait {
   async enableTwoFactor(userId: string, token: string, currentJti?: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new BadRequestException('User not found');
+    if (user.twoFactorEnabled) {
+      throw new BadRequestException('Two-factor authentication is already enabled');
+    }
     if (!user.twoFactorSecret) {
       throw new BadRequestException('Call setupTwoFactor before enabling 2FA');
     }
@@ -421,7 +425,7 @@ export class AuthTotpTrait {
     const audience = this.config.get<string>('JWT_AUDIENCE', 'ateva-client');
     const stepUpToken = await this.jwt.signAsync(
       { sub: userId, action, aud: [audience, 'step-up'], iss: issuer },
-      { expiresIn: '5m' },
+      { expiresIn: '5m', ...this.primaryKeyIdOption() },
     );
 
     await this.audit.log({
@@ -436,3 +440,4 @@ export class AuthTotpTrait {
     return { stepUpToken, expiresIn: '5m' };
   }
 }
+export interface AuthTotpTrait extends AuthEmailTrait {}

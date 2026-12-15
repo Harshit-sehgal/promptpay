@@ -60,4 +60,17 @@ describe('runAdFlow (A-040)', () => {
     expect(client.recordAdRendered).toHaveBeenCalledOnce();
     expect(client.recordImpressionQualified).not.toHaveBeenCalled();
   });
+
+  it('aborts rendering and qualification when renderAd returns false', async () => {
+    const client = makeClient({ impressionToken: 'imp_1' });
+    const res = await runAdFlow(client, {
+      ...params,
+      durationMs: 10_000,
+      renderAd: () => false,
+    });
+
+    expect(res.served).toBe(false);
+    expect(client.recordAdRendered).not.toHaveBeenCalled();
+    expect(client.recordImpressionQualified).not.toHaveBeenCalled();
+  });
 });

@@ -56,7 +56,12 @@ const mock = vi.hoisted(() => ({
     setEarnings: vi.fn(),
     showAdServing: vi.fn(),
     showIdle: vi.fn(),
+    setUntrusted: vi.fn(),
     isEnvironmentVerified: vi.fn(() => true),
+  },
+  workspace: {
+    isTrusted: true,
+    onDidGrantWorkspaceTrust: vi.fn(() => ({ dispose: vi.fn() })),
   },
   showInformationMessage: vi.fn(),
   showErrorMessage: vi.fn(),
@@ -84,6 +89,12 @@ vi.mock('vscode', () => ({
     showQuickPick: mock.showQuickPick,
   },
   env: { openExternal: vi.fn(), machineId: 'test-machine-id' },
+  workspace: {
+    get isTrusted() {
+      return mock.workspace.isTrusted;
+    },
+    onDidGrantWorkspaceTrust: mock.workspace.onDidGrantWorkspaceTrust,
+  },
   Uri: { parse: vi.fn((value: string) => value) },
 }));
 
@@ -164,6 +175,7 @@ beforeEach(() => {
   mock.config.inQuietHours.mockResolvedValue(false);
   mock.config.getMaxAdsPerHour.mockResolvedValue(5);
   mock.signalHandler = undefined;
+  mock.workspace.isTrusted = true;
   mock.detector.onSignal.mockImplementation((handler) => {
     mock.signalHandler = handler;
   });
@@ -252,6 +264,72 @@ describe('extension wait lifecycle', () => {
       mock.api.waitStateEnd.mock.invocationCallOrder[0],
     );
     expect(mock.api.requestAd).not.toHaveBeenCalled();
+  });
+
+  it('still records wait_end when wait_start has already resolved earlier (normal wait lifecycle)', async () => {
+    await activateAndClearBootState();
+    const event = {
+      startTime: Date.now(),
+      durationMs: 6_500,
+      tool: 'task',
+      waitStateId: 'normal-settled-wait',
+      signals: [{ type: 'active_task' }, { type: 'command_execution' }],
+    };
+
+    mock.signalHandler?.({
+      type: 'wait_start',
+      event: { ...event, durationMs: 0 },
+    });
+    await vi.waitFor(() => expect(mock.api.waitStateStart).toHaveBeenCalledTimes(1));
+
+    // Allow wait_start handler microtasks to finish completely before wait_end arrives.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    mock.signalHandler?.({ type: 'wait_end', event });
+    await vi.waitFor(() => expect(mock.api.waitStateEnd).toHaveBeenCalledTimes(1));
+    expect(mock.api.waitStateEnd).toHaveBeenCalledWith(
+      expect.objectContaining({ waitStateId: 'normal-settled-wait', durationSeconds: 6 }),
+    );
+  });
+
+  it('disables telemetry, detector, and API access in an untrusted workspace until trusted', async () => {
+    mock.workspace.isTrusted = false;
+    let grantCallback: (() => void) | undefined;
+    mock.workspace.onDidGrantWorkspaceTrust.mockImplementation((cb: () => void) => {
+      grantCallback = cb;
+      return { dispose: vi.fn() };
+    });
+
+    await activate(makeContext());
+
+    expect(mock.status.setUntrusted).toHaveBeenCalledTimes(1);
+    expect(mock.detector.start).not.toHaveBeenCalled();
+    expect(mock.api.getEnvironmentIdentity).not.toHaveBeenCalled();
+    expect(mock.api.getDeveloperSettings).not.toHaveBeenCalled();
+    expect(mock.api.getBalance).not.toHaveBeenCalled();
+
+    mock.signalHandler?.({
+      type: 'wait_start',
+      event: {
+        startTime: Date.now(),
+        durationMs: 0,
+        tool: 'task',
+        waitStateId: 'untrusted-wait',
+        signals: [{ type: 'active_task' }],
+      },
+    });
+    await Promise.resolve();
+    expect(mock.api.waitStateStart).not.toHaveBeenCalled();
+
+    await mock.commands.get('ateva.login')?.();
+    expect(mock.api.promptLogin).not.toHaveBeenCalled();
+
+    // Granting trust initializes the extension cleanly.
+    mock.workspace.isTrusted = true;
+    grantCallback?.();
+    await vi.waitFor(() => expect(mock.detector.start).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(mock.api.getBalance).toHaveBeenCalledTimes(1));
   });
 });
 

@@ -5,7 +5,13 @@ import { ConfigService } from '@nestjs/config';
 import { getErrorCode } from '../common/utils/errors';
 import { privacyPseudonym } from '../common/utils/privacy-hash';
 import { PrismaService } from '../config/prisma.service';
-import { EmailMessage, EmailService, SignupInviteIntent } from './email.service';
+import {
+  EmailMessage,
+  EmailService,
+  SignupInviteIntent,
+  type WaitlistAudience,
+  type WaitlistOperatorAlertMeta,
+} from './email.service';
 
 /** Result of an attempted queue-backed email send. */
 export interface EmailQueueSendResult {
@@ -225,6 +231,28 @@ export class EmailQueueService {
     },
   ): Promise<EmailQueueSendResult> {
     return this.enqueueOrSend(this.email.buildMoneyIntegrityAlert(to, metadata));
+  }
+
+  async sendWaitlistConfirmation(
+    to: string,
+    audience: WaitlistAudience,
+    referralCode?: string,
+  ): Promise<EmailQueueSendResult> {
+    return this.enqueueOrSend(this.email.buildWaitlistConfirmation(to, audience, referralCode));
+  }
+
+  async sendWaitlistOperatorAlert(
+    to: string,
+    meta: WaitlistOperatorAlertMeta,
+  ): Promise<EmailQueueSendResult> {
+    return this.enqueueOrSend(this.email.buildWaitlistOperatorAlert(to, meta));
+  }
+
+  async sendWaitlistInvitedNotification(
+    to: string,
+    audience: WaitlistAudience,
+  ): Promise<EmailQueueSendResult> {
+    return this.enqueueOrSend(this.email.buildWaitlistInvitedNotification(to, audience));
   }
 
   /** SHA-256 of the normalized message content for deduplication. */

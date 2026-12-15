@@ -3,7 +3,7 @@ import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/commo
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 
-import { CreateWaitlistDto } from './dto/waitlist.dto';
+import { CreateWaitlistDto, WaitlistEventDto } from './dto/waitlist.dto';
 import { WaitlistService } from './waitlist.service';
 
 /**
@@ -27,5 +27,13 @@ export class WaitlistController {
       ip: req.ip,
       userAgent: req.headers?.['user-agent'],
     });
+  }
+
+  @ApiOperation({ summary: 'Count an anonymous waitlist form step' })
+  @Post('event')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async event(@Body() dto: WaitlistEventDto) {
+    return this.service.countStep(dto);
   }
 }

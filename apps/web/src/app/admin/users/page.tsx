@@ -6,7 +6,9 @@ import { Notice, PageHeader, Panel, Pill } from '@/components/dash';
 import ModalDialog from '@/components/ui/modal-dialog';
 import { getErrorMessage } from '@/lib/api/errors';
 import { adminApi } from '@/lib/api/services';
+import { useAuth } from '@/lib/auth-context';
 import { formatRelativeTime, humanizeEnum } from '@/lib/format';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 interface User {
   id: string;
@@ -29,27 +31,48 @@ function normalizeUsers(data: UsersResponse): User[] {
 }
 
 export default function AdminUsersPage() {
+  const auth = useAuth?.();
+  const currentUser = auth?.user ?? null;
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    const initialSearch = new URLSearchParams(window.location.search).get('search');
+    if (initialSearch) setSearch(initialSearch);
+  }, []);
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [roleFilter, setRoleFilter] = useState('');
   const [actionUser, setActionUser] = useState<User | null>(null);
-  const [actionKind, setActionKind] = useState<'erase' | 'restrict' | 'ban' | 'unban' | null>(null);
+  const [actionKind, setActionKind] = useState<
+    'erase' | 'restrict' | 'unrestrict' | 'ban' | 'unban' | null
+  >(null);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1);
   const pageSize = 15;
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     adminApi
-      .getUsers({ search: search || undefined, role: roleFilter || undefined })
-      .then((res: { data: UsersResponse }) => setUsers(normalizeUsers(res.data)))
-      .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load users')))
-      .finally(() => setLoading(false));
-  }, [search, roleFilter]);
+      .getUsers({ search: debouncedSearch || undefined, role: roleFilter || undefined })
+      .then((res: { data: UsersResponse }) => {
+        if (!cancelled) setUsers(normalizeUsers(res.data));
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLoadError(getErrorMessage(err, 'Failed to load users'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedSearch, roleFilter]);
 
   const totalPages = Math.max(1, Math.ceil(users.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -58,32 +81,33 @@ export default function AdminUsersPage() {
   const runAction = async () => {
     if (!actionUser || !actionKind) return;
     setBusy(true);
+    setActionError(null);
     try {
       if (actionKind === 'erase') {
         await adminApi.eraseUser(actionUser.id);
       } else if (actionKind === 'restrict') {
         await adminApi.setUserStatus(actionUser.id, 'restricted');
+      } else if (actionKind === 'unrestrict' || actionKind === 'unban') {
+        await adminApi.setUserStatus(actionUser.id, 'active');
       } else if (actionKind === 'ban') {
         await adminApi.setUserStatus(actionUser.id, 'banned');
-      } else if (actionKind === 'unban') {
-        await adminApi.setUserStatus(actionUser.id, 'active');
       }
       setActionUser(null);
       setActionKind(null);
       setConfirmText('');
       const res = await adminApi.getUsers({
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         role: roleFilter || undefined,
       });
       setUsers(normalizeUsers(res.data as UsersResponse));
     } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Action failed'));
+      setActionError(getErrorMessage(err, 'Action failed'));
     } finally {
       setBusy(false);
     }
   };
 
-  const openAction = (u: User, kind: 'erase' | 'restrict' | 'ban' | 'unban') => {
+  const openAction = (u: User, kind: 'erase' | 'restrict' | 'unrestrict' | 'ban' | 'unban') => {
     setActionUser(u);
     setActionKind(kind);
     setConfirmText('');
@@ -101,7 +125,10 @@ export default function AdminUsersPage() {
             id="admin-users-search"
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Email or name…"
             className="h-9 px-4 py-0 text-sm"
           />
@@ -111,30 +138,34 @@ export default function AdminUsersPage() {
           <select
             id="admin-users-role"
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
             className="h-9 px-4 py-0 text-sm"
           >
             <option value="">All roles</option>
             <option value="developer">Developer</option>
             <option value="advertiser">Advertiser</option>
             <option value="admin">Admin</option>
+            <option value="super_admin">Super admin</option>
             <option value="support">Support</option>
           </select>
         </label>
       </div>
 
       {loading && <LoadingSpinner />}
-      {error && (
+      {(loadError || actionError) && (
         <Notice tone="bad" role="alert">
-          {error}
+          {actionError ?? loadError}
         </Notice>
       )}
 
       <Panel label="Users" flush>
         <div aria-busy={loading}>
-          {!loading && !error && users.length === 0 ? (
+          {!loading && !loadError && users.length === 0 ? (
             <p className="px-[22px] py-5 text-sm text-[var(--muted)]">No users found.</p>
-          ) : !loading && !error ? (
+          ) : !loading && !loadError ? (
             <div
               className="overflow-x-auto"
               tabIndex={0}
@@ -154,78 +185,112 @@ export default function AdminUsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleUsers.map((u) => (
-                    <tr key={u.id}>
-                      <td>
-                        <div>
-                          <p className="text-sm text-[var(--ink)]">{u.name || u.email}</p>
-                          {u.name && u.name !== u.email ? (
-                            <p className="text-xs text-[var(--muted)]">{u.email}</p>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className="text-sm text-[var(--copy)]">{humanizeEnum(u.role)}</td>
-                      <td>
-                        <StatusBadge status={u.status} />
-                      </td>
-                      <td className="whitespace-nowrap">
-                        <span className="dash-mono text-sm text-[var(--ink)]">
-                          {u.trustScore ?? 'Not scored'}
-                          {u.trustScore !== null && (
-                            <span className="ml-1.5 text-xs text-[var(--muted)]">
-                              {humanizeEnum(u.trustLevel)}
-                            </span>
-                          )}
-                        </span>
-                      </td>
-                      <td>
-                        {u.openFlags > 0 ? (
-                          <Pill tone="bad">{u.openFlags} open</Pill>
-                        ) : (
-                          <span className="text-xs text-[var(--muted)]">None</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap text-right text-xs tabular-nums text-[var(--muted)]">
-                        {formatRelativeTime(u.createdAt)}
-                      </td>
-                      <td className="w-[150px] text-right">
-                        <div className="flex items-center justify-end gap-4">
-                          {u.status === 'banned' ? (
-                            <button
-                              type="button"
-                              onClick={() => openAction(u, 'unban')}
-                              className="dash-btn dash-btn--ghost dash-btn--sm"
-                            >
-                              Unban
-                            </button>
+                  {visibleUsers.map((u) => {
+                    const canManageStatus =
+                      u.status !== 'deleted' &&
+                      u.role !== 'super_admin' &&
+                      u.id !== currentUser?.id &&
+                      (u.role !== 'admin' || currentUser?.role === 'super_admin');
+                    const canErase =
+                      u.status !== 'deleted' &&
+                      u.role !== 'super_admin' &&
+                      u.role !== 'admin' &&
+                      u.id !== currentUser?.id;
+
+                    return (
+                      <tr key={u.id}>
+                        <td>
+                          <div>
+                            <p className="text-sm text-[var(--ink)]">{u.name || u.email}</p>
+                            {u.name && u.name !== u.email ? (
+                              <p className="text-xs text-[var(--muted)]">{u.email}</p>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="text-sm text-[var(--copy)]">{humanizeEnum(u.role)}</td>
+                        <td>
+                          <StatusBadge status={u.status} />
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <span className="dash-mono text-sm text-[var(--ink)]">
+                            {u.trustScore ?? 'Not scored'}
+                            {u.trustScore !== null && (
+                              <span className="ml-1.5 text-xs text-[var(--muted)]">
+                                {humanizeEnum(u.trustLevel)}
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <td>
+                          {u.openFlags > 0 ? (
+                            <Pill tone="bad">{u.openFlags} open</Pill>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openAction(u, u.status === 'restricted' ? 'restrict' : 'ban')
-                              }
-                              className="dash-btn dash-btn--ghost dash-btn--sm"
-                            >
-                              {u.status === 'restricted' ? 'Restrict' : 'Ban'}
-                            </button>
+                            <span className="text-xs text-[var(--muted)]">None</span>
                           )}
-                          {u.role !== 'super_admin' && u.role !== 'admin' ? (
-                            <button
-                              type="button"
-                              onClick={() => openAction(u, 'erase')}
-                              className="dash-btn dash-btn--ghost dash-btn--sm text-[var(--bad)]"
-                            >
-                              Erase
-                            </button>
-                          ) : (
-                            <span aria-hidden className="invisible dash-btn dash-btn--sm">
-                              Erase
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="whitespace-nowrap text-right text-xs tabular-nums text-[var(--muted)]">
+                          {formatRelativeTime(u.createdAt)}
+                        </td>
+                        <td className="whitespace-nowrap text-right">
+                          <div className="flex items-center justify-end gap-3">
+                            {canManageStatus &&
+                              (u.status === 'banned' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openAction(u, 'unban')}
+                                  className="dash-btn dash-btn--ghost dash-btn--sm"
+                                >
+                                  Unban
+                                </button>
+                              ) : u.status === 'restricted' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAction(u, 'unrestrict')}
+                                    className="dash-btn dash-btn--ghost dash-btn--sm"
+                                  >
+                                    Unrestrict
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAction(u, 'ban')}
+                                    className="dash-btn dash-btn--ghost dash-btn--sm"
+                                  >
+                                    Ban
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAction(u, 'restrict')}
+                                    className="dash-btn dash-btn--ghost dash-btn--sm"
+                                  >
+                                    Restrict
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAction(u, 'ban')}
+                                    className="dash-btn dash-btn--ghost dash-btn--sm"
+                                  >
+                                    Ban
+                                  </button>
+                                </>
+                              ))}
+                            {canErase && (
+                              <button
+                                type="button"
+                                onClick={() => openAction(u, 'erase')}
+                                className="dash-btn dash-btn--ghost dash-btn--sm text-[var(--bad)]"
+                              >
+                                Erase
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -284,7 +349,9 @@ export default function AdminUsersPage() {
                 ? 'Ban user'
                 : actionKind === 'unban'
                   ? 'Unban user'
-                  : 'Restrict user'}
+                  : actionKind === 'unrestrict'
+                    ? 'Remove restriction'
+                    : 'Restrict user'}
           </h2>
           <p className="mb-4 text-sm text-[var(--copy)]">
             {actionKind === 'erase' ? (

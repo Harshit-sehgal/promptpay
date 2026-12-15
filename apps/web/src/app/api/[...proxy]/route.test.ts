@@ -342,4 +342,30 @@ describe('proxy allowlist + response scrubbing (A-004, A-005, A-027)', () => {
     expect(body.plainKey).toBe('wl_abc');
     expect(body.name).toBe('dev');
   });
+
+  it('injects refresh_token only for exact /auth/refresh paths', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await POST(
+      makeReq('/api/developer/settings?next=/auth/refresh', {
+        body: JSON.stringify({ theme: 'dark' }),
+        headers: { cookie: 'refresh_token=secret-refresh' },
+      }),
+    );
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      theme: 'dark',
+    });
+
+    await POST(
+      makeReq('/api/auth/refresh', {
+        method: 'POST',
+        body: '',
+        headers: { cookie: 'refresh_token=secret-refresh' },
+      }),
+    );
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
+      refreshToken: 'secret-refresh',
+    });
+  });
 });

@@ -332,4 +332,30 @@ describe('AttentionStateMachine (WL-051)', () => {
     owner.dispose();
     other.dispose();
   });
+
+  it('removes promoted owners from the waiting queue and prunes stale entries', () => {
+    const installationId = `installation-${randomUUID()}`;
+    const now = 1_000;
+    const make = (ownerId: string) =>
+      new AttentionStateMachine({ installationId, ownerId, now: () => now, leaseMs: 60_000 });
+    const a = make('window-a');
+    a.setWindowFocused(true);
+    a.setSurfaceVisible(true);
+
+    const b = make('window-b');
+    b.setWindowFocused(true);
+    b.setSurfaceVisible(true);
+    expect(b.isOwner()).toBe(false);
+
+    const waiting = (AttentionStateMachine as unknown as { waiting: Map<string, unknown[]> })
+      .waiting;
+    expect(waiting.get(installationId)).toHaveLength(1);
+
+    a.reset();
+    expect(b.isOwner()).toBe(true);
+    expect(waiting.get(installationId)).toBeUndefined();
+
+    a.dispose();
+    b.dispose();
+  });
 });

@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { getAtevaDataDirectory } from './agent-spool';
 import { CODEX_HOOK_EVENTS, CODEX_TRUST_NOTE, codexHookTimeoutSeconds } from './codex-adapter';
 
 export const HOOK_CONFIG_VERSION = 1;
@@ -128,7 +129,8 @@ export class HookConfigManager {
 
   constructor(options: HookConfigManagerOptions = {}) {
     this.homeDir = options.homeDir ?? os.homedir();
-    this.stateDir = options.stateDir ?? path.join(this.homeDir, '.config', 'ateva');
+    this.stateDir =
+      options.stateDir ?? getAtevaDataDirectory(options.env ?? process.env, this.homeDir);
     this.executable = options.executable ?? resolveExecutable();
     this.now = options.now ?? (() => new Date());
     this.configPaths = {
@@ -220,9 +222,11 @@ export class HookConfigManager {
     }
 
     // Reported from the PROSPECTIVE config, so the operator sees the state the
-    // install would produce rather than the state they already have.
+    // install would produce without comparing on-disk configHash against the new tree.
     return {
-      ...this.result(provider, decision.next, decision.changed),
+      ...this.result(provider, decision.next, decision.changed, undefined, {
+        skipDriftCheck: true,
+      }),
       diff: diffJsonLines(decision.current, decision.next),
     };
   }
@@ -255,7 +259,9 @@ export class HookConfigManager {
     const next = removeOwnedHooks(current.config, provider);
     const changed = JSON.stringify(current.config) !== JSON.stringify(next);
     const backupPath = changed ? this.writeConfig(provider, next, current.raw) : undefined;
-    if (changed) this.clearState(provider);
+    if (changed || ownedCommands(next, provider).size === 0) {
+      this.clearState(provider);
+    }
     return this.result(provider, next, changed, backupPath);
   }
 
@@ -287,6 +293,7 @@ export class HookConfigManager {
     config: ConfigShape,
     changed: boolean,
     backupPath?: string,
+    options?: { skipDriftCheck?: boolean },
   ): IntegrationChangeResult {
     const definition = providerDefinition(provider);
     const owned = ownedCommands(config, provider);
@@ -295,7 +302,9 @@ export class HookConfigManager {
     if (owned.size > 0 && missingEvents.length === 0) status = 'active';
     else if (owned.size > 0) status = 'degraded';
     const state = readState(this.statePath(provider));
-    const stateDrifted = Boolean(state?.configHash && state.configHash !== hashConfig(config));
+    const stateDrifted =
+      !options?.skipDriftCheck &&
+      Boolean(state?.configHash && state.configHash !== hashConfig(config));
     if (state?.disabled === true) status = 'disabled';
     else if (stateDrifted) status = 'degraded';
     return {
@@ -528,9 +537,13 @@ function hookCommand(
   executable: string,
 ): HookCommand {
   const protocolProvider = providerDefinition(provider).protocolProvider;
+  const command =
+    process.platform === 'win32'
+      ? `${windowsQuote(executable)} hooks ingest --provider ${protocolProvider} --event ${windowsQuote(event)} && rem ${ATEVA_HOOK_MARKER}`
+      : `${shellQuote(executable)} hooks ingest --provider ${protocolProvider} --event ${shellQuote(event)} # ${ATEVA_HOOK_MARKER}`;
   return {
     type: 'command',
-    command: `${shellQuote(executable)} hooks ingest --provider ${protocolProvider} --event ${shellQuote(event)} # ${ATEVA_HOOK_MARKER}`,
+    command,
     ...(provider === 'codex' ? { timeout: codexHookTimeoutSeconds(event) } : {}),
   };
 }
@@ -553,11 +566,12 @@ function isOwnedHook(hook: HookCommand, provider: IntegrationProvider, event: st
   // The executable path is intentionally variable across npm/global installs,
   // but the complete argument shape and terminal ownership marker must match.
   // This avoids treating an arbitrary command that merely mentions the marker
-  // as a Ateva-owned hook.
+  // as an Ateva-owned hook.
   const escapedProvider = escapeRegExp(protocolProvider);
   const escapedEvent = escapeRegExp(event);
+  const escapedMarker = escapeRegExp(ATEVA_HOOK_MARKER);
   return new RegExp(
-    `^.+\\s+hooks\\s+ingest\\s+--provider\\s+${escapedProvider}\\s+--event\\s+'${escapedEvent}'\\s+#\\s+${escapeRegExp(ATEVA_HOOK_MARKER)}$`,
+    `^.+\\s+hooks\\s+ingest\\s+--provider\\s+${escapedProvider}\\s+--event\\s+(?:'${escapedEvent}'|"${escapedEvent}")\\s+(?:#|&&\\s+rem)\\s+${escapedMarker}$`,
   ).test(hook.command.trim());
 }
 
@@ -602,19 +616,29 @@ function cloneRecord(value: ConfigShape): ConfigShape {
 }
 
 function resolveExecutable(): string {
-  return (
-    (process.env.ATEVA_CLI_EXECUTABLE ?? process.env.WAITLAYER_CLI_EXECUTABLE)?.trim() ||
-    process.argv[1] ||
-    'ateva'
-  );
+  const explicit = (
+    process.env.ATEVA_CLI_EXECUTABLE ?? process.env.WAITLAYER_CLI_EXECUTABLE
+  )?.trim();
+  if (explicit) return explicit;
+  if (process.argv[1]) return path.resolve(process.argv[1]);
+  return 'ateva';
 }
 
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`;
 }
 
+/**
+ * Quote one argument for the Windows argv parser (CommandLineToArgvW): double
+ * the backslashes that precede a quote or the closing quote, then escape the
+ * quote. A path like `C:\tools\` would otherwise escape its own closing quote.
+ */
+export function windowsQuote(value: string): string {
+  return `"${value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+}
+
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&');
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function isRecord(value: unknown): value is ConfigShape {

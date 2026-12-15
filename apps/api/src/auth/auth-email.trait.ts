@@ -15,6 +15,7 @@ import {
   SignupConsentRecord,
   SignupConsentVersions,
 } from './auth.constants';
+import { selectVerificationKey, VerificationKeySet } from './jwt-keys';
 import type { SignupGateService } from './signup-gate.service';
 
 export class AuthEmailTrait {
@@ -26,6 +27,24 @@ export class AuthEmailTrait {
   declare audit: AuditService;
   declare signupGate: SignupGateService;
   declare jwtSecret: string;
+  declare verificationKeySet: VerificationKeySet;
+
+  protected primaryKeyIdOption(): { keyid?: string } {
+    return this.verificationKeySet?.primaryKid ? { keyid: this.verificationKeySet.primaryKid } : {};
+  }
+
+  protected async verifyAuthJwt<T extends object>(
+    token: string,
+    options: { issuer: string; audience: string },
+  ): Promise<T> {
+    const secret = selectVerificationKey(token, this.verificationKeySet);
+    return this.jwt.verifyAsync<T>(token, {
+      secret,
+      algorithms: ['RS256'],
+      issuer: options.issuer,
+      audience: options.audience,
+    });
+  }
 
   // ── Private Helpers ──
   resolveSignupConsentVersions(policyVersion?: string): SignupConsentVersions {
@@ -118,6 +137,7 @@ export class AuthEmailTrait {
       {
         algorithm: 'RS256',
         expiresIn: '24h',
+        ...this.primaryKeyIdOption(),
       },
     );
     const result = await this.email.sendEmailVerification(user.email, token);
@@ -151,9 +171,8 @@ export class AuthEmailTrait {
   async confirmEmailVerification(token: string) {
     let payload: EmailVerificationPayload;
     try {
-      // Verify with RS256 using the public key (asymmetric verification).
-      payload = await this.jwt.verifyAsync(token, {
-        algorithms: ['RS256'],
+      // Verify with RS256 against the configured verification keyset (supports rotation overlap).
+      payload = await this.verifyAuthJwt<EmailVerificationPayload>(token, {
         issuer: this.config.get<string>('JWT_ISSUER', 'ateva'),
         audience: 'email-verification',
       });

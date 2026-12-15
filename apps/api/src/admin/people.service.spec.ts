@@ -33,21 +33,26 @@ function makeService() {
     findUniqueOrThrow: vi.fn(),
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
+  const waitlistFunnelDaily = { groupBy: vi.fn().mockResolvedValue([]) };
   const device = { groupBy: vi.fn().mockResolvedValue([]) };
   const fraudFlag = { count: vi.fn().mockResolvedValue(0) };
   const personTag = { findMany: vi.fn().mockResolvedValue([]) };
   const auditLog = vi.fn().mockResolvedValue(undefined);
   const auditStrict = vi.fn().mockResolvedValue(undefined);
+  const sendWaitlistInvitedNotification = vi.fn().mockResolvedValue({ delivered: true });
+  const emailQueue = { sendWaitlistInvitedNotification };
   const prisma = {
     user,
     advertiserWaitlist,
+    waitlistFunnelDaily,
     device,
     fraudFlag,
     personTag,
   } as unknown as PrismaService;
   const audit = { log: auditLog, logStrict: auditStrict } as unknown as AuditService;
   return {
-    service: new PeopleService(prisma, audit),
+    waitlistFunnelDaily,
+    service: new PeopleService(prisma, audit, emailQueue as never),
     user,
     advertiserWaitlist,
     device,
@@ -55,6 +60,7 @@ function makeService() {
     personTag,
     auditStrict,
     auditLog,
+    sendWaitlistInvitedNotification,
   };
 }
 
@@ -302,14 +308,24 @@ describe('PeopleService', () => {
     it('zero-fills 30 UTC days oldest first and buckets signups', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-10-25T15:30:00Z'));
-      const { service, user, advertiserWaitlist } = makeService();
+      const { service, user, advertiserWaitlist, waitlistFunnelDaily } = makeService();
+      waitlistFunnelDaily.groupBy.mockResolvedValue([
+        { step: 'view', _sum: { count: 40 } },
+        { step: 'start', _sum: { count: 9 } },
+      ]);
       user.groupBy
         .mockResolvedValueOnce([
           { role: 'developer', _count: { _all: 4 } },
           { role: 'advertiser', _count: { _all: 0 } },
         ])
         .mockResolvedValueOnce([{ status: 'active', _count: { _all: 4 } }]);
-      advertiserWaitlist.groupBy.mockResolvedValue([{ status: 'invited', _count: { _all: 2 } }]);
+      advertiserWaitlist.groupBy
+        .mockResolvedValueOnce([{ status: 'invited', _count: { _all: 2 } }])
+        .mockResolvedValueOnce([
+          { source: 'developers_page', _count: { _all: 3 } },
+          { source: 'advertisers_page', _count: { _all: 1 } },
+          { source: 'both', _count: { _all: 2 } },
+        ]);
       user.findMany.mockResolvedValue([
         { createdAt: new Date('2026-10-25T01:00:00Z') },
         { createdAt: new Date('2026-10-25T23:59:00Z') },
@@ -334,6 +350,80 @@ describe('PeopleService', () => {
       expect(s.users.byRole).toEqual({ developer: 4 });
       expect(s.users.byStatus).toEqual({ active: 4 });
       expect(s.waitlist.byStatus).toEqual({ pending: 0, invited: 2, onboarded: 0, declined: 0 });
+      expect(s.waitlist.audiences).toEqual({ developer: 5, advertiser: 3, both: 2 });
+      expect(s.waitlist.funnel30d).toEqual({ views: 40, starts: 9, joined: 1 });
+    });
+  });
+
+  describe('waitlist audience filters and 1-click invite', () => {
+    it('filters waitlist and export by audience source and rejects unknown source with 400', async () => {
+      const { service, advertiserWaitlist, auditStrict } = makeService();
+      await service.listWaitlist({ source: 'developer' }, {});
+      expect(advertiserWaitlist.findMany.mock.calls[0][0].where.source).toEqual({
+        in: ['developers_page', 'both'],
+      });
+
+      await service.exportPeople('a', 'admin', 'waitlist', { source: 'advertiser' });
+      expect(advertiserWaitlist.findMany.mock.calls[1][0].where.source).toEqual({
+        in: ['advertisers_page', 'both'],
+      });
+      expect(auditStrict.mock.calls[0][0].afterSnap.filters.source).toBe('advertiser');
+
+      await expect(service.listWaitlist({ source: 'vip' }, {})).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('transitions pending -> invited and sends invite email without leaking email PII to audit', async () => {
+      const { service, advertiserWaitlist, auditLog, sendWaitlistInvitedNotification } =
+        makeService();
+      advertiserWaitlist.findUnique.mockResolvedValue(WL_RECORD);
+      advertiserWaitlist.findUniqueOrThrow.mockResolvedValue({ ...WL_RECORD, status: 'invited' });
+
+      const result = await service.sendWaitlistInvite('admin-1', 'admin', 'wl-1');
+      expect(result.emailSent).toBe(true);
+      expect(result.row.status).toBe('invited');
+      expect(sendWaitlistInvitedNotification).toHaveBeenCalledWith(
+        'Lead@Example.com',
+        'advertiser',
+      );
+      expect(auditLog).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'admin_set_waitlist_status' }),
+      );
+      expect(auditLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'admin_sent_waitlist_invite',
+          afterSnap: expect.objectContaining({ audience: 'advertiser', emailSent: true }),
+        }),
+      );
+      expect(JSON.stringify(auditLog.mock.calls).toLowerCase()).not.toContain('example.com');
+    });
+
+    it('resends an already-invited entry without a redundant status audit and refuses onboarded/declined', async () => {
+      const { service, advertiserWaitlist, auditLog, sendWaitlistInvitedNotification } =
+        makeService();
+      advertiserWaitlist.findUnique.mockResolvedValueOnce({
+        ...WL_RECORD,
+        status: 'invited',
+        source: 'developers_page',
+      });
+      sendWaitlistInvitedNotification.mockResolvedValueOnce({
+        delivered: false,
+        permanent: true,
+      });
+
+      const res = await service.sendWaitlistInvite('admin-1', 'admin', 'wl-1');
+      expect(res.emailSent).toBe(false);
+      expect(res.emailPermanentFailure).toBe(true);
+      expect(advertiserWaitlist.updateMany).not.toHaveBeenCalled();
+      expect(auditLog).toHaveBeenCalledTimes(1);
+
+      for (const badStatus of ['onboarded', 'declined']) {
+        advertiserWaitlist.findUnique.mockResolvedValueOnce({ ...WL_RECORD, status: badStatus });
+        await expect(service.sendWaitlistInvite('admin-1', 'admin', 'wl-1')).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      }
     });
   });
 

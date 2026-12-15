@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ExecutionContext } from '@nestjs/common';
 
-import { RequestLike,ThrottleByRouteGuard } from './throttle-by-route.guard';
+import { RequestLike, ThrottleByRouteGuard } from './throttle-by-route.guard';
 
 interface StorageLike {
   increment: ReturnType<typeof vi.fn>;
@@ -60,6 +60,7 @@ describe('ThrottleByRouteGuard', () => {
       '/auth/login',
       '/auth/signup',
       '/auth/google',
+      '/auth/link/google',
       '/auth/verify-email/abc',
       '/auth/2fa/setup',
       '/auth/password/reset',
@@ -74,14 +75,16 @@ describe('ThrottleByRouteGuard', () => {
     }
   });
 
-  it('enforces the auth-long bucket for refresh', async () => {
-    const matching = makeProbe();
-    await expect(matching.probe('/auth/refresh', 'auth-long')).resolves.toBe(true);
-    expect(matching.storage.increment).toHaveBeenCalledOnce();
+  it('enforces the auth-long bucket for refresh and logout/refresh', async () => {
+    for (const path of ['/auth/refresh', '/auth/logout/refresh']) {
+      const matching = makeProbe();
+      await expect(matching.probe(path, 'auth-long')).resolves.toBe(true);
+      expect(matching.storage.increment).toHaveBeenCalledOnce();
 
-    const wrong = makeProbe();
-    await expect(wrong.probe('/auth/refresh', 'auth-short')).resolves.toBe(true);
-    expect(wrong.storage.increment).not.toHaveBeenCalled();
+      const wrong = makeProbe();
+      await expect(wrong.probe(path, 'auth-short')).resolves.toBe(true);
+      expect(wrong.storage.increment).not.toHaveBeenCalled();
+    }
   });
 
   it('enforces the extension bucket for extension routes', async () => {

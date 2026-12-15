@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { RULES, isPresent, initialState, step } = require('./view-rules');
+const { buildDesktopEntry } = require('./autostart');
 
 const here = { visible: true, locked: false, idleS: 2 };
 
@@ -64,4 +65,44 @@ test('a restart right after a counted view does not count the same slot again', 
   assert.equal(justCounted.counted, true);
   assert.equal(run(justCounted, here, now, RULES.rotateS - 21).earned, 0);
   assert.equal(initialState(now, [now - RULES.rotateS * 1000]).counted, false);
+});
+
+test('ignores Infinity and future timestamps so they cannot consume the hourly cap', () => {
+  const now = 10 * 3600_000;
+  const restored = initialState(now, [Infinity, NaN, now + 60_000, now - 5_000]);
+  assert.deepEqual(restored.viewTimes, [now - 5_000]);
+
+  const ticked = step(
+    { ...restored, viewTimes: [Infinity, now + 10_000, now - 5_000] },
+    here,
+    now + 1000,
+  );
+  assert.deepEqual(ticked.state.viewTimes, [now - 5_000]);
+});
+
+test('desktop entry builder rejects control-character injection and escapes quotes', () => {
+  assert.throws(
+    () =>
+      buildDesktopEntry({
+        execPath: '/tmp/evil\n[Desktop Action X]',
+        appPath: '/app',
+        isPackaged: false,
+      }),
+    /control characters/i,
+  );
+  assert.throws(
+    () =>
+      buildDesktopEntry({
+        execPath: '/tmp/electron',
+        appPath: '/tmp/a\rb',
+        isPackaged: false,
+      }),
+    /control characters/i,
+  );
+  const desktop = buildDesktopEntry({
+    execPath: '/tmp/a"b\\c$d%e`f/electron',
+    appPath: '/app',
+    isPackaged: true,
+  });
+  assert.match(desktop, /Exec="\/tmp\/a\\\\"b\\\\\\\\c\\\\\$d%%e\\\\`f\/electron"/);
 });

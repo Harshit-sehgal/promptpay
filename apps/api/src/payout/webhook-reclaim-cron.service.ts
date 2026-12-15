@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 
 import { EventBus } from '../common/events/event-bus';
+import { backgroundJobsEnabled } from '../common/utils/background-jobs';
 import { envNumber } from '../common/utils/env-number';
 import { PrismaService } from '../config/prisma.service';
 import { StripeProvider } from '../payout/providers';
@@ -71,6 +72,7 @@ export class WebhookReclaimCronService implements OnApplicationBootstrap, OnModu
   ) {}
 
   onApplicationBootstrap() {
+    if (!backgroundJobsEnabled()) return;
     if (!this.enabled) {
       this.logger.log(
         'Webhook reclaim cron is DISABLED (set WEBHOOK_RECLAIM_CRON=true to enable).',
@@ -92,6 +94,7 @@ export class WebhookReclaimCronService implements OnApplicationBootstrap, OnModu
         );
       });
     }, this.POLL_INTERVAL_MS);
+    this.intervalId.unref?.();
   }
 
   onModuleDestroy() {

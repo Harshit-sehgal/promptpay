@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     // Fetch full user profile server-side
     const meRes = await fetchApiJson(`${apiBaseUrl()}/auth/me`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${accessToken}`, ...identity.headers },
     });
     let fullUser = user;
     if (meRes.ok) {

@@ -48,7 +48,7 @@ describe('Auth logout / refresh controller integration (P0.2/P0.3)', () => {
     prisma = app.get(PrismaService);
     await cleanDb(prisma);
 
-    const passwordHash = await bcrypt.hash('Password123!', 12);
+    const passwordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'logout-controller@ateva.com',
@@ -69,7 +69,7 @@ describe('Auth logout / refresh controller integration (P0.2/P0.3)', () => {
   it('POST /auth/refresh rejects an access token (P0.2)', async () => {
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'logout-controller@ateva.com', password: 'Password123!' })
+      .send({ email: 'logout-controller@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
 
     const accessToken = loginRes.body.accessToken;
@@ -83,7 +83,7 @@ describe('Auth logout / refresh controller integration (P0.2/P0.3)', () => {
   it('POST /auth/logout revokes the access-token session (P0.3)', async () => {
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'logout-controller@ateva.com', password: 'Password123!' })
+      .send({ email: 'logout-controller@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
 
     const accessToken = loginRes.body.accessToken;
@@ -103,7 +103,7 @@ describe('Auth logout / refresh controller integration (P0.2/P0.3)', () => {
   it('POST /auth/logout/refresh revokes the refresh-token session (P0.3)', async () => {
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'logout-controller@ateva.com', password: 'Password123!' })
+      .send({ email: 'logout-controller@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
 
     const refreshToken = loginRes.body.refreshToken;

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -12,9 +12,11 @@ import {
 const DEFAULT_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const MAX_QUEUE_EVENTS = 10_000;
 const MAX_QUEUE_BYTES = 10 * 1024 * 1024;
+const MAX_QUARANTINE_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_STORAGE_BYTES = 20 * 1024 * 1024;
 const LOCK_TIMEOUT_MS = 2_000;
 const STALE_LOCK_MS = 30_000;
+const CORRUPT_LOCK_GRACE_MS = 2_000;
 
 type SpoolRecord = {
   queuedAt: string;
@@ -72,7 +74,15 @@ export function getAtevaDataDirectory(
   return path.join(env.XDG_CONFIG_HOME ?? path.join(homeDirectory, '.config'), 'ateva');
 }
 
+function windowsPipeScope(directory: string): string {
+  return createHash('sha256')
+    .update(path.resolve(directory).toLowerCase())
+    .digest('hex')
+    .slice(0, 12);
+}
+
 export function getSpoolPaths(directory = getAtevaDataDirectory()): SpoolPaths {
+  const pipeScope = windowsPipeScope(directory);
   return {
     directory,
     queueFile: path.join(directory, 'agent-events.jsonl'),
@@ -81,11 +91,11 @@ export function getSpoolPaths(directory = getAtevaDataDirectory()): SpoolPaths {
     lockFile: path.join(directory, 'agent-events.lock'),
     bridgeSocket:
       process.platform === 'win32'
-        ? '\\\\.\\pipe\\ateva-bridge'
+        ? `\\\\.\\pipe\\ateva-bridge-${pipeScope}`
         : path.join(directory, 'bridge.sock'),
     bridgeEventsSocket:
       process.platform === 'win32'
-        ? '\\\\.\\pipe\\ateva-bridge-events'
+        ? `\\\\.\\pipe\\ateva-bridge-events-${pipeScope}`
         : path.join(directory, 'bridge-events.sock'),
     bridgeSecretFile: path.join(directory, 'bridge.secret'),
     bridgeDisabledFile: path.join(directory, 'bridge.disabled'),
@@ -341,7 +351,9 @@ function readRecords(
       }
       const queuedAt = Date.parse(candidate.queuedAt);
       if (!Number.isFinite(queuedAt) || now.getTime() - queuedAt > DEFAULT_TTL_MS) {
-        throw new Error('queued event expired');
+        // Expired records are intentionally dropped rather than written to
+        // quarantineFile so TTL expiry never exhausts spool storage quotas.
+        continue;
       }
       valid.push({ ...candidate, event: parsed.data });
     } catch (error: unknown) {
@@ -358,14 +370,31 @@ function readRecords(
     }
   }
   if (malformed.length > 0) {
-    const quarantineContent = malformed.map((record) => `${JSON.stringify(record)}\n`).join('');
-    if (spoolBytes(paths) + Buffer.byteLength(quarantineContent) > MAX_TOTAL_STORAGE_BYTES) {
-      throw new Error('Ateva agent spool quarantine has reached its storage limit');
-    }
-    appendDurably(paths.quarantineFile, quarantineContent);
+    appendBoundedQuarantine(paths, malformed);
   }
   if (valid.length !== raw.split('\n').filter(Boolean).length) writeRecords(file, valid);
   return valid;
+}
+
+function appendBoundedQuarantine(paths: SpoolPaths, additions: QuarantineRecord[]): void {
+  if (additions.length === 0) return;
+  const maxAllowed = Math.max(
+    64 * 1024,
+    Math.min(
+      MAX_QUARANTINE_BYTES,
+      MAX_TOTAL_STORAGE_BYTES - fileSize(paths.queueFile) - fileSize(paths.inFlightFile),
+    ),
+  );
+  const existing = readQuarantineRecords(paths.quarantineFile);
+  const combined = [...existing, ...additions];
+  const serialized = combined.map((entry) => `${JSON.stringify(entry)}\n`);
+  let totalBytes = serialized.reduce((sum, line) => sum + Buffer.byteLength(line, 'utf8'), 0);
+  while (serialized.length > 1 && totalBytes > maxAllowed) {
+    const dropped = serialized.shift();
+    if (dropped) totalBytes -= Buffer.byteLength(dropped, 'utf8');
+  }
+  const content = totalBytes <= maxAllowed ? serialized.join('') : '';
+  writeTextAtomically(paths.quarantineFile, content);
 }
 
 function readQuarantineRecords(file: string): QuarantineRecord[] {
@@ -393,8 +422,8 @@ function appendDurably(file: string, content: string): void {
   chmodFile(file, 0o600);
 }
 
-function writeRecords(file: string, records: SpoolRecord[]): void {
-  if (records.length === 0) {
+function writeTextAtomically(file: string, content: string): void {
+  if (content.length === 0) {
     try {
       fs.unlinkSync(file);
     } catch (error: unknown) {
@@ -406,7 +435,6 @@ function writeRecords(file: string, records: SpoolRecord[]): void {
   ensureDirectory(directory);
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    const content = records.map((record) => `${JSON.stringify(record)}\n`).join('');
     const handle = fs.openSync(temporary, 'w', 0o600);
     try {
       fs.writeSync(handle, content, undefined, 'utf8');
@@ -415,7 +443,17 @@ function writeRecords(file: string, records: SpoolRecord[]): void {
       fs.closeSync(handle);
     }
     chmodFile(temporary, 0o600);
-    fs.renameSync(temporary, file);
+    try {
+      fs.renameSync(temporary, file);
+    } catch (error: unknown) {
+      if (!isFileSystemError(error, 'EEXIST') && !isFileSystemError(error, 'EPERM')) throw error;
+      try {
+        fs.unlinkSync(file);
+      } catch (unlinkError: unknown) {
+        if (!isFileSystemError(unlinkError, 'ENOENT')) throw unlinkError;
+      }
+      fs.renameSync(temporary, file);
+    }
     chmodFile(file, 0o600);
   } finally {
     try {
@@ -426,6 +464,28 @@ function writeRecords(file: string, records: SpoolRecord[]): void {
   }
 }
 
+function writeRecords(file: string, records: SpoolRecord[]): void {
+  const content = records.map((record) => `${JSON.stringify(record)}\n`).join('');
+  writeTextAtomically(file, content);
+}
+
+function parseLockOwner(raw: string): { pid: number; createdAt: number } | null {
+  try {
+    const parsed = JSON.parse(raw) as { pid?: unknown; createdAt?: unknown };
+    if (
+      typeof parsed.pid === 'number' &&
+      Number.isInteger(parsed.pid) &&
+      parsed.pid > 0 &&
+      typeof parsed.createdAt === 'number'
+    ) {
+      return { pid: parsed.pid, createdAt: parsed.createdAt };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function withAgentSpoolLock<T>(paths: SpoolPaths, callback: () => T): T {
   ensureDirectory(paths.directory);
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
@@ -433,15 +493,30 @@ export function withAgentSpoolLock<T>(paths: SpoolPaths, callback: () => T): T {
   for (;;) {
     try {
       handle = fs.openSync(paths.lockFile, 'wx', 0o600);
-      fs.writeSync(handle, JSON.stringify({ pid: process.pid, createdAt: Date.now() }));
+      try {
+        fs.writeSync(handle, JSON.stringify({ pid: process.pid, createdAt: Date.now() }));
+      } catch (writeError) {
+        fs.closeSync(handle);
+        handle = undefined;
+        try {
+          fs.unlinkSync(paths.lockFile);
+        } catch {
+          // Best-effort cleanup of empty lock file.
+        }
+        throw writeError;
+      }
       break;
     } catch (error: unknown) {
       if (!isFileSystemError(error, 'EEXIST')) throw error;
       try {
         const stat = fs.statSync(paths.lockFile);
-        if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) {
-          const owner = JSON.parse(readText(paths.lockFile)) as { pid?: number };
-          if (!owner.pid || !isProcessAlive(owner.pid)) fs.unlinkSync(paths.lockFile);
+        const ageMs = Date.now() - stat.mtimeMs;
+        const owner = parseLockOwner(readText(paths.lockFile));
+        const deadPidOwner = owner !== null && !isProcessAlive(owner.pid);
+        const corruptStaleLock = owner === null && ageMs > CORRUPT_LOCK_GRACE_MS;
+        if (deadPidOwner || corruptStaleLock || ageMs > STALE_LOCK_MS) {
+          fs.unlinkSync(paths.lockFile);
+          continue;
         }
       } catch {
         // A concurrent writer may have removed the lock; retry below.
@@ -454,7 +529,7 @@ export function withAgentSpoolLock<T>(paths: SpoolPaths, callback: () => T): T {
     return callback();
   } finally {
     try {
-      fs.closeSync(handle);
+      if (handle !== undefined) fs.closeSync(handle);
     } finally {
       try {
         fs.unlinkSync(paths.lockFile);

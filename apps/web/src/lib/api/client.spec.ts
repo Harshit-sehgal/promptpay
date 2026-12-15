@@ -139,4 +139,77 @@ describe('web API bigint boundary', () => {
       expect(ask).toHaveBeenCalledWith('payout:request');
     });
   });
+
+  describe('401 refresh interceptor', () => {
+    const unauthorizedError = (config: InternalAxiosRequestConfig, message = 'Unauthorized') =>
+      new AxiosError(message, 'ERR_BAD_REQUEST', config, null, {
+        config,
+        data: { message },
+        headers: {},
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+
+    it('never calls /auth/refresh on 401 from /auth/step-up, /auth/2fa/setup, or /auth/link/google', async () => {
+      const originalAdapter = api.defaults.adapter;
+      const calls: string[] = [];
+      api.defaults.adapter = async (config) => {
+        calls.push(String(config.url));
+        return Promise.reject(unauthorizedError(config));
+      };
+      try {
+        for (const path of ['/auth/step-up', '/auth/2fa/setup', '/auth/link/google']) {
+          await expect(api.post(path, {})).rejects.toThrow();
+        }
+        expect(calls).toEqual(['/auth/step-up', '/auth/2fa/setup', '/auth/link/google']);
+      } finally {
+        api.defaults.adapter = originalAdapter;
+      }
+    });
+
+    it('coalesces concurrent 401s into a single /auth/refresh and prevents repeat refresh on queued retries', async () => {
+      const originalAdapter = api.defaults.adapter;
+      const calls: string[] = [];
+      api.defaults.adapter = async (config) => {
+        const url = String(config.url);
+        calls.push(url);
+        if (url === '/auth/refresh') {
+          await Promise.resolve();
+          return {
+            config,
+            data: { user: { id: 'u1' } },
+            headers: {},
+            status: 200,
+            statusText: 'OK',
+          };
+        }
+        // First request succeeds after refresh; second still 401s on retry to prove _retry was set before queueing.
+        if (
+          url === '/developer/dashboard' &&
+          calls.filter((c) => c === '/auth/refresh').length >= 1
+        ) {
+          return {
+            config,
+            data: { ok: true },
+            headers: {},
+            status: 200,
+            statusText: 'OK',
+          };
+        }
+        return Promise.reject(unauthorizedError(config));
+      };
+      try {
+        const [first, second] = await Promise.allSettled([
+          api.get('/developer/dashboard'),
+          api.get('/developer/earnings'),
+        ]);
+        expect(first.status).toBe('fulfilled');
+        expect(second.status).toBe('rejected');
+        expect(calls.filter((c) => c === '/auth/refresh')).toHaveLength(1);
+        expect(calls.filter((c) => c === '/developer/earnings')).toHaveLength(2);
+      } finally {
+        api.defaults.adapter = originalAdapter;
+      }
+    });
+  });
 });

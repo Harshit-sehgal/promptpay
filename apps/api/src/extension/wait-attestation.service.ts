@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   ConflictException,
   ForbiddenException,
@@ -46,6 +46,12 @@ interface AttestationClaims {
 
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function safeHexEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
 function decodeHeader(assertion: string): { alg: string; kid: string } {
@@ -194,7 +200,10 @@ export class WaitAttestationService {
 
     const issuer = this.issuerFor(session.provider);
     const { kid } = decodeHeader(dto.assertion);
-    const publicKey = issuer.publicKeys[kid]?.replace(/\\n/g, '\n');
+    const rawKey = Object.prototype.hasOwnProperty.call(issuer.publicKeys, kid)
+      ? issuer.publicKeys[kid]
+      : undefined;
+    const publicKey = typeof rawKey === 'string' ? rawKey.replace(/\\n/g, '\n') : undefined;
     if (!publicKey) {
       throw new UnauthorizedException('Wait attestation was signed with an unknown key id');
     }
@@ -233,7 +242,7 @@ export class WaitAttestationService {
       sessionId !== session.clientSessionId ||
       waitStateId !== session.waitStateId ||
       provider !== session.provider ||
-      digest(nonce) !== session.nonceHash
+      !safeHexEqual(digest(nonce), session.nonceHash)
     ) {
       throw new UnauthorizedException(
         'Wait attestation binding does not match its server-issued session',

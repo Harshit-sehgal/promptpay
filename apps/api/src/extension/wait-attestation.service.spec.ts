@@ -220,4 +220,27 @@ describe('WaitAttestationService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.waitAttestation.create).not.toHaveBeenCalled();
   });
+
+  it.each(['toString', 'constructor'])(
+    'rejects prototype-named key id %s with 401 instead of crashing',
+    async (kid) => {
+      const { service, prisma } = makeService();
+      const assertion = await new JwtService().signAsync(
+        { sub: 'user-1' },
+        {
+          privateKey: TEST_JWT_PRIVATE_KEY,
+          algorithm: 'RS256',
+          keyid: kid,
+          issuer: ISSUER,
+          audience: AUDIENCE,
+          expiresIn: '5m',
+        },
+      );
+
+      await expect(
+        service.consume('user-1', { attestationSessionId: 'attestation-session-1', assertion }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(prisma.waitAttestation.create).not.toHaveBeenCalled();
+    },
+  );
 });

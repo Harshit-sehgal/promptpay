@@ -64,7 +64,7 @@ describe('AdminFencedPayoutAccountsPage', () => {
 
     // Owner, payout id, and forensic columns render.
     expect(await screen.findByText('developer@example.com')).toBeTruthy();
-    expect(screen.getByText('wise, wise-dest')).toBeTruthy();
+    expect(screen.getByText('Wise, wise-dest')).toBeTruthy();
     expect(screen.getByText('payout-init-1')).toBeTruthy();
     expect(screen.getByText('USD')).toBeTruthy();
     // activeFraudFlags + reconciliationAttempts

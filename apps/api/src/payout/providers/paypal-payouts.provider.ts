@@ -25,6 +25,10 @@ interface PayPalPayoutStatusResponse {
     batch_status?: string;
     time_completed?: string;
   };
+  items?: Array<{
+    transaction_status?: string;
+    time_processed?: string;
+  }>;
 }
 
 /**
@@ -196,7 +200,9 @@ export class PayPalPayoutsProvider implements PayoutProviderHandler {
 
     return {
       providerTxId: payoutBatchId,
-      status: data.batch_header?.batch_status === 'SUCCESS' ? 'paid' : 'processing',
+      // Wait for per-item confirmation in checkStatus() — batch SUCCESS does
+      // not guarantee the individual item settled (FAILED/UNCLAIMED items exist).
+      status: 'processing',
     };
   }
 
@@ -227,9 +233,39 @@ export class PayPalPayoutsProvider implements PayoutProviderHandler {
     }
 
     const data = (await res.json()) as PayPalPayoutStatusResponse;
+    const item = data.items?.[0];
+    const itemStatus = item?.transaction_status;
+
+    if (itemStatus) {
+      switch (itemStatus) {
+        case 'SUCCESS':
+          return {
+            status: 'paid',
+            paidAt: item?.time_processed
+              ? new Date(item.time_processed)
+              : data.batch_header?.time_completed
+                ? new Date(data.batch_header.time_completed)
+                : new Date(),
+          };
+        case 'FAILED':
+        case 'DENIED':
+        case 'RETURNED':
+        case 'BLOCKED':
+        case 'REFUNDED':
+        case 'CANCELED':
+          return { status: 'failed' };
+        case 'UNCLAIMED':
+        case 'PENDING':
+        case 'ONHOLD':
+        case 'NEW':
+        default:
+          return { status: 'processing' };
+      }
+    }
+
     const paypalStatus = data.batch_header?.batch_status;
 
-    // Map PayPal statuses to our PayoutStatus
+    // Fallback: map batch-level PayPal statuses when no item is returned
     switch (paypalStatus) {
       case 'SUCCESS':
         return {

@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 
 import { TEST_JWT_PRIVATE_KEY, TEST_JWT_PUBLIC_KEY } from './__fixtures__/test-keys';
 import { AuthService } from './auth.service';
+import { deriveKeyId } from './jwt-key-id';
 
 /**
  * Behavioral regression tests for the decomposed AuthService (P1 #19 follow-up).
@@ -50,7 +51,11 @@ describe('AuthService behavioral composition', () => {
     const jwt = new JwtService({
       privateKey: TEST_JWT_PRIVATE_KEY,
       publicKey: TEST_JWT_PUBLIC_KEY,
-      signOptions: { algorithm: 'RS256', expiresIn: '15m' },
+      signOptions: {
+        algorithm: 'RS256',
+        keyid: deriveKeyId(TEST_JWT_PUBLIC_KEY),
+        expiresIn: '15m',
+      },
       verifyOptions: { algorithms: ['RS256'] },
     });
     const config = {

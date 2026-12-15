@@ -67,6 +67,18 @@ describe('Advertiser waitlist (real app, real DB)', () => {
     await app.close();
   });
 
+  it('counts form steps in one row per day and refuses unknown steps', async () => {
+    const event = (step: string) =>
+      request(app.getHttpServer()).post(`${BASE}/event`).send({ step, audience: 'developer' });
+    await prisma.waitlistFunnelDaily.deleteMany();
+    await event('view').expect(200);
+    await event('view').expect(200);
+    await event('other').expect(400);
+    const rows = await prisma.waitlistFunnelDaily.findMany();
+    expect(rows).toEqual([expect.objectContaining({ step: 'view', count: 2 })]);
+    await prisma.waitlistFunnelDaily.deleteMany();
+  });
+
   async function submit(body: Record<string, unknown>): Promise<Response> {
     return request(app.getHttpServer()).post(BASE).send(body);
   }
@@ -79,12 +91,13 @@ describe('Advertiser waitlist (real app, real DB)', () => {
       consent: true,
     });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ received: true });
+    expect(res.body).toEqual({ received: true, referralCode: expect.any(String) });
 
     const row = await prisma.advertiserWaitlist.findUnique({
       where: { email: TEST_EMAIL },
     });
     expect(row).not.toBeNull();
+    expect(row!.referralCode).toBe(res.body.referralCode);
     expect(row!.company).toBe('Acme Corp');
     expect(row!.country).toBe('US');
     expect(row!.consent).toBe(true);
@@ -121,12 +134,20 @@ describe('Advertiser waitlist (real app, real DB)', () => {
   });
 
   it('stores a developer signup with the developers_page source', async () => {
-    const res = await submit({ email: DEV_EMAIL, consent: true, audience: 'developer' });
+    // Arrives through the first signup's share link.
+    const referrer = await prisma.advertiserWaitlist.findUnique({ where: { email: TEST_EMAIL } });
+    const res = await submit({
+      email: DEV_EMAIL,
+      consent: true,
+      audience: 'developer',
+      ref: referrer!.referralCode,
+    });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ received: true });
+    expect(res.body).toEqual({ received: true, referralCode: expect.any(String) });
 
     const row = await prisma.advertiserWaitlist.findUnique({ where: { email: DEV_EMAIL } });
     expect(row!.source).toBe('developers_page');
+    expect(row!.referredById).toBe(referrer!.id);
 
     const audit = await prisma.auditLog.findFirst({
       where: { targetType: 'advertiser_waitlist', targetId: row!.id },

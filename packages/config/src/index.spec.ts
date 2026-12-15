@@ -347,10 +347,53 @@ describe('legacy ATEVA_/WAITLAYER_ env aliasing', () => {
     expect(Object.keys(aliased).sort()).toEqual(['DATABASE_URL', 'NODE_ENV']);
   });
 
-  it('accepts a legacy-only environment through loadEnv', () => {
+  it('accepts a legacy-only environment through loadEnv and falls back when canonical is blank', () => {
     const env = loadEnv({ ...BASE_ENV, WAITLAYER_ENVIRONMENT_ID: 'legacy-box' });
 
     expect(env.ATEVA_ENVIRONMENT_ID).toBe('legacy-box');
+
+    const aliasedBlank = applyLegacyEnvAliases({
+      ATEVA_ENVIRONMENT_ID: '',
+      WAITLAYER_ENVIRONMENT_ID: 'legacy-fallback',
+    });
+    expect(aliasedBlank.ATEVA_ENVIRONMENT_ID).toBe('legacy-fallback');
+  });
+
+  it('rejects loopback/wildcard hosts (including IPv6 brackets) for production origins and blank optional strings', () => {
+    for (const origin of [
+      'https://localhost',
+      'https://app.localhost',
+      'https://127.0.0.1',
+      'https://127.0.0.2',
+      'https://[::1]',
+      'https://[::]',
+      'https://0.0.0.0',
+    ]) {
+      expect(() =>
+        loadEnv({
+          ...fullProductionEnv(),
+          WEB_BASE_URL: origin,
+        }),
+      ).toThrow();
+    }
+
+    const withBlanks = loadEnv({
+      ...BASE_ENV,
+      SANDBOX_RESET_TOKEN: '',
+      JWT_SECRET: '',
+      EMAIL_QUEUE_SECRET: '',
+      PRIVACY_HASH_KEY: '',
+      DEPOSIT_PROCESSOR: '',
+      EMAIL_FROM: '',
+      OPS_ALERT_EMAIL: '',
+      WEBHOOK_ASYNC_PROCESSING: '',
+      WEBHOOK_RECLAIM_CRON: '',
+    });
+    expect(withBlanks.DEPOSIT_PROCESSOR).toBeUndefined();
+    expect(withBlanks.EMAIL_FROM).toBe('noreply@ateva.local');
+    expect(withBlanks.SANDBOX_RESET_TOKEN).toBeUndefined();
+
+    expect(() => loadEnv({ ...BASE_ENV, DEPOSIT_PROCESSOR: 'stripe' })).toThrow();
   });
 });
 
@@ -387,5 +430,50 @@ describe('JWT lifetimes', () => {
 
   it.each(['1h30m', '2w', '1 day', '30', '0d'])('rejects %j at startup', (value) => {
     expect(envSchema.safeParse({ ...BASE_ENV, JWT_REFRESH_TTL: value }).success).toBe(false);
+  });
+});
+
+describe('waitlist notification settings', () => {
+  it('treats blank waitlist notification settings as unset', () => {
+    const env = loadEnv({
+      ...BASE_ENV,
+      WAITLIST_NOTIFY_EMAIL: ' ',
+      WAITLIST_NOTIFY_WEBHOOK_URL: '',
+    });
+    expect(env.WAITLIST_NOTIFY_EMAIL).toBeUndefined();
+    expect(env.WAITLIST_NOTIFY_WEBHOOK_URL).toBeUndefined();
+  });
+
+  it('accepts a valid production alert inbox and HTTPS webhook', () => {
+    const env = loadEnv({
+      ...fullProductionEnv(),
+      WAITLIST_NOTIFY_EMAIL: 'alerts@ateva.com',
+      WAITLIST_NOTIFY_WEBHOOK_URL: 'https://hooks.slack.com/services/T000/B000/XXXX',
+    });
+    expect(env.WAITLIST_NOTIFY_EMAIL).toBe('alerts@ateva.com');
+    expect(env.WAITLIST_NOTIFY_WEBHOOK_URL).toBe('https://hooks.slack.com/services/T000/B000/XXXX');
+  });
+
+  it.each([
+    'http://hooks.slack.com/services/T000/B000/XXXX',
+    'https://user:pass@hooks.slack.com/services/T000/B000/XXXX',
+    'https://localhost/webhook',
+    'https://127.0.0.1/webhook',
+    'https://192.168.1.10/webhook',
+  ])('rejects unsafe production WAITLIST_NOTIFY_WEBHOOK_URL %s', (webhookUrl) => {
+    const parsed = envSchema.safeParse({
+      ...fullProductionEnv(),
+      WAITLIST_NOTIFY_WEBHOOK_URL: webhookUrl,
+    });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.flatten().fieldErrors.WAITLIST_NOTIFY_WEBHOOK_URL).toBeDefined();
+    }
+    expect(() =>
+      loadEnv({
+        ...fullProductionEnv(),
+        WAITLIST_NOTIFY_WEBHOOK_URL: webhookUrl,
+      }),
+    ).toThrow(/Invalid environment configuration/);
   });
 });

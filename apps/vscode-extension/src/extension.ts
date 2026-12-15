@@ -85,20 +85,21 @@ export async function activate(context: vscode.ExtensionContext) {
   const clientEnvironmentKind = config.getEnvironmentKind();
   status.register(context, clientEnvironmentKind);
   let environmentVerified = false;
-  void api
-    .getEnvironmentIdentity()
-    .then((identity) => {
-      if (identity.environmentKind !== clientEnvironmentKind) {
-        status.showEnvironmentMismatch(clientEnvironmentKind, identity.environmentKind);
-        return;
-      }
-      environmentVerified = true;
-    })
-    .catch((error: unknown) => {
-      status.showEnvironmentMismatch(clientEnvironmentKind, 'unverified');
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`Ateva: environment identity could not be verified — ${msg}`);
-    });
+  let trustedInitialized = false;
+  let authGeneration = 0;
+  let isAuthenticated: boolean | undefined;
+  let adServingWaitStateId: string | null = null;
+  let bootRetried = false;
+  let bootRetryTimer: NodeJS.Timeout | undefined;
+  let envRetryTimer: NodeJS.Timeout | undefined;
+  const isWorkspaceTrusted = () => vscode.workspace?.isTrusted !== false;
+  const guardTrustedWorkspace = (): boolean => {
+    if (isWorkspaceTrusted()) return true;
+    vscode.window.showInformationMessage(
+      'Ateva: disabled in untrusted workspaces. Trust this workspace to continue.',
+    );
+    return false;
+  };
 
   // Frequency cap tracking
   let adTimestamps: number[] = [];
@@ -112,15 +113,26 @@ export async function activate(context: vscode.ExtensionContext) {
   const attestation = new WaitAttestationFlow(api);
   const attestationBegunWaits = new Set<string>();
   const attestedWaits = new Set<string>();
+  const cancelledWaits = new Set<string>();
   const pendingInteractions = new Map<
     string,
     { impressionToken: string; visibleDurationMs: number; clicked: boolean }
   >();
 
+  const markWaitCancelled = (waitStateId: string) => {
+    cancelledWaits.add(waitStateId);
+    if (cancelledWaits.size > 100) {
+      const oldest = cancelledWaits.values().next().value;
+      if (oldest !== undefined) cancelledWaits.delete(oldest);
+    }
+    pendingInteractions.delete(waitStateId);
+  };
+
   const settleInteraction = async (
     waitStateId: string,
     interaction: { impressionToken: string; visibleDurationMs: number; clicked: boolean },
   ) => {
+    if (cancelledWaits.has(waitStateId)) return;
     if (!attestedWaits.has(waitStateId)) {
       pendingInteractions.set(waitStateId, interaction);
       return;
@@ -134,6 +146,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // user changed their choices on another client.
   const startBridgeIfConsented = async (generation = bridgeLifecycleGeneration) => {
     if (
+      !isWorkspaceTrusted() ||
       generation !== bridgeLifecycleGeneration ||
       bridgeClient ||
       !(await config.waitTelemetryEnabled()) ||
@@ -185,12 +198,21 @@ export async function activate(context: vscode.ExtensionContext) {
   // Register all commands
   const commands: vscode.Disposable[] = [
     vscode.commands.registerCommand('ateva.login', async () => {
+      if (!guardTrustedWorkspace()) return;
       if (!(await api.promptLogin())) return;
+
+      authGeneration += 1;
+      isAuthenticated = true;
+      if (bootRetryTimer) {
+        clearTimeout(bootRetryTimer);
+        bootRetryTimer = undefined;
+      }
 
       // Reflect the authenticated state immediately; the balance request may
       // still be slow or unavailable, but the command target must no longer be
       // Login after credentials have been persisted.
       status.setLoggedIn();
+      if (!environmentVerified) verifyEnvironmentIdentity(0);
       try {
         await syncServerConsent();
         const bal = await api.getBalance();
@@ -205,6 +227,13 @@ export async function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.commands.registerCommand('ateva.logout', async () => {
+      if (!guardTrustedWorkspace()) return;
+      authGeneration += 1;
+      isAuthenticated = false;
+      if (bootRetryTimer) {
+        clearTimeout(bootRetryTimer);
+        bootRetryTimer = undefined;
+      }
       try {
         await api.logout();
       } finally {
@@ -213,6 +242,8 @@ export async function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.commands.registerCommand('ateva.showEarnings', async () => {
+      if (!guardTrustedWorkspace()) return;
+      if (!environmentVerified) verifyEnvironmentIdentity(0);
       try {
         const bal = await api.getBalance();
         const preferred = config.preferredDisplayCurrency();
@@ -245,6 +276,7 @@ export async function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.commands.registerCommand('ateva.toggleAds', async () => {
+      if (!guardTrustedWorkspace()) return;
       const enabled = !(await config.adsEnabled());
       try {
         await api.updateAdsEnabled(enabled);
@@ -261,6 +293,7 @@ export async function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.commands.registerCommand('ateva.toggleWaitTelemetry', async () => {
+      if (!guardTrustedWorkspace()) return;
       const enabled = !(await config.waitTelemetryEnabled());
       try {
         await api.updateWaitTelemetryEnabled(enabled);
@@ -281,17 +314,19 @@ export async function activate(context: vscode.ExtensionContext) {
       vscode.env.openExternal(vscode.Uri.parse(config.getDashboardUrl()));
     }),
     vscode.commands.registerCommand('ateva.reportFalseWait', async (reason?: string) => {
+      if (!guardTrustedWorkspace()) return;
       if (!(await config.waitTelemetryEnabled())) {
         vscode.window.showInformationMessage(
           'Ateva: enable wait telemetry before reporting detection feedback.',
         );
         return;
       }
-      if (!activeWaitStateId) {
+      const targetWaitStateId = activeWaitStateId;
+      if (!targetWaitStateId) {
         vscode.window.showInformationMessage('Ateva: no active wait to report');
         return;
       }
-      if (flaggedWaitStateId === activeWaitStateId) {
+      if (flaggedWaitStateId === targetWaitStateId) {
         vscode.window.showInformationMessage(
           'Ateva: this wait has already been reported as a false detection',
         );
@@ -317,11 +352,23 @@ export async function activate(context: vscode.ExtensionContext) {
       if (!picked) return;
       const finalReason = typeof picked === 'string' ? picked : picked.value;
       try {
-        await api.flagFalsePositive(activeWaitStateId, finalReason);
-        attestation.cancel(activeWaitStateId);
-        attestationBegunWaits.delete(activeWaitStateId);
-        pendingInteractions.delete(activeWaitStateId);
-        flaggedWaitStateId = activeWaitStateId;
+        const startPromise = waitStartPromises.get(targetWaitStateId);
+        if (startPromise) {
+          await startPromise.catch(() => null);
+        }
+        await api.flagFalsePositive(targetWaitStateId, finalReason);
+        attestation.cancel(targetWaitStateId);
+        attestationBegunWaits.delete(targetWaitStateId);
+        markWaitCancelled(targetWaitStateId);
+        flaggedWaitStateId = targetWaitStateId;
+        panel.hide(targetWaitStateId);
+        if (activeWaitStateId === targetWaitStateId) {
+          (detector as Partial<WaitStateDetector>).endManualWait?.();
+        }
+        if (adServingWaitStateId === targetWaitStateId) {
+          adServingWaitStateId = null;
+          status.showIdle();
+        }
         // P1.18 #2 — temporarily suppress NEW waits for the configured window
         // so the user isn't immediately re-prompted after a false positive.
         detectorState.setSuppressUntil(
@@ -391,6 +438,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // whole signal pipeline with an explicit catch.
   detector.onSignal((signal) => {
     void (async () => {
+      if (!isWorkspaceTrusted()) return;
       if (signal.type === 'wait_start') {
         const event = signal.event;
 
@@ -482,18 +530,23 @@ export async function activate(context: vscode.ExtensionContext) {
           } catch (err: unknown) {
             attestation.cancel(event.waitStateId);
             attestationBegunWaits.delete(event.waitStateId);
+            markWaitCancelled(event.waitStateId);
             const msg = err instanceof Error ? err.message : String(err);
             console.warn(`Ateva: failed to record wait state start — ${msg}`);
             return null;
           }
         })();
+        if (waitStartPromises.size >= 100) {
+          const oldest = waitStartPromises.keys().next().value;
+          if (oldest !== undefined) waitStartPromises.delete(oldest);
+        }
         waitStartPromises.set(event.waitStateId, startPromise);
 
         const deviceId = await startPromise;
-        if (waitStartPromises.get(event.waitStateId) === startPromise) {
-          waitStartPromises.delete(event.waitStateId);
-        }
         if (!deviceId) {
+          if (waitStartPromises.get(event.waitStateId) === startPromise) {
+            waitStartPromises.delete(event.waitStateId);
+          }
           if (activeWaitStateId === event.waitStateId) activeWaitStateId = null;
           return;
         }
@@ -543,6 +596,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
           if (ad && activeWaitStateId === event.waitStateId) {
             adTimestamps.push(now);
+            adServingWaitStateId = event.waitStateId;
             status.showAdServing();
 
             // 4. Record that the ad was rendered to the user
@@ -551,7 +605,10 @@ export async function activate(context: vscode.ExtensionContext) {
               renderedAt: new Date().toISOString(),
               idempotencyKey: `render-${ad.impressionToken}`,
             });
-            if (activeWaitStateId !== event.waitStateId) return;
+            if (activeWaitStateId !== event.waitStateId) {
+              if (adServingWaitStateId === event.waitStateId) adServingWaitStateId = null;
+              return;
+            }
 
             // 5. Show ad in panel. Track when the impression became visible
             const impressionShownAt = Date.now();
@@ -563,9 +620,11 @@ export async function activate(context: vscode.ExtensionContext) {
                 ctaUrl: ad.destinationUrl,
                 impressionToken: ad.impressionToken,
               },
-              async (clicked) => {
+              async (clicked, measuredVisibleMs) => {
                 try {
-                  const visibleDurationMs = Math.max(0, Date.now() - impressionShownAt);
+                  const visibleDurationMs = Number.isFinite(measuredVisibleMs)
+                    ? Math.max(0, measuredVisibleMs)
+                    : Math.max(0, Date.now() - impressionShownAt);
                   // The panel may close before the tool operation ends. Hold the
                   // interaction in memory until the independent assertion is
                   // consumed; never qualify a reward-bearing impression first.
@@ -578,9 +637,14 @@ export async function activate(context: vscode.ExtensionContext) {
                   const msg = err instanceof Error ? err.message : String(err);
                   console.warn(`Ateva: failed to record ad interaction — ${msg}`);
                 } finally {
-                  panel.hide();
+                  panel.hide(event.waitStateId);
+                  if (adServingWaitStateId === event.waitStateId) {
+                    adServingWaitStateId = null;
+                    status.showIdle();
+                  }
                 }
               },
+              event.waitStateId,
             );
           }
         } catch (err: unknown) {
@@ -594,12 +658,16 @@ export async function activate(context: vscode.ExtensionContext) {
         if (activeWaitStateId === event.waitStateId) {
           activeWaitStateId = null;
           const startPromise = waitStartPromises.get(event.waitStateId);
-          // A wait can end while the opt-in check or start request is in flight.
-          // With no start promise there is no server-side row to close.
+          waitStartPromises.delete(event.waitStateId);
+          // A wait can end while the opt-in check or start request is in flight,
+          // or after startPromise has resolved. With no start promise there is
+          // no server-side row to close.
           const startRecorded = startPromise ? (await startPromise) !== null : false;
           if (!startRecorded) {
+            markWaitCancelled(event.waitStateId);
+            panel.hide(event.waitStateId);
             if (activeWaitStateId === null) {
-              panel.hide();
+              if (adServingWaitStateId === event.waitStateId) adServingWaitStateId = null;
               status.showIdle();
             }
             return;
@@ -630,15 +698,16 @@ export async function activate(context: vscode.ExtensionContext) {
           } catch (err: unknown) {
             attestation.cancel(event.waitStateId);
             attestationBegunWaits.delete(event.waitStateId);
-            pendingInteractions.delete(event.waitStateId);
+            markWaitCancelled(event.waitStateId);
             const msg = err instanceof Error ? err.message : String(err);
             console.warn(`Ateva: failed to record wait state end — ${msg}`);
           } finally {
             // A newer wait can start while this end POST is in flight. Do not
             // hide that wait's panel or overwrite its status when the older end
             // request eventually settles.
+            panel.hide(event.waitStateId);
             if (activeWaitStateId === null) {
-              panel.hide();
+              if (adServingWaitStateId === event.waitStateId) adServingWaitStateId = null;
               status.showIdle();
             }
           }
@@ -650,47 +719,83 @@ export async function activate(context: vscode.ExtensionContext) {
     });
   });
 
-  detector.start(context);
-
   const attestationCleanup: vscode.Disposable = {
     dispose: () => {
       for (const waitStateId of attestationBegunWaits) attestation.cancel(waitStateId);
       attestationBegunWaits.clear();
+      attestedWaits.clear();
       pendingInteractions.clear();
+      cancelledWaits.clear();
+      waitStartPromises.clear();
+      panel.hide();
+      if (bootRetryTimer) {
+        clearTimeout(bootRetryTimer);
+        bootRetryTimer = undefined;
+      }
+      if (envRetryTimer) {
+        clearTimeout(envRetryTimer);
+        envRetryTimer = undefined;
+      }
     },
   };
-  context.subscriptions.push(...commands, attestationCleanup, {
+  context.subscriptions.push(panel, ...commands, attestationCleanup, {
     dispose: () => {
       stopBridge();
     },
   });
 
-  // Fetch server-side consent after boot. A failed initial sync is non-fatal:
-  // no local state is changed, and successful login retries this exact path.
-  void syncServerConsent().catch((err: unknown) => {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.warn(`Ateva: failed to fetch developer settings — ${msg}`);
-  });
+  const ENV_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
+  let envVerifiedAttempt = 0;
 
-  // Boot balance fetch. On transient failure (network not up yet at
-  // activation time, device not registered) retry once after 30s so the
-  // status bar self-heals without the user clicking "login" again. A
-  // second failure leaves the status bar as "logged out" — the user
-  // can manually run `Ateva: Show Earnings` or `Ateva: Login`
-  // to re-attempt. Without this retry, any extension-activation-time
-  // network hiccup permanently showed "logged out" with no recovery path
-  // other than IDE restart or explicit login.
-  let bootRetried = false;
-  let bootRetryTimer: NodeJS.Timeout | undefined;
-  context.subscriptions.push({
-    dispose: () => {
-      if (bootRetryTimer) clearTimeout(bootRetryTimer);
-    },
-  });
-  const fetchBootBalance = () => {
+  const verifyEnvironmentIdentity = (attempt = 0) => {
+    if (!isWorkspaceTrusted() || environmentVerified) return;
+    if (envRetryTimer) {
+      clearTimeout(envRetryTimer);
+      envRetryTimer = undefined;
+    }
+    envVerifiedAttempt = attempt;
+    void api
+      .getEnvironmentIdentity()
+      .then((identity) => {
+        if (identity.environmentKind !== clientEnvironmentKind) {
+          status.showEnvironmentMismatch(clientEnvironmentKind, identity.environmentKind);
+          return;
+        }
+        environmentVerified = true;
+        (status as Partial<StatusBar>).clearEnvironmentMismatch?.(isAuthenticated);
+      })
+      .catch((error: unknown) => {
+        status.showEnvironmentMismatch(clientEnvironmentKind, 'unverified');
+        const msg = error instanceof Error ? error.message : String(error);
+        console.warn(`Ateva: environment identity could not be verified — ${msg}`);
+        if (attempt < ENV_RETRY_DELAYS_MS.length) {
+          const delay = ENV_RETRY_DELAYS_MS[attempt];
+          envRetryTimer = setTimeout(() => {
+            if (!environmentVerified && attempt === envVerifiedAttempt) {
+              verifyEnvironmentIdentity(attempt + 1);
+            }
+          }, delay);
+        }
+      });
+  };
+
+  const fetchBootBalance = async () => {
+    const gen = authGeneration;
+    const maybeGetTokens = (config as Partial<ConfigurationManager>).getTokens;
+    const hasTokens =
+      typeof maybeGetTokens === 'function' ? Boolean(await maybeGetTokens.call(config)) : true;
+    if (gen !== authGeneration) return;
+    if (!hasTokens) {
+      isAuthenticated = false;
+      status.setLoggedOut();
+      return;
+    }
+
     api
       .getBalance()
       .then((bal) => {
+        if (gen !== authGeneration) return;
+        isAuthenticated = true;
         const { amountMinor, currency } = displayAmountForEntry(
           bal.available,
           config.preferredDisplayCurrency(),
@@ -698,18 +803,60 @@ export async function activate(context: vscode.ExtensionContext) {
         status.setEarnings(amountMinor, currency);
       })
       .catch((err) => {
+        if (gen !== authGeneration) return;
+        const statusCode =
+          typeof err === 'object' && err !== null
+            ? ((err as { statusCode?: number; status?: number }).statusCode ??
+              (err as { status?: number }).status)
+            : undefined;
         const msg = err instanceof Error ? err.message : String(err);
+        if (statusCode === 401) {
+          isAuthenticated = false;
+          status.setLoggedOut();
+          return;
+        }
         if (!bootRetried) {
           bootRetried = true;
           console.warn(`[Ateva] Initial balance fetch failed — retrying in 30s: ${msg}`);
-          bootRetryTimer = setTimeout(fetchBootBalance, 30_000);
+          if (bootRetryTimer) clearTimeout(bootRetryTimer);
+          bootRetryTimer = setTimeout(() => {
+            void fetchBootBalance();
+          }, 30_000);
         } else {
           console.warn(`[Ateva] Initial balance fetch failed after retry: ${msg}`);
+          isAuthenticated = false;
           status.setLoggedOut();
         }
       });
   };
-  fetchBootBalance();
+
+  const initializeTrustedWorkspace = () => {
+    if (trustedInitialized || !isWorkspaceTrusted()) return;
+    trustedInitialized = true;
+    verifyEnvironmentIdentity(0);
+
+    detector.start(context);
+
+    // Fetch server-side consent after boot. A failed initial sync is non-fatal:
+    // no local state is changed, and successful login retries this exact path.
+    void syncServerConsent().catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`Ateva: failed to fetch developer settings — ${msg}`);
+    });
+
+    void fetchBootBalance();
+  };
+
+  if (isWorkspaceTrusted()) {
+    initializeTrustedWorkspace();
+  } else {
+    status.setUntrusted?.();
+    const trustSub = vscode.workspace?.onDidGrantWorkspaceTrust?.(() => {
+      status.setLoggedIn();
+      initializeTrustedWorkspace();
+    });
+    if (trustSub) context.subscriptions.push(trustSub);
+  }
 }
 
 function buildEvidence(

@@ -39,6 +39,8 @@ export interface CurrencyPolicy {
    * when absent the per-currency default map / env override is used.
    */
   highValueFenceReleaseMinor?: number;
+  /** Minimum first payout in minor units (per currency) to unlock a referral reward. */
+  referralFirstPayoutThresholdMinor: number;
   /** Payout providers that can settle in this currency. */
   providers: PayoutProvider[];
 }
@@ -46,12 +48,7 @@ export interface CurrencyPolicy {
 /** ISO 4217's reserved testing code. It has no cash value and no real provider. */
 export const TEST_CURRENCY_CODE = 'XTS' as const;
 
-export type CurrencyEnvironmentKind =
-  | 'development'
-  | 'test'
-  | 'sandbox'
-  | 'staging'
-  | 'production';
+export type CurrencyEnvironmentKind = 'development' | 'test' | 'sandbox' | 'staging' | 'production';
 
 /**
  * Real settlement currencies. Keep XTS out of this map deliberately: many
@@ -67,6 +64,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     campaignMinimumBudgetMinor: 5_000, // $50 minimum
     campaignMaximumBudgetMinor: 100_000_000, // $1,000,000 maximum
     campaignMinimumBidMinor: 100, // $1.00 minimum per-event bid
+    referralFirstPayoutThresholdMinor: 1_000, // $10.00
     providers: [
       PayoutProvider.PAYPAL_EMAIL,
       PayoutProvider.PAYPAL_PAYOUTS,
@@ -84,6 +82,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     campaignMinimumBudgetMinor: 5_000,
     campaignMaximumBudgetMinor: 100_000_000,
     campaignMinimumBidMinor: 100,
+    referralFirstPayoutThresholdMinor: 1_000, // €10.00
     providers: [
       PayoutProvider.PAYPAL_EMAIL,
       PayoutProvider.PAYPAL_PAYOUTS,
@@ -101,6 +100,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     campaignMinimumBudgetMinor: 5_000,
     campaignMaximumBudgetMinor: 100_000_000,
     campaignMinimumBidMinor: 100,
+    referralFirstPayoutThresholdMinor: 800, // £8.00
     providers: [
       PayoutProvider.PAYPAL_EMAIL,
       PayoutProvider.PAYPAL_PAYOUTS,
@@ -117,6 +117,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     campaignMinimumBudgetMinor: 5_000,
     campaignMaximumBudgetMinor: 100_000_000,
     campaignMinimumBidMinor: 100,
+    referralFirstPayoutThresholdMinor: 1_400, // CA$14.00
     providers: [
       PayoutProvider.WISE,
       PayoutProvider.PAYPAL_EMAIL,
@@ -132,6 +133,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     campaignMinimumBudgetMinor: 5_000,
     campaignMaximumBudgetMinor: 100_000_000,
     campaignMinimumBidMinor: 100,
+    referralFirstPayoutThresholdMinor: 1_500, // AU$15.00
     providers: [PayoutProvider.WISE, PayoutProvider.PAYPAL_EMAIL, PayoutProvider.MANUAL],
   },
   INR: {
@@ -153,6 +155,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     // 1,000,000,000 paise.)
     campaignMaximumBudgetMinor: 80_000_000_000, // ₹80,00,00,000 = 80 crore = 80,000,000,000 paise
     campaignMinimumBidMinor: 1_000, // ₹10
+    referralFirstPayoutThresholdMinor: 85_000, // ₹850 (~$10 USD)
     providers: [PayoutProvider.WISE, PayoutProvider.MANUAL, PayoutProvider.DODO_PAYMENTS],
   },
   // Non-USD / non-decimal-2 example: JPY is a zero-decimal currency.
@@ -167,6 +170,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     campaignMinimumBudgetMinor: 7_500, // ¥7,500
     campaignMaximumBudgetMinor: 150_000_000, // ¥150,000,000
     campaignMinimumBidMinor: 100, // ¥100
+    referralFirstPayoutThresholdMinor: 1_500, // ¥1,500 (~$10 USD)
     providers: [PayoutProvider.WISE, PayoutProvider.MANUAL, PayoutProvider.DODO_PAYMENTS],
   },
   BRL: {
@@ -177,6 +181,7 @@ export const CURRENCY_POLICY: Record<string, CurrencyPolicy> = {
     campaignMinimumBudgetMinor: 5_000,
     campaignMaximumBudgetMinor: 500_000_00,
     campaignMinimumBidMinor: 100,
+    referralFirstPayoutThresholdMinor: 5_000, // R$50 (~$10 USD)
     providers: [
       PayoutProvider.WISE,
       PayoutProvider.PAYPAL_EMAIL,
@@ -200,6 +205,7 @@ export const TEST_CURRENCY_POLICY: CurrencyPolicy = {
   campaignMinimumBudgetMinor: 100,
   campaignMaximumBudgetMinor: 100_000_000,
   campaignMinimumBidMinor: 1,
+  referralFirstPayoutThresholdMinor: 1_000,
   providers: [],
 };
 
@@ -214,6 +220,7 @@ const DEFAULT_POLICY: CurrencyPolicy = {
   campaignMinimumBudgetMinor: 5_000,
   campaignMaximumBudgetMinor: 100_000_000,
   campaignMinimumBidMinor: 100,
+  referralFirstPayoutThresholdMinor: 1_000,
   providers: [PayoutProvider.MANUAL],
 };
 
@@ -334,6 +341,20 @@ export function depositMinimumMinor(code: string | null | undefined): bigint {
 /** Per-currency payout floor, or the USD default when the code is unknown. */
 export function payoutMinimumMinor(code: string | null | undefined): bigint {
   return BigInt(getCurrencyPolicy(code)?.payoutMinimumMinor ?? DEFAULT_POLICY.payoutMinimumMinor);
+}
+
+/**
+ * Per-currency first-payout threshold (~$10 USD equivalent in the payout's own
+ * minor units) required before a referral reward unlocks.
+ */
+export function referralFirstPayoutThresholdMinor(code: string | null | undefined): bigint {
+  if (isTestCurrency(code)) {
+    return BigInt(TEST_CURRENCY_POLICY.referralFirstPayoutThresholdMinor);
+  }
+  return BigInt(
+    getCurrencyPolicy(code)?.referralFirstPayoutThresholdMinor ??
+      DEFAULT_POLICY.referralFirstPayoutThresholdMinor,
+  );
 }
 
 /** Per-currency minimum campaign budget in that currency's own minor units. */

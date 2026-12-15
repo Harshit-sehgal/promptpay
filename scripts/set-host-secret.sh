@@ -149,14 +149,18 @@ value = sys.stdin.read().rstrip("\n")
 if not value:
     sys.exit("remote: received an empty value")
 
-with open(path, "r") as fh:
+def write_private(target, content):
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    os.chmod(target, 0o600)
+
+with open(path, "r", encoding="utf-8") as fh:
     lines = fh.read().split("\n")
 
 backup = path + ".bak"
 if not os.path.exists(backup):
-    with open(backup, "w") as fh:
-        fh.write("\n".join(lines))
-    os.chmod(backup, 0o600)
+    write_private(backup, "\n".join(lines))
 
 out, found = [], False
 for line in lines:
@@ -169,10 +173,13 @@ if not found:
     out.append(f"{name}={value}")
 
 tmp = path + ".tmp"
-with open(tmp, "w") as fh:
-    fh.write("\n".join(out))
-os.chmod(tmp, 0o600)
-os.replace(tmp, path)
+try:
+    write_private(tmp, "\n".join(out))
+    os.replace(tmp, path)
+except Exception:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    raise
 
 remaining = sum(1 for l in out if "FILL_ME" in l)
 print(f"remote: {name} set ({'replaced' if found else 'appended'}); {remaining} placeholder(s) left")

@@ -39,8 +39,9 @@ export function summariseSignups(days: PeopleSummary['signupsByDay']): string {
  */
 export function SignupsChart({ days }: { days: PeopleSummary['signupsByDay'] }) {
   const summaryId = useId();
-  const highest = Math.max(0, ...days.flatMap((d) => [d.users, d.waitlist]));
-  const peak = Math.max(1, highest);
+  const highest = Math.max(0, ...days.map((d) => d.users + d.waitlist));
+  const maxSeriesBar = Math.max(0, ...days.flatMap((d) => [d.users, d.waitlist]));
+  const peak = Math.max(1, maxSeriesBar);
   const width = Math.max(1, days.length) * SLOT;
   const scale = (value: number) => (value / peak) * (HEIGHT - 2);
 

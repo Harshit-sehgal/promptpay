@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { RULES, isPresent, initialState, step } = require('./view-rules');
+const { buildDesktopEntry } = require('./autostart');
 
 const SIZE = {
   width: 280,
@@ -36,22 +37,82 @@ let win;
 let tray;
 let viewState;
 let quitting = false;
+let loaded = false;
+let tickTimer;
+let saveTimer;
 const GLOBAL_KEY = 'CommandOrControl+Shift+Space';
 let globalKeyOk = false;
 
 function load() {
   try {
-    settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) };
+    const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      if (typeof raw.alwaysOnTop === 'boolean') settings.alwaysOnTop = raw.alwaysOnTop;
+      if (typeof raw.startAtLogin === 'boolean') settings.startAtLogin = raw.startAtLogin;
+      if (typeof raw.askedStartAtLogin === 'boolean') {
+        settings.askedStartAtLogin = raw.askedStartAtLogin;
+      }
+      if (
+        raw.bounds &&
+        typeof raw.bounds === 'object' &&
+        !Array.isArray(raw.bounds) &&
+        Number.isFinite(raw.bounds.x) &&
+        Number.isFinite(raw.bounds.y) &&
+        Number.isFinite(raw.bounds.width) &&
+        Number.isFinite(raw.bounds.height)
+      ) {
+        settings.bounds = {
+          x: raw.bounds.x,
+          y: raw.bounds.y,
+          width: raw.bounds.width,
+          height: raw.bounds.height,
+        };
+      }
+      if (typeof raw.views === 'number' && Number.isFinite(raw.views) && raw.views >= 0) {
+        settings.views = Math.floor(raw.views);
+      }
+      if (Array.isArray(raw.viewTimes)) {
+        const now = Date.now();
+        settings.viewTimes = raw.viewTimes.filter(
+          (t) => typeof t === 'number' && Number.isFinite(t) && t <= now,
+        );
+      }
+    }
   } catch {
     // first run or unreadable file: keep defaults
+  } finally {
+    loaded = true;
   }
 }
 function save() {
   // Write then rename, so a crash mid-write cannot leave a half file that wipes settings.
   const file = settingsFile();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(settings, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  const tmp = `${file}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2));
+    try {
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      if (err && (err.code === 'EEXIST' || err.code === 'EPERM')) {
+        try {
+          fs.rmSync(file, { force: true });
+        } catch {
+          // ignore
+        }
+        fs.renameSync(tmp, file);
+      } else {
+        throw err;
+      }
+    }
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // ignore
+    }
+    console.error('Failed to save widget settings:', err);
+  }
 }
 
 const fits = (b) =>
@@ -100,26 +161,13 @@ function setStartAtLogin(on) {
     );
     const file = path.join(dir, 'ateva-widget-demo.desktop');
     if (on) {
+      const content = buildDesktopEntry({
+        execPath: process.execPath,
+        appPath: app.getAppPath(),
+        isPackaged: app.isPackaged,
+      });
       fs.mkdirSync(dir, { recursive: true });
-      // Desktop Entry spec: escape " ` $ \ inside quotes, then double every backslash
-      // (the general string escape runs first when read), and double %.
-      // Both escape layers are folded into one lookup so each character is escaped
-      // exactly once: \ -> \\\\, " -> \\", ` -> \\`, $ -> \\$, % -> %%.
-      const DESKTOP_EXEC_ESCAPES = {
-        '\\': '\\\\\\\\',
-        '"': '\\\\"',
-        '`': '\\\\`',
-        $: '\\\\$',
-        '%': '%%',
-      };
-      const q = (p) => `"${p.replace(/[\\"`$%]/g, (c) => DESKTOP_EXEC_ESCAPES[c])}"`;
-      const exec = app.isPackaged
-        ? q(process.execPath)
-        : `${q(process.execPath)} ${q(app.getAppPath())}`;
-      fs.writeFileSync(
-        file,
-        `[Desktop Entry]\nType=Application\nName=Ateva widget (demo)\nExec=${exec}\nX-GNOME-Autostart-enabled=true\n`,
-      );
+      fs.writeFileSync(file, content);
     } else {
       fs.rmSync(file, { force: true });
     }
@@ -152,7 +200,13 @@ function buildTrayMenu() {
         label: 'Start at login',
         type: 'checkbox',
         checked: settings.startAtLogin,
-        click: (i) => setStartAtLogin(i.checked),
+        click: (i) => {
+          try {
+            setStartAtLogin(i.checked);
+          } catch (err) {
+            console.error('Failed to update start at login:', err);
+          }
+        },
       },
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() },
@@ -231,9 +285,8 @@ function start() {
     win.hide();
   });
 
-  let saveTimer;
   const keepBounds = () => {
-    if (win.isMaximized() || win.isFullScreen()) return; // the window manager's size, not the person's
+    if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return;
     settings.bounds = win.getBounds();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 500); // survives a kill, not just a clean quit
@@ -241,29 +294,37 @@ function start() {
   win.on('move', keepBounds);
   win.on('resize', keepBounds);
   screen.on('display-removed', () => {
-    if (!fits(win.getBounds())) win.setBounds(startBounds());
+    if (win && !win.isDestroyed() && !fits(win.getBounds())) win.setBounds(startBounds());
   });
 
   tray = new Tray(trayIcon());
   tray.setToolTip('Ateva widget (demo)');
   tray.on('click', toggle);
-  buildTrayMenu();
 
-  ipcMain.on('hide', () => win.hide());
+  ipcMain.on('hide', (event) => {
+    if (win && !win.isDestroyed() && event.sender === win.webContents) {
+      win.hide();
+    }
+  });
   // One key from any app, like Spotlight. Fails quietly where the desktop refuses it (some Wayland setups).
   globalKeyOk = globalShortcut.register(GLOBAL_KEY, toggle);
   buildTrayMenu();
-  ipcMain.handle('info', () => ({
-    globalKey: globalKeyOk
-      ? process.platform === 'darwin'
-        ? '⌘ ⇧ Space'
-        : 'Ctrl Shift Space'
-      : null,
-  }));
+  ipcMain.handle('info', (event) => {
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) {
+      return { globalKey: null };
+    }
+    return {
+      globalKey: globalKeyOk
+        ? process.platform === 'darwin'
+          ? '⌘ ⇧ Space'
+          : 'Ctrl Shift Space'
+        : null,
+    };
+  });
 
   // Restore this hour's counted views, so restarting the app does not reset the hourly cap.
   viewState = initialState(Date.now(), settings.viewTimes);
-  setInterval(() => {
+  tickTimer = setInterval(() => {
     if (win.isDestroyed()) return;
     const o = observe();
     const r = step(viewState, o, Date.now());
@@ -308,10 +369,17 @@ function start() {
         cancelId: 1,
       })
       .then(({ response }) => {
+        if (quitting) return;
         settings.askedStartAtLogin = true;
-        setStartAtLogin(response === 0);
+        try {
+          setStartAtLogin(response === 0);
+        } catch (err) {
+          console.error('Failed to configure start at login:', err);
+          save();
+        }
         buildTrayMenu();
-      });
+      })
+      .catch(() => {});
   }
 }
 
@@ -319,10 +387,16 @@ if (!app.requestSingleInstanceLock()) {
   app.quit(); // another copy runs; it shows its window (see 'second-instance')
 } else {
   app.on('second-instance', () => win && !win.isDestroyed() && show());
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => {
+    clearInterval(tickTimer);
+    clearTimeout(saveTimer);
+    tray?.destroy();
+    tray = undefined;
+    globalShortcut.unregisterAll();
+  });
   app.on('before-quit', () => {
     quitting = true;
-    save();
+    if (loaded) save();
   });
   app.on('window-all-closed', (e) => e.preventDefault()); // lives in the tray
   app.whenReady().then(start);

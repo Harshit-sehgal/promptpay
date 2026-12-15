@@ -19,31 +19,41 @@ function sign(secret: string, id: string, timestamp: string, body: string): stri
 function makeController(
   overrides: { prisma?: Partial<PrismaService>; config?: Record<string, string> } = {},
 ) {
-  const tx = {
-    advertiserLedger: {
-      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      create: vi.fn().mockResolvedValue({}),
-      findUnique: vi.fn().mockResolvedValue(null),
-    },
-    platformLedger: { create: vi.fn().mockResolvedValue({}) },
-  };
   const prisma = {
     webhookEvent: {
       create: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     advertiser: { findUnique: vi.fn() },
     advertiserLedger: {
       create: vi.fn().mockResolvedValue({}),
+      upsert: vi.fn().mockResolvedValue({}),
       findMany: vi.fn().mockResolvedValue([]),
     },
     platformLedger: {
       create: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue([]),
       upsert: vi.fn().mockResolvedValue({}),
     },
     $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     ...(overrides.prisma ?? {}),
+  };
+  const tx = {
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    advertiserLedger: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      create: vi.fn().mockResolvedValue({}),
+      upsert: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: (...args: unknown[]) => (prisma.advertiserLedger.findMany as any)(...args),
+    },
+    platformLedger: {
+      create: vi.fn().mockResolvedValue({}),
+      upsert: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
   };
   const audit = { logStrict: vi.fn().mockResolvedValue(undefined) };
   const eventBus = { on: vi.fn(), dispatch: vi.fn().mockResolvedValue(undefined) };
@@ -117,7 +127,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
   });
 
   it('records a deposit for a valid payment.succeeded event', async () => {
-    const { controller, prisma, audit } = makeController();
+    const { controller, prisma, audit, tx } = makeController();
     prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
       id: 'adv-1',
       user: { status: 'active' },
@@ -134,7 +144,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
 
     await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
 
-    expect(prisma.advertiserLedger.create).toHaveBeenCalledWith(
+    expect(tx.advertiserLedger.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           advertiserId: 'adv-1',
@@ -146,7 +156,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
         }),
       }),
     );
-    expect(prisma.platformLedger.create).toHaveBeenCalledWith(
+    expect(tx.platformLedger.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           bucket: 'cash',
@@ -160,14 +170,18 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     );
     expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { provider: 'dodo', eventId: 'msg_1', processingStatus: 'pending' },
+        where: {
+          provider: 'dodo',
+          eventId: 'msg_1',
+          processingStatus: { in: ['pending', 'processing'] },
+        },
         data: expect.objectContaining({ processingStatus: 'processed' }),
       }),
     );
   });
 
   it('credits the pre-tax value of a Dodo payment (total_amount minus tax)', async () => {
-    const { controller, prisma } = makeController();
+    const { controller, prisma, tx } = makeController();
     prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
       id: 'adv-1',
       user: { status: 'active' },
@@ -184,16 +198,16 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     });
 
     await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
-    expect(prisma.advertiserLedger.create).toHaveBeenCalledWith(
+    expect(tx.advertiserLedger.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ amountMinor: 1000n }) }),
     );
-    expect(prisma.platformLedger.create).toHaveBeenCalledWith(
+    expect(tx.platformLedger.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ amountMinor: 1000n }) }),
     );
   });
 
   it('retains a payment that carries no total_amount for review', async () => {
-    const { controller, prisma } = makeController();
+    const { controller, prisma, tx } = makeController();
     const { req } = signedRequest({
       type: 'payment.succeeded',
       // A Dodo Payment has no `amount` field; reading it credited nothing.
@@ -206,7 +220,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     });
 
     await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
-    expect(prisma.advertiserLedger.create).not.toHaveBeenCalled();
+    expect(tx.advertiserLedger.create).not.toHaveBeenCalled();
     expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ error: 'unresolvable_payment_payload' }),
@@ -214,14 +228,14 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     );
   });
 
-  it('treats a duplicate deposit as an idempotent no-op', async () => {
-    const { controller, prisma } = makeController();
+  it('treats a duplicate deposit as an idempotent no-op without aborting the tx', async () => {
+    const { controller, prisma, tx } = makeController();
     prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
       id: 'adv-1',
       user: { status: 'active' },
     });
-    const p2002 = Object.assign(new Error('unique'), { code: 'P2002' });
-    prisma.advertiserLedger.create = vi.fn().mockRejectedValue(p2002);
+    tx.advertiserLedger.findUnique.mockResolvedValue({ id: 'existing-adv' });
+    tx.platformLedger.findUnique.mockResolvedValue({ id: 'existing-plat' });
     const { req } = signedRequest({
       type: 'payment.succeeded',
       data: {
@@ -233,10 +247,12 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     });
 
     await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    expect(tx.advertiserLedger.create).not.toHaveBeenCalled();
+    expect(tx.platformLedger.create).not.toHaveBeenCalled();
   });
 
   it('re-processes an already-recorded delivery instead of blindly acknowledging', async () => {
-    const { controller, prisma } = makeController();
+    const { controller, prisma, tx } = makeController();
     prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
       id: 'adv-1',
       user: { status: 'active' },
@@ -259,11 +275,70 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
       reason: 'reprocessed',
     });
     // The deposit was re-processed idempotently rather than dropped.
-    expect(prisma.advertiserLedger.create).toHaveBeenCalled();
+    expect(tx.advertiserLedger.create).toHaveBeenCalled();
+    expect(tx.platformLedger.create).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['processed', { processingStatus: 'processed' }],
+    ['pending_review', { processingStatus: 'pending_review' }],
+    ['processing', { processingStatus: 'processing', updatedAt: new Date() }],
+  ])(
+    'returns duplicate without re-running or duplicating audits when webhook is already %s',
+    async (_label, record) => {
+      const { controller, prisma, audit } = makeController();
+      prisma.webhookEvent.create = vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }));
+      prisma.webhookEvent.findUnique = vi.fn().mockResolvedValue(record);
+      const { req } = signedRequest({
+        type: 'payment.succeeded',
+        data: {
+          payment_id: 'pay_1',
+          total_amount: 1000,
+          currency: 'usd',
+          metadata: { advertiserId: 'adv-1' },
+        },
+      });
+
+      await expect(controller.handleWebhook(req)).resolves.toEqual({
+        received: true,
+        duplicate: true,
+      });
+      expect(prisma.advertiserLedger.create).not.toHaveBeenCalled();
+      expect(audit.logStrict).not.toHaveBeenCalled();
+    },
+  );
+
+  it('strips customer PII from the stored webhookEvent payload while keeping reconciliation fields', async () => {
+    const { controller, prisma } = makeController();
+    prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
+      id: 'adv-1',
+      user: { status: 'active' },
+    });
+    const { req } = signedRequest({
+      type: 'payment.succeeded',
+      data: {
+        payment_id: 'pay_pii',
+        total_amount: 1000,
+        currency: 'usd',
+        metadata: { advertiserId: 'adv-1' },
+        customer: { email: 'secret-buyer@example.com', name: 'Secret Buyer' },
+        billing: { city: 'Private City' },
+      },
+    });
+
+    await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    const serialized = JSON.stringify(prisma.webhookEvent.create.mock.calls);
+    expect(serialized).not.toContain('secret-buyer@example.com');
+    expect(serialized).not.toContain('Secret Buyer');
+    expect(serialized).not.toContain('Private City');
+    expect(serialized).toContain('pay_pii');
+    expect(serialized).toContain('adv-1');
   });
 
   it('re-processes a stalled delivery from its stored payload (reclaim path)', async () => {
-    const { controller, prisma } = makeController();
+    const { controller, prisma, tx } = makeController();
     prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
       id: 'adv-1',
       user: { status: 'active' },
@@ -282,10 +357,15 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
       'msg_1',
     );
 
-    expect(prisma.advertiserLedger.create).toHaveBeenCalled();
+    expect(tx.advertiserLedger.create).toHaveBeenCalled();
+    expect(tx.platformLedger.create).toHaveBeenCalled();
     expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { provider: 'dodo', eventId: 'msg_1', processingStatus: 'pending' },
+        where: {
+          provider: 'dodo',
+          eventId: 'msg_1',
+          processingStatus: { in: ['pending', 'processing'] },
+        },
         data: expect.objectContaining({ processingStatus: 'processed' }),
       }),
     );
@@ -392,22 +472,27 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     // so a handler's pending_review is preserved.
     expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { provider: 'dodo', eventId: 'msg_1', processingStatus: 'pending' },
+        where: {
+          provider: 'dodo',
+          eventId: 'msg_1',
+          processingStatus: { in: ['pending', 'processing'] },
+        },
         data: expect.objectContaining({ processingStatus: 'processed' }),
       }),
     );
   });
 
-  it('records a refund debit for a valid refund.succeeded event', async () => {
-    const { controller, prisma } = makeController();
+  it('records a refund debit for a valid refund.succeeded event (including won-dispute restored credits)', async () => {
+    const { controller, prisma, tx } = makeController();
     prisma.advertiserLedger.findMany = vi
       .fn()
       .mockResolvedValueOnce([]) // no active holds
       .mockResolvedValueOnce([
         {
-          id: 'entry-1',
+          id: 'entry-restored',
           advertiserId: 'adv-1',
           campaignId: null,
+          dodoDisputeId: 'dis_won_1',
           amountMinor: 1000n,
           currency: 'USD',
         },
@@ -418,26 +503,28 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     });
 
     await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
-    expect(prisma.platformLedger.create).toHaveBeenCalledWith(
+    expect(tx.platformLedger.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
+        where: { idempotencyKey: 'dodo_refund_plat_pay_1_ref_1' },
+        create: expect.objectContaining({
           bucket: 'cash',
           idempotencyKey: 'dodo_refund_plat_pay_1_ref_1',
         }),
       }),
     );
-    expect(prisma.advertiserLedger.create).toHaveBeenCalledWith(
+    expect(tx.advertiserLedger.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
+        where: { idempotencyKey: 'dodo_refund_pay_1_ref_1_entry-restored' },
+        create: expect.objectContaining({
           entryType: 'refund',
-          idempotencyKey: 'dodo_refund_pay_1_ref_1_entry-1',
+          amountMinor: 500n,
         }),
       }),
     );
   });
 
-  it('retains a refund that overlaps an open dispute for operator review', async () => {
-    const { controller, prisma } = makeController();
+  it('retains a refund that overlaps an open dispute for operator review without debiting platform cash', async () => {
+    const { controller, prisma, tx } = makeController();
     prisma.advertiserLedger.findMany = vi.fn().mockResolvedValue([{ id: 'hold-1' }]);
     const { req } = signedRequest({
       type: 'refund.succeeded',
@@ -445,11 +532,43 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     });
 
     await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    expect(tx.platformLedger.upsert).not.toHaveBeenCalled();
     expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           processingStatus: 'pending_review',
           error: 'refund_overlaps_dispute',
+        }),
+      }),
+    );
+  });
+
+  it('catches up out-of-order refunds when Dodo payment.succeeded arrives afterwards', async () => {
+    const { controller, prisma } = makeController();
+    prisma.advertiser.findUnique = vi.fn().mockResolvedValue({
+      id: 'adv-1',
+      user: { status: 'active' },
+    });
+    prisma.platformLedger.findMany = vi
+      .fn()
+      .mockResolvedValue([{ id: 'cash-ref-1', amountMinor: 400n, currency: 'USD' }]);
+    const { req } = signedRequest({
+      type: 'payment.succeeded',
+      data: {
+        payment_id: 'pay_ooo',
+        total_amount: 1000,
+        currency: 'usd',
+        metadata: { advertiserId: 'adv-1' },
+      },
+    });
+
+    await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
+    expect(prisma.advertiserLedger.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { idempotencyKey: 'dodo_refund_catchup_cash-ref-1' },
+        create: expect.objectContaining({
+          entryType: 'refund',
+          amountMinor: 400n,
         }),
       }),
     );
@@ -537,8 +656,8 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     expect(tx.advertiserLedger.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          entryType: 'refund',
-          status: 'confirmed',
+          entryType: 'reversal',
+          status: 'reversed',
           dodoDisputeId: 'dis_1',
         }),
       }),
@@ -656,7 +775,7 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
   });
 
   it('records the platform cash side but skips the advertiser side for an orphan refund', async () => {
-    const { controller, prisma, audit } = makeController();
+    const { controller, prisma, audit, tx } = makeController();
     prisma.advertiserLedger.findMany = vi
       .fn()
       .mockResolvedValueOnce([]) // no active holds
@@ -667,8 +786,8 @@ describe('DodoWebhookController authenticity boundary (A-107 parity)', () => {
     });
 
     await expect(controller.handleWebhook(req)).resolves.toEqual({ received: true });
-    expect(prisma.platformLedger.create).toHaveBeenCalled();
-    expect(prisma.advertiserLedger.create).not.toHaveBeenCalled();
+    expect(tx.platformLedger.upsert).toHaveBeenCalled();
+    expect(tx.advertiserLedger.upsert).not.toHaveBeenCalled();
     expect(audit.logStrict).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'dodo_refund_orphan_advertiser' }),
     );

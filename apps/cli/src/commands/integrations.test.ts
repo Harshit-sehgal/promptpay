@@ -94,11 +94,13 @@ describe('integration commands', () => {
     expect(manager.status).toHaveBeenNthCalledWith(2, 'codex');
   });
 
-  it('supports reversible disabled capability state', () => {
+  it('supports reversible disabled capability state without setting a failure exit code', () => {
+    process.exitCode = undefined;
     expect(runIntegrationDisable({ provider: 'claude-code' })).toMatchObject({
       status: 'disabled',
       capability: 'disabled',
     });
+    expect(process.exitCode).toBeUndefined();
     expect(runIntegrationEnable({ provider: 'claude-code' })).toMatchObject({
       status: 'active',
       capability: 'native',

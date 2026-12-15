@@ -87,7 +87,7 @@ test.describe('Landing page', () => {
 test.describe('Comparison page (A-033)', () => {
   test('names every supported tool', async ({ page }) => {
     await page.goto('/comparison');
-    await expect(page).toHaveTitle(/Supported tools/i);
+    await expect(page).toHaveTitle(/Supported AI coding tools/i);
 
     const liveTools = ['VS Code', 'Cursor', 'Windsurf', 'Cline', 'Claude Code', 'Terminal'];
     for (const tool of liveTools) {
@@ -153,10 +153,10 @@ test.describe('Protected routes redirect when unauthenticated', () => {
 test.describe('Advertiser waitlist', () => {
   test('renders the waitlist page with the signup form', async ({ page }) => {
     await page.goto('/advertisers');
-    await expect(page).toHaveTitle(/Advertisers/i);
-    await expect(page.getByText('Join the advertiser waitlist').first()).toBeVisible();
+    await expect(page).toHaveTitle(/Advertise to developers/i);
+    await expect(page.getByText('Join the sponsor waitlist').first()).toBeVisible();
     await expect(page.getByLabel('Work email')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Join the advertiser waitlist/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Join the sponsor waitlist/i })).toBeVisible();
   });
 
   test('submits a signup and shows the recorded state', async ({ page }) => {
@@ -164,10 +164,24 @@ test.describe('Advertiser waitlist', () => {
     await page.goto('/advertisers');
     await page.getByLabel('Work email').fill(email);
     await page.getByLabel(/I agree to receive email updates/i).check();
-    await page.getByRole('button', { name: /Join the advertiser waitlist/i }).click();
-    await expect(page.getByRole('status').first()).toContainText(/on the advertiser waitlist/i, {
+    await page.getByRole('button', { name: /Join the sponsor waitlist/i }).click();
+    await expect(page.getByRole('status').first()).toContainText(/on the sponsor waitlist/i, {
       timeout: 15_000,
     });
+  });
+});
+
+test.describe('Developer waitlist', () => {
+  test('submits a signup from /developers and shows the share link', async ({ page }) => {
+    await page.goto('/developers');
+    await expect(page).toHaveTitle(/join the developer beta/i);
+    const form = page.getByRole('form', { name: 'Developer waitlist signup' });
+    await form.locator('input[type="email"]').fill(`e2e-dev-waitlist-${Date.now()}@ateva.test`);
+    await form.getByRole('checkbox').check();
+    await form.getByRole('button', { name: /Join the developer waitlist/i }).click();
+    const status = page.getByRole('status').first();
+    await expect(status).toContainText(/on the developer waitlist/i, { timeout: 15_000 });
+    await expect(page.getByText(/\?ref=[a-z0-9]+/i).first()).toBeVisible();
   });
 });
 

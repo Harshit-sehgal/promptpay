@@ -109,5 +109,16 @@ describe('TrustedAttestationSimulator', () => {
     const simulator = new TrustedAttestationSimulator();
     await expect(simulator.issue({ ...INPUT, userId: '' })).rejects.toThrow(/userId/);
     await expect(simulator.issue({ ...INPUT, durationMs: 0 })).rejects.toThrow(/durationMs/);
+    await expect(simulator.issue({ ...INPUT, startedAtMs: Number.NaN })).rejects.toThrow(
+      /startedAtMs/,
+    );
+    const missingField = { ...INPUT } as Record<string, unknown>;
+    delete missingField.nonce;
+    await expect(simulator.issue(missingField as unknown as SimulatorInput)).rejects.toThrow(
+      /nonce/,
+    );
+    await expect(
+      simulator.issue({ ...INPUT, provider: undefined, eventId: undefined }),
+    ).resolves.toBeTypeOf('string');
   });
 });

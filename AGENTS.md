@@ -23,6 +23,125 @@
   stash machinery produced phantom commits); if a commit is made with hooks
   bypassed, run `pnpm lint` + `pnpm typecheck` manually before pushing.
 
+## Resolved 2026-12-15 — waitlist funnel counts, developer page, SEO tags
+
+- **Funnel counts.** `POST /marketing/waitlist/event` adds one to
+  `waitlist_funnel_daily` (migration `20261215000000_waitlist_funnel`), keyed
+  by UTC day, step (`view`, `start`) and audience. No visitor data is stored.
+  The form sends each step once per tab with `sendBeacon`, `view` only when the
+  form is on screen. Admin → People shows seen, started and joined for 30 days.
+- **`/developers`** is the public developer landing page. The session-gated
+  dashboard is `/developer`; `sitemap.test.ts` now tells the two apart.
+- **SEO.** The root layout sets `alternates.canonical: './'`, which resolves to
+  each page's own path without its query string, and leaves the OpenGraph title
+  and description out so each page's own are used. The homepage carries
+  `WebSite` and `Organization` JSON-LD.
+- Verified: full web and API unit suites, `integration/waitlist.spec.ts` and
+  `signup-waitlist.spec.ts` on a fresh Postgres, no migration drift, typecheck,
+  lint, production builds, and a browser check of the tags, layout and events.
+
+## Resolved 2026-12-15 — waitlist share links, and the real launch order
+
+- **Referral loop.** Every waitlist row gets a 12-character `referralCode`
+  (migration `20261214000000_waitlist_referrals`: nullable `referral_code`
+  unique, `referred_by_id` self-FK with `ON DELETE SET NULL`, so erasing a
+  referrer leaves no trace on the people it brought). `POST
+/marketing/waitlist` accepts `ref` and returns `referralCode`; an unknown
+  code is ignored, a malformed one is dropped by the form before it is sent.
+  A duplicate signup gets its existing code back and changes nothing. The
+  success screen shows the `/?ref=` link with Copy and Post on X, the
+  developer confirmation email carries it, and Admin → People shows and
+  exports each row's referral count. Privacy page updated.
+  Verified: `vitest run src/marketing src/email src/admin/people` (API),
+  `src/integration/waitlist.spec.ts` against a fresh Postgres with all
+  migrations, `prisma migrate diff` clean, web `waitlist-signup.test.tsx`.
+- **Launch order corrected.** Live probes on 2026-12-15 showed the web on
+  Vercel already works against the `vnic1` API, the Contabo move was never
+  finished (no env file, stack not started), and the older API rejects the
+  PR #185 form fields. `docs/ops/waitlist-launch.md` is now the single ordered
+  launch list; `contabo-api-deployment.md` states the real status.
+
+## Resolved 2026-12-13 — web on Cloudflare Workers, Turnstile and Web Analytics
+
+The owner chose Cloudflare for hosting (domain to follow). The web app now
+builds for Workers with `@opennextjs/cloudflare`: `apps/web/wrangler.jsonc`
+(Worker `ateva-web`, `nodejs_compat`), `apps/web/open-next.config.ts`
+(read-only static-assets cache, no ISR), and scripts `cf:build`, `cf:preview`
+and `cf:deploy` (with `--keep-vars`). OpenNext was picked over vinext because it
+keeps the existing `next build --webpack`, Sentry wrapper and middleware
+unchanged. Deploys run from the manual workflow
+`.github/workflows/deploy-web-cloudflare.yml` (environment `cloudflare-web`).
+Vercel stays up: the CLI's production origin is still `ateva.vercel.app`.
+
+- **Turnstile on the waitlist.** `WaitlistSignup` renders the widget when
+  `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set and sends `turnstileToken`.
+  `WaitlistService` verifies it with siteverify when the API has
+  `TURNSTILE_SECRET_KEY` (`@ateva/config`). A missing, rejected or
+  unverifiable token is refused (fail closed). With the secret unset, nothing
+  changes.
+- **Web Analytics.** `NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN` loads Cloudflare's
+  cookieless beacon. It loads only after analytics-cookie consent, through the
+  same gate as Sentry (`lib/client-monitoring.ts`).
+- **CSP.** Allows `challenges.cloudflare.com` (script, frame),
+  `static.cloudflareinsights.com` (script) and `cloudflareinsights.com`
+  (connect).
+- **Client IP on Workers.** `BFF_CLIENT_IP_SOURCE=cf-connecting-ip` (set in
+  `wrangler.jsonc`) makes the BFF rate-limit identity use Cloudflare's
+  edge-set header. It is opt-in because off Cloudflare a client could forge it.
+- **API ingress.** It stays on the Tailscale Funnel until the domain exists.
+  The Cloudflare Tunnel steps are in `docs/ops/cloudflare-deploy.md`.
+
+Owner steps (accounts, tokens, secrets, domain) are listed in
+`docs/ops/cloudflare-deploy.md`.
+
+## Resolved 2026-12-13 — multi-loop deep audit and hardening (Loops 1–7)
+
+Iterative multi-loop audit and architecture hardening across API, packages, bridge,
+CLI, IDE extension, desktop prototype, web app, CI/Docker/ops scripts, and DB
+indexes:
+
+- **API security, financial correctness, and concurrency:** Fail-closed production
+  validation and key/config hygiene across `auth`, `payout`, `campaign`,
+  `ad`, `fraud`, `admin`, `telemetry`, `audit`, `compliance`, and crons; atomic
+  compare-and-set / transaction-scoped state guards and keyset pagination in
+  workers (`apps/api/src/**`).
+- **Packages & wait attestation bridge:** Canonical config parsing, exact currency/math
+  and protocol validation, and hardened bridge signing/lifecycle verification across
+  `packages/config`, `packages/shared`, `packages/agent-protocol`, `@ateva/ui`, and
+  `tools/wait-attestation-bridge`.
+- **Edge clients & desktop widget:** Hardened native hooks, spooling, auth/2FA,
+  local IPC/socket scoping, wait-state lifecycle guards, viewable duration tracking,
+  secret-storage error surfacing, and autostart escaping across `apps/cli`,
+  `apps/vscode-extension`, and `demos/desktop-widget`.
+- **Web app & accessibility:** Unified safe Blob downloads (`lib/download.ts`), stale
+  async/cancellation guards, modal ref/keyboard/label accessibility fixes, enum
+  humanization, safe storage/date formatting, and React Compiler lint compliance in
+  `apps/web/src/**`.
+- **CI, Docker, and ops scripts:** Fixed workspace filter syntax and `setup-node`
+  ordering in GitHub workflows and root `package.json`; added `agent-protocol` and
+  `wait-attestation-bridge` manifests to `Dockerfile`; hardened `docker-entrypoint.sh`,
+  `backup-db.sh` / `restore-db.sh` (libpq URL sanitization, `PGPASSWORD`, error
+  traps), `set-host-secret.sh` (atomic `0o600` file writes),
+  `bootstrap-admin.mjs` (transaction-safe referral retry),
+  `encrypt-legacy-payout-destinations.ts` (keyset paging, erased-user guard, Prisma 7
+  driver adapter), `validate-migrations.mjs`, `audit-dependencies.mjs`,
+  `scan-build-secrets.mjs`, `check-licenses.mjs`, `staging-smoke.mjs`,
+  `enforce-health-metrics.mjs`, `seed-dr-data.mjs`, `wait-for-postgres.mjs`, and
+  `production-boot-smoke.sh`.
+- **Prisma hot-path indexes (`20261213000000_hot_path_indexes`):** Restored
+  `devices(fingerprintHash)` index and added composite/foreign-key hot-path indexes
+  across `wait_state_events`, `agent_sessions`, `ad_impressions`, `earnings_ledger`,
+  `advertiser_ledger`, `platform_ledger`, `payout_requests`, `payout_transactions`,
+  `webhook_events`, `audit_outbox`, `consents`, and `person_tags`, while dropping the
+  two redundant duplicate non-unique indexes (`wait_attestations` and `referrals`).
+- **Waitlist CRM, attribution, and notifications (`20261213010000_waitlist_attribution`):**
+  Added sanitized `utm_*`/referrer capture (`WaitlistSignup`, `CreateWaitlistDto`),
+  dual-interest merging (`source='both'` without mutating `status`), visitor confirmation
+  and optional operator alerts (`WAITLIST_NOTIFY_EMAIL`, `WAITLIST_NOTIFY_WEBHOOK_URL`
+  validated in `@ateva/config`, without email PII in webhook payloads/audit), audience
+  summary counts and filtering across `/admin/people` and `/admin/waitlist`, and
+  1-click Invite / Resend invite action (`POST /admin/people/waitlist/:id/invite`).
+
 ## Resolved 2026-12-09 — site-wide copy and design pass (no AI-slop tells)
 
 Every public, auth and dashboard page was reviewed against the homepage (the
@@ -1033,10 +1152,10 @@ The repository-safe Waves 1–5 foundation from ADR-0008 is now implemented in
 shadow mode. The work is additive and does not change existing wait,
 impression, billing, reward, payout, attestation, or ledger authorization.
 
-- **102 migrations.** This is the current on-disk migration count after the
-  additive `20261208000000_totp_last_step` migration (People notes/tags had
-  brought it to 101); older dated snapshots below retain the counts that were
-  true when they were written.
+- **106 migrations.** This is the current on-disk migration count after the
+  additive `20261215000000_waitlist_funnel` migration
+  (`20261213000000_hot_path_indexes` had brought it to 103); older dated
+  snapshots below retain the counts that were true when they were written.
 
 - Versioned protocol and Prisma contracts cover policy versions, immutable
   session assignments, privacy-safe canonical facts, experiments/outcomes,

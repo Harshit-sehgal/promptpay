@@ -1,3 +1,5 @@
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   BadRequestException,
@@ -13,7 +15,10 @@ import { Prisma } from '@ateva/db';
 import { generateTotp } from '@ateva/shared';
 
 import { TEST_JWT_PRIVATE_KEY, TEST_JWT_PUBLIC_KEY } from './__fixtures__/test-keys';
+import { TEST_JWT_PRIVATE_KEY_2, TEST_JWT_PUBLIC_KEY_2 } from './__fixtures__/test-keys-2';
 import { AuthService } from './auth.service';
+import { GoogleOAuthDto } from './dto/google-oauth.dto';
+import { deriveKeyId } from './jwt-key-id';
 
 // ── Prisma mock ──
 const mockPrisma = {
@@ -55,7 +60,11 @@ function makeService(overrides?: Record<string, string>) {
   const jwt = new JwtService({
     privateKey: TEST_JWT_PRIVATE_KEY,
     publicKey: TEST_JWT_PUBLIC_KEY,
-    signOptions: { algorithm: 'RS256', expiresIn: '15m' },
+    signOptions: {
+      algorithm: 'RS256',
+      keyid: deriveKeyId(TEST_JWT_PUBLIC_KEY),
+      expiresIn: '15m',
+    },
     verifyOptions: { algorithms: ['RS256'] },
   });
   const config = {
@@ -63,6 +72,7 @@ function makeService(overrides?: Record<string, string>) {
       if (key === 'JWT_SECRET') return secret;
       if (key === 'JWT_PRIVATE_KEY') return TEST_JWT_PRIVATE_KEY;
       if (key === 'JWT_PUBLIC_KEY') return TEST_JWT_PUBLIC_KEY;
+      if (key === 'JWT_PUBLIC_KEYS') return overrides?.JWT_PUBLIC_KEYS;
       if (key === 'JWT_ACCESS_TTL') return '15m';
       if (key === 'JWT_REFRESH_TTL') return '30d';
       if (key === 'NODE_ENV') return 'test';
@@ -1454,6 +1464,191 @@ describe('AuthService', () => {
 
       await expect(service.setupTwoFactor('u-2fa')).rejects.toThrow(BadRequestException);
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('JWT key rotation overlap across all token types', () => {
+    const rotatedJwt = new JwtService({
+      privateKey: TEST_JWT_PRIVATE_KEY_2,
+      publicKey: TEST_JWT_PUBLIC_KEY_2,
+      signOptions: {
+        algorithm: 'RS256',
+        keyid: deriveKeyId(TEST_JWT_PUBLIC_KEY_2),
+        expiresIn: '1h',
+      },
+    });
+
+    it('accepts old-key tokens via JWT_PUBLIC_KEYS on reset, email verification, invite, logout, and refresh', async () => {
+      const { service, signupGate } = makeService({
+        JWT_PUBLIC_KEYS: `${TEST_JWT_PUBLIC_KEY}\n${TEST_JWT_PUBLIC_KEY_2}`,
+      });
+
+      const resetUser = {
+        id: 'u-rot',
+        email: 'rot@test.com',
+        role: 'developer',
+        status: 'active',
+        passwordHash: '$2a$12$original-hash',
+        emailVerified: false,
+      };
+      mockPrisma.user.findUnique.mockResolvedValue(resetUser);
+      mockPrisma.user.update.mockResolvedValue(resetUser);
+      mockPrisma.session.updateMany.mockResolvedValue({ count: 1 });
+
+      const resetToken = await rotatedJwt.signAsync({
+        sub: resetUser.id,
+        action: 'password-reset',
+        fp: service.passwordFingerprint(resetUser.passwordHash),
+        iss: 'ateva',
+        aud: 'password-reset',
+      });
+      await expect(service.resetPassword(resetToken, 'NewStrongPass123!')).resolves.toMatchObject({
+        message: expect.stringContaining('Password reset'),
+      });
+
+      const verifyToken = await rotatedJwt.signAsync({
+        sub: resetUser.id,
+        email: resetUser.email,
+        action: 'email-verification',
+        iss: 'ateva',
+        aud: 'email-verification',
+      });
+      await expect(service.confirmEmailVerification(verifyToken)).resolves.toMatchObject({
+        email: resetUser.email,
+      });
+
+      signupGate.assertCanCreateAccount.mockResolvedValueOnce('invited');
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.user.create.mockResolvedValueOnce({
+        id: 'u-inv',
+        email: 'invited@test.com',
+        role: 'developer',
+        status: 'active',
+      });
+      const inviteToken = await rotatedJwt.signAsync({
+        email: 'invited@test.com',
+        action: 'signup-invite',
+        iss: 'ateva',
+        aud: 'signup-invite',
+      });
+      await expect(
+        service.signUp({
+          email: 'invited@test.com',
+          password: 'StrongPassword123!',
+          role: 'developer' as any,
+          ageConfirmed: true,
+          termsAccepted: true,
+          inviteToken,
+        }),
+      ).resolves.toHaveProperty('accessToken');
+
+      const refreshToken = await rotatedJwt.signAsync({
+        sub: resetUser.id,
+        role: resetUser.role,
+        family: 'fam-1',
+        jti: 'sess-rot-1',
+        iss: 'ateva',
+        aud: ['ateva-client', 'refresh'],
+      });
+      mockPrisma.session.findUnique.mockResolvedValue({
+        id: 'sess-rot-1',
+        userId: resetUser.id,
+        tokenFamily: 'fam-1',
+        tokenHash: service.hashRefreshToken(refreshToken),
+      });
+      mockPrisma.user.findUnique.mockResolvedValue(resetUser);
+      await expect(service.refresh(refreshToken)).resolves.toHaveProperty('accessToken');
+
+      await expect(service.logoutByRefreshToken(refreshToken)).resolves.toEqual({
+        loggedOut: true,
+      });
+    });
+
+    it('rejects tokens missing a kid or signed with a retired key', async () => {
+      const { service } = makeService();
+      const missingKid = await new JwtService({
+        privateKey: TEST_JWT_PRIVATE_KEY,
+        publicKey: TEST_JWT_PUBLIC_KEY,
+        signOptions: { algorithm: 'RS256', expiresIn: '1h' },
+      }).signAsync({
+        sub: 'u-1',
+        action: 'password-reset',
+        fp: 'abc',
+        iss: 'ateva',
+        aud: 'password-reset',
+      });
+      const retiredKid = await rotatedJwt.signAsync({
+        sub: 'u-1',
+        action: 'password-reset',
+        fp: 'abc',
+        iss: 'ateva',
+        aud: 'password-reset',
+      });
+
+      await expect(service.resetPassword(missingKid, 'NewStrongPass123!')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.resetPassword(retiredKid, 'NewStrongPass123!')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+  });
+
+  describe('GoogleOAuthDto & referral attribution', () => {
+    it('rejects string "false" coercion on ageConfirmed/termsAccepted and accepts valid booleans + referrerCode', () => {
+      const coercedAttempt = plainToInstance(GoogleOAuthDto, {
+        idToken: 'tok',
+        ageConfirmed: 'false',
+        termsAccepted: 'false',
+      });
+      const coercedErrors = validateSync(coercedAttempt);
+      expect(coercedErrors.some((e) => e.property === 'ageConfirmed')).toBe(true);
+      expect(coercedErrors.some((e) => e.property === 'termsAccepted')).toBe(true);
+
+      const validDto = plainToInstance(GoogleOAuthDto, {
+        idToken: 'tok',
+        ageConfirmed: true,
+        termsAccepted: true,
+        referrerCode: 'FRIEND01',
+      });
+      expect(validateSync(validDto)).toHaveLength(0);
+    });
+
+    it('records referral attribution on first-time Google signup when referrerCode matches', async () => {
+      const { service, googleVerifier } = makeService();
+      googleVerifier.verify.mockResolvedValue({
+        sub: 'google-ref-1',
+        email: 'ref-google@test.com',
+        email_verified: true,
+        name: 'Referred Google User',
+      });
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null) // findUserByAuthEmail
+        .mockResolvedValueOnce(null) // googleId lookup
+        .mockResolvedValueOnce(null) // generateReferralCode uniqueness
+        .mockResolvedValueOnce({ id: 'u-referrer' }); // referrerCode lookup
+      mockPrisma.user.create.mockResolvedValue({
+        id: 'u-new-google-ref',
+        email: 'ref-google@test.com',
+        googleId: 'google-ref-1',
+        role: 'developer',
+        status: 'active',
+      });
+
+      await service.googleOAuth({
+        idToken: 'tok',
+        role: 'developer' as any,
+        ageConfirmed: true,
+        termsAccepted: true,
+        referrerCode: 'friend01',
+      });
+
+      expect(mockPrisma.referral.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          referrerId: 'u-referrer',
+          referredId: 'u-new-google-ref',
+        }),
+      });
     });
   });
 });

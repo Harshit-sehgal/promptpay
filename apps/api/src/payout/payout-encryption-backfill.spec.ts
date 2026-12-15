@@ -51,7 +51,7 @@ function makeStore(rows: StoredRow[]) {
     payoutAccount: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const row = rows.find((candidate) => candidate.id === where.id);
-        return row ? { ...row } : null;
+        return row ? { ...row, user: { status: row.userStatus } } : null;
       }),
       update,
     },
@@ -59,17 +59,31 @@ function makeStore(rows: StoredRow[]) {
   const store = {
     payoutAccount: {
       count: vi.fn(async () => rows.filter(eligible).length),
-      findMany: vi.fn(async ({ take, cursor }: { take: number; cursor?: { id: string } }) => {
-        const sorted = [...rows].sort((a, b) => a.id.localeCompare(b.id));
-        const cursorIndex = cursor
-          ? sorted.findIndex((candidate) => candidate.id === cursor.id) + 1
-          : 0;
-        return sorted
-          .slice(cursorIndex)
-          .filter(eligible)
-          .slice(0, take)
-          .map((row) => ({ ...row }));
-      }),
+      findMany: vi.fn(
+        async ({
+          take,
+          cursor,
+          where,
+        }: {
+          take: number;
+          cursor?: { id: string };
+          where?: { id?: { gt?: string } };
+        }) => {
+          const sorted = [...rows].sort((a, b) => a.id.localeCompare(b.id));
+          const gtId = where?.id?.gt;
+          let remaining = sorted;
+          if (gtId) {
+            remaining = sorted.filter((candidate) => candidate.id > gtId);
+          } else if (cursor) {
+            const cursorIndex = sorted.findIndex((candidate) => candidate.id === cursor.id) + 1;
+            remaining = sorted.slice(cursorIndex);
+          }
+          return remaining
+            .filter(eligible)
+            .slice(0, take)
+            .map((row) => ({ ...row }));
+        },
+      ),
     },
     $transaction: vi.fn(async <T>(callback: (client: typeof tx) => Promise<T>): Promise<T> =>
       callback(tx),
@@ -195,5 +209,57 @@ describe('legacy payout-destination backfill', () => {
 
     await expect(backfillLegacyPayoutDestinations(store)).rejects.toThrow(/PAYOUT_ENCRYPTION_KEY/);
     expect(store.payoutAccount.count).not.toHaveBeenCalled();
+  });
+
+  it('paginates with keyset id > cursor and skips rows whose user was erased concurrently', async () => {
+    const rows = [
+      {
+        id: 'pa-1',
+        userId: 'u-1',
+        provider: 'paypal_email',
+        destination: 'one@example.com',
+        currency: 'USD',
+        userStatus: 'active',
+        destinationHmac: null,
+        encryptionMigratedAt: null,
+      },
+      {
+        id: 'pa-2',
+        userId: 'u-2',
+        provider: 'paypal_email',
+        destination: 'two@example.com',
+        currency: 'USD',
+        userStatus: 'active',
+        destinationHmac: null,
+        encryptionMigratedAt: null,
+      },
+    ];
+    const { store, update } = makeStore(rows);
+    const origFindMany = store.payoutAccount.findMany;
+    store.payoutAccount.findMany = vi.fn(async (args) => {
+      const batch = await origFindMany(args);
+      // Simulate user u-2 being GDPR-erased after findMany returns the batch.
+      if (batch.some((r) => r.id === 'pa-2')) {
+        rows[1]!.userStatus = 'deleted';
+        rows[1]!.destination = 'deleted-pa-2';
+      }
+      return batch;
+    });
+
+    const result = await backfillLegacyPayoutDestinations(store, {
+      batchSize: 1,
+      maxIterations: 10,
+      logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    expect(result).toEqual({ processed: 1, remaining: 0 });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(rows[0]!.destination).toMatch(/^v2:/);
+    expect(rows[1]!.destination).toBe('deleted-pa-2');
+    expect(store.payoutAccount.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { gt: 'pa-1' } }),
+      }),
+    );
   });
 });

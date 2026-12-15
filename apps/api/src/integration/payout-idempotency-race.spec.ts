@@ -76,7 +76,7 @@ describe('Payout idempotency race (DB-backed)', () => {
       update: { value: { enabled: true }, reason: 'isolated idempotency race test' },
     });
 
-    const adminPasswordHash = await bcrypt.hash('Password123!', 12);
+    const adminPasswordHash = await bcrypt.hash('Ateva-Fixture-Pass9!', 12);
     await prisma.user.create({
       data: {
         email: 'admin@ateva.com',
@@ -108,7 +108,7 @@ describe('Payout idempotency race (DB-backed)', () => {
       .post('/api/v1/auth/signup')
       .send({
         email: 'dev-race@ateva.com',
-        password: 'Password123!',
+        password: 'Ateva-Fixture-Pass9!',
         role: UserRole.DEVELOPER,
         name: 'Race Developer',
         country: 'US',
@@ -127,7 +127,7 @@ describe('Payout idempotency race (DB-backed)', () => {
 
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email: 'dev-race@ateva.com', password: 'Password123!' })
+      .send({ email: 'dev-race@ateva.com', password: 'Ateva-Fixture-Pass9!' })
       .expect(200);
     devToken = loginRes.body.accessToken;
 

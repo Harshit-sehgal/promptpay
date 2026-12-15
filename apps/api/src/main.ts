@@ -8,7 +8,6 @@ import helmet from 'helmet';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { SentryGlobalFilter } from '@sentry/nestjs/setup';
 
 import { loadEnv } from '@ateva/config';
 
@@ -96,11 +95,11 @@ async function bootstrap() {
     }),
   );
 
-  app.useGlobalFilters(
-    new SentryGlobalFilter(),
-    new PrismaExceptionFilter(),
-    new HttpExceptionFilter(),
-  );
+  // NestJS evaluates global filters in reverse registration order, so register
+  // the catch-all HttpExceptionFilter before specific filters like
+  // PrismaExceptionFilter. HttpExceptionFilter and PrismaExceptionFilter report
+  // unexpected 5xxs directly to Sentry rather than chaining SentryGlobalFilter.
+  app.useGlobalFilters(new HttpExceptionFilter(), new PrismaExceptionFilter());
   app.useGlobalInterceptors(new LoggingInterceptor());
 
   app.enableCors({

@@ -169,6 +169,11 @@ node "$WORK/spawn.mjs" "$WORK/env" "$PWD" node apps/api/dist/apps/api/src/main.j
 API_PID=$!
 for _ in $(seq 1 60); do
   if curl -fsS "http://localhost:$PORT/api/v1/health" > /dev/null 2>&1; then break; fi
+  if ! kill -0 "$API_PID" 2>/dev/null; then
+    echo "API exited early:"
+    tail -40 "$WORK/api.log"
+    exit 1
+  fi
   sleep 2
 done
 if ! curl -fsS "http://localhost:$PORT/api/v1/health" > /dev/null 2>&1; then

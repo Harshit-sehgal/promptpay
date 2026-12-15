@@ -118,6 +118,44 @@ describe('AuctionService', () => {
     expect(eligible).toHaveLength(0);
   });
 
+  it('allows repeated hourly impressions up to frequencyCapPerHour instead of hard-banning after 1', async () => {
+    const camp = makeCampaign({ id: 'cap2', frequencyCapPerHour: 2, frequencyCapPerDay: 6 });
+    (getAdvertiserBalancesByCurrency as unknown as Mock).mockResolvedValue(
+      new Map([['a1:USD', 1_000_000n]]),
+    );
+
+    const now = new Date();
+    prisma.adImpression.findMany.mockResolvedValueOnce([{ campaignId: 'cap2', createdAt: now }]);
+    prisma.campaign.findMany.mockResolvedValueOnce([camp]);
+    const afterOne = await svc.selectEligibleCampaign({
+      userId: 'u',
+      effectiveBlocked: [],
+      userCountry: null,
+      oneHourAgo,
+      oneDayAgo,
+    });
+    expect(afterOne).toHaveLength(1);
+    expect(prisma.campaign.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.not.objectContaining({ id: expect.anything() }),
+      }),
+    );
+
+    prisma.adImpression.findMany.mockResolvedValueOnce([
+      { campaignId: 'cap2', createdAt: now },
+      { campaignId: 'cap2', createdAt: now },
+    ]);
+    prisma.campaign.findMany.mockResolvedValueOnce([camp]);
+    const afterTwo = await svc.selectEligibleCampaign({
+      userId: 'u',
+      effectiveBlocked: [],
+      userCountry: null,
+      oneHourAgo,
+      oneDayAgo,
+    });
+    expect(afterTwo).toHaveLength(0);
+  });
+
   it('runAuction retries the next candidate when the winner loses the reservation race', async () => {
     const a = makeCampaign({ id: 'a', bidAmountMinor: 100n });
     const b = makeCampaign({ id: 'b', bidAmountMinor: 90n });

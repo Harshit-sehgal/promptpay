@@ -95,15 +95,16 @@ async function runPrisma(args) {
 }
 
 async function getPending(schemaPath) {
-  const { code, stdout } = await runPrisma(['migrate', 'status', '--schema', schemaPath]);
+  const { code, stdout, stderr } = await runPrisma(['migrate', 'status', '--schema', schemaPath]);
   if (code === 0) return [];
-  const match = stdout.match(/have not yet been applied:\s*\n([\s\S]*?)(?:\n\n|$)/);
+  const combined = `${stdout}\n${stderr}`;
+  const match = combined.match(/have not yet been applied:\s*\n([\s\S]*?)(?:\n\n|$)/);
   if (match) {
     return match[1].split('\n').map((s) => s.trim()).filter(Boolean);
   }
   // Could not determine pending cleanly (e.g. histories diverge). Surface as a
   // failure so CI never silently passes an unverifiable database.
-  throw new Error(`prisma migrate status failed (exit ${code}):\n${stdout}`);
+  throw new Error(`prisma migrate status failed (exit ${code}):\n${combined.trim()}`);
 }
 
 async function getDrift(schemaPath) {
@@ -125,7 +126,7 @@ async function getDrift(schemaPath) {
 }
 
 async function main() {
-  loadDotEnv();
+  await loadDotEnv();
 
   if (!process.env.DATABASE_URL) {
     console.error('[migration-validation] DATABASE_URL is not set; cannot validate migrations.');

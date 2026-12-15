@@ -95,4 +95,43 @@ describe('WaitStateDetector — wait lifecycle', () => {
     mock.on.edit(fileEdit);
     expect(ends()).toHaveLength(1);
   });
+
+  it('ignores empty contentChanges events (file saves / dirty flips) during wait and idle', () => {
+    const emptySave = { document: { uri: { scheme: 'file' } }, contentChanges: [] };
+    detector.triggerManualWait('codex');
+    mock.on.edit(emptySave);
+    mock.on.edit(emptySave);
+    mock.on.edit(emptySave);
+    expect(ends()).toEqual([]);
+
+    detector.endManualWait();
+    vi.advanceTimersByTime(TIMEOUT - 100);
+    // An empty-change save event must not push out the idle deadline.
+    mock.on.edit(emptySave);
+    vi.advanceTimersByTime(200);
+    expect(starts()).toEqual(['codex', 'inactivity']);
+  });
+
+  it('does not reset editsDuringWait on editor switch during an active wait', () => {
+    detector.triggerManualWait('codex');
+    mock.on.edit(fileEdit);
+    mock.on.edit(fileEdit);
+    mock.on.activeEditor?.({});
+    mock.on.edit(fileEdit);
+    expect(ends()).toHaveLength(1);
+  });
+
+  it('prevents post-dispose endWait or manual trigger from re-arming timers', () => {
+    const subscriptions: Array<{ dispose: () => void }> = [];
+    const localDetector = new WaitStateDetector({ getInactivityTimeoutMs: () => TIMEOUT });
+    const localSignals: DetectorSignal[] = [];
+    localDetector.onSignal((s) => localSignals.push(s));
+    localDetector.start({ subscriptions } as never);
+    subscriptions.forEach((d) => d.dispose());
+
+    expect(localDetector.triggerManualWait('codex')).toBe('');
+    localDetector.endManualWait();
+    vi.advanceTimersByTime(TIMEOUT * 2);
+    expect(localSignals).toHaveLength(0);
+  });
 });

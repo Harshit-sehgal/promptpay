@@ -61,6 +61,68 @@ export class CreateWaitlistDto {
   @IsOptional()
   @IsString()
   website?: string;
+
+  @ApiPropertyOptional({ description: 'Landing UTM source tag' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  utmSource?: string;
+
+  @ApiPropertyOptional({ description: 'Landing UTM medium tag' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  utmMedium?: string;
+
+  @ApiPropertyOptional({ description: 'Landing UTM campaign tag' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  utmCampaign?: string;
+
+  @ApiPropertyOptional({ description: 'Normalized external HTTP referrer (origin + path)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  referrer?: string;
+
+  @ApiPropertyOptional({ description: 'Referral code from a share link (`?ref=`)' })
+  @IsOptional()
+  @Matches(/^[\w-]{6,32}$/, { message: 'Referral code is not valid' })
+  ref?: string;
+
+  @ApiPropertyOptional({ description: 'Cloudflare Turnstile token (required when enabled)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
+}
+
+/** Anonymous form step. Fixed values only, so the counter table stays tiny. */
+export class WaitlistEventDto {
+  @ApiProperty({ enum: ['view', 'start'] })
+  @IsIn(['view', 'start'])
+  step!: 'view' | 'start';
+
+  @ApiProperty({ enum: ['advertiser', 'developer'] })
+  @IsIn(['advertiser', 'developer'])
+  audience!: 'advertiser' | 'developer';
+}
+
+export const WAITLIST_SOURCE_FILTERS = [
+  'developer',
+  'advertiser',
+  'both',
+  'developers_page',
+  'advertisers_page',
+] as const;
+
+export type WaitlistSourceFilter = (typeof WAITLIST_SOURCE_FILTERS)[number];
+
+export function toWaitlistSourceWhere(source: WaitlistSourceFilter): string | { in: string[] } {
+  if (source === 'developer') return { in: ['developers_page', 'both'] };
+  if (source === 'advertiser') return { in: ['advertisers_page', 'both'] };
+  return source;
 }
 
 export class WaitlistQueryDto {
@@ -68,6 +130,11 @@ export class WaitlistQueryDto {
   @IsOptional()
   @IsIn(['pending', 'invited', 'onboarded', 'declined'])
   status?: 'pending' | 'invited' | 'onboarded' | 'declined';
+
+  @ApiPropertyOptional({ enum: WAITLIST_SOURCE_FILTERS })
+  @IsOptional()
+  @IsIn(WAITLIST_SOURCE_FILTERS)
+  source?: WaitlistSourceFilter;
 
   @ApiPropertyOptional({ description: '1-based page (parsed defensively, A-121)' })
   @IsOptional()

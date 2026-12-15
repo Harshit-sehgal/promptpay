@@ -32,10 +32,11 @@ function makeController(options: { depositDuplicate?: boolean } = {}) {
       updateMany: vi.fn(),
     },
     advertiserLedger: {
+      findUnique: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),
       create: advertiserLedgerCreate,
       upsert: vi.fn().mockResolvedValue({ id: 'catchup-1' }),
-      updateMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     platformLedger: {
       create: options.depositDuplicate
@@ -157,14 +158,47 @@ describe('StripeWebhookController money reconciliation', () => {
       data: { object: { id: 're_full' } },
     });
 
-    expect(prisma.advertiserLedger.create).toHaveBeenCalledWith(
+    expect(prisma.advertiserLedger.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ entryType: 'refund', amountMinor: 1000n }),
+        where: { idempotencyKey: 'stripe_refund_pi_money_re_full_deposit-1' },
+        create: expect.objectContaining({ entryType: 'refund', amountMinor: 1000n }),
       }),
     );
     expect(prisma.advertiserLedger.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: 'deposit-1' }) }),
     );
+  });
+
+  it('prevents double parent-deposit restore when a concurrent delivery already retired the dispute hold', async () => {
+    const { controller, prisma } = makeController();
+    prisma.advertiserLedger.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'deposit-1',
+          advertiserId: 'adv-1',
+          campaignId: null,
+          amountMinor: 0n,
+          currency: 'USD',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'hold-1',
+          amountMinor: 1000n,
+          advertiserId: 'adv-1',
+          campaignId: null,
+          currency: 'USD',
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    prisma.advertiserLedger.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await controller.handleRefund({
+      id: 'evt_refund_concurrent',
+      data: { object: { id: 're_conc' } },
+    });
+
+    expect(prisma.advertiserLedger.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it('does not acknowledge a money event when its audit record cannot be persisted', async () => {
@@ -596,5 +630,73 @@ describe('StripeWebhookController authenticity boundary', () => {
 
     expect(stripe.verifyWebhookSignature).not.toHaveBeenCalled();
     expectRejected(prisma);
+  });
+
+  describe('payout initiation fence cleanup', () => {
+    it('clears initiationPayoutId inside the transaction on payout.paid', async () => {
+      const { controller, prisma } = makeController();
+      (prisma as any).payoutTransaction = {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ptx-1',
+          payoutRequest: {
+            id: 'pr-1',
+            userId: 'user-1',
+            status: 'processing',
+            currency: 'USD',
+            requestedAmountMinor: 1000n,
+            approvedAmountMinor: 1000n,
+            allocations: [{ earningsEntryId: 'earn-1' }],
+          },
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      };
+      (prisma as any).payoutRequest = {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      };
+      (prisma as any).earningsLedger = {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        aggregate: vi.fn().mockResolvedValue({ _count: { _all: 1 } }),
+      };
+
+      await controller.handlePayoutPaid({
+        id: 'evt_payout_paid',
+        type: 'payout.paid',
+        data: { object: { id: 'po_1', arrival_date: 1_700_000_000 } },
+      });
+
+      expect(prisma.payoutAccount.updateMany).toHaveBeenCalledWith({
+        where: { initiationPayoutId: 'pr-1' },
+        data: { initiationPayoutId: null },
+      });
+    });
+
+    it('clears initiationPayoutId when freezing payout account on payout.failed', async () => {
+      const { controller, prisma } = makeController();
+      (prisma as any).payoutTransaction = {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ptx-2',
+          payoutRequestId: 'pr-2',
+          provider: 'stripe_connect',
+          providerFundingTxId: null,
+          payoutRequest: {
+            payoutAccountId: 'pa-2',
+            requestedAmountMinor: 1000n,
+            approvedAmountMinor: 1000n,
+          },
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      };
+
+      await controller.handlePayoutFailed({
+        id: 'evt_payout_failed',
+        type: 'payout.failed',
+        data: { object: { id: 'po_2', status: 'failed' } },
+      });
+
+      expect(prisma.payoutAccount.updateMany).toHaveBeenCalledWith({
+        where: { id: 'pa-2' },
+        data: { isFrozen: true, initiationPayoutId: null },
+      });
+    });
   });
 });

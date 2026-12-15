@@ -6,7 +6,7 @@ import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
 import { ledgerApi } from '@/lib/api/services';
-import { formatCurrency, formatCurrencyBreakdown, formatDate } from '@/lib/format';
+import { formatCurrency, formatCurrencyBreakdown, formatDate, humanizeEnum } from '@/lib/format';
 
 interface EarningsEntry {
   id: string;
@@ -103,6 +103,7 @@ export default function DevEarningsPage() {
         {['', 'estimated', 'pending', 'confirmed', 'held', 'paid', 'reversed'].map((status) => (
           <button
             key={status || 'all'}
+            type="button"
             onClick={() => {
               setStatusFilter(status);
               setPage(1);
@@ -112,7 +113,7 @@ export default function DevEarningsPage() {
               statusFilter === status ? 'dash-btn--primary' : 'dash-btn--secondary'
             }`}
           >
-            {status ? status.charAt(0).toUpperCase() + status.slice(1) : 'All'}
+            {status ? humanizeEnum(status) : 'All'}
           </button>
         ))}
       </div>
@@ -160,7 +161,7 @@ export default function DevEarningsPage() {
                     <tr key={entry.id}>
                       <td>{formatDate(entry.createdAt)}</td>
                       <td className="font-medium text-[var(--ink)]">
-                        {entry.description || `${entry.entryType} entry`}
+                        {entry.description || `${humanizeEnum(entry.entryType)} entry`}
                       </td>
                       <td>
                         <StatusBadge status={entry.status} />

@@ -71,9 +71,9 @@ export function getString(name: string, defaultValue?: string): string | undefin
  */
 export function getNumber(name: string, defaultValue: number): number {
   const value = process.env[flagKey(name)];
-  if (value === undefined || value === '') return defaultValue;
+  if (!value || value.trim() === '') return defaultValue;
   const parsed = Number(value);
-  return Number.isNaN(parsed) ? defaultValue : parsed;
+  return Number.isFinite(parsed) ? parsed : defaultValue;
 }
 
 /**

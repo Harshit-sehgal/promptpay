@@ -14,7 +14,13 @@ const store = {
       return d;
     }
   },
-  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  set: (k, v) => {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      // Ignore blocked or quota-exceeded localStorage in demo UI
+    }
+  },
 };
 const typing = () => document.activeElement?.matches('input[type="text"]');
 const mod = (e) => e.ctrlKey || e.metaKey;
@@ -41,12 +47,18 @@ function toggleSettings(open = $('settings').hidden) {
 }
 $('customize').onclick = () => toggleSettings();
 $('hide').onclick = () => window.ateva.hide();
-window.ateva.info().then(({ globalKey }) => {
-  if (globalKey) $('globalKey').textContent = globalKey;
-  else
+window.ateva
+  .info()
+  .then(({ globalKey }) => {
+    if (globalKey) $('globalKey').textContent = globalKey;
+    else
+      $('globalKey').closest('dt').nextElementSibling.textContent =
+        'Global key unavailable on this desktop';
+  })
+  .catch(() => {
     $('globalKey').closest('dt').nextElementSibling.textContent =
       'Global key unavailable on this desktop';
-});
+  });
 
 // ---- Clock (title bar) ---------------------------------------------------
 function clock() {

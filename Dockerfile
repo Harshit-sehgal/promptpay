@@ -22,6 +22,8 @@ COPY packages/shared/package.json packages/shared/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/config/package.json packages/config/
 COPY packages/ui/package.json packages/ui/
+COPY packages/agent-protocol/package.json packages/agent-protocol/
+COPY tools/wait-attestation-bridge/package.json tools/wait-attestation-bridge/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY apps/cli/package.json apps/cli/

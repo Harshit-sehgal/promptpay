@@ -109,4 +109,37 @@ describe('AgentBridgeClient', () => {
     client.dispose();
     expect(errors).toHaveLength(0);
   });
+
+  it('authenticates when the subscribed line arrives fragmented across chunks', async () => {
+    const paths = makePaths();
+    fs.writeFileSync(paths.secretPath, `${'s'.repeat(43)}\n`, { mode: 0o600 });
+    const server = net.createServer((socket) => {
+      socket.setEncoding('utf8');
+      socket.once('data', () => {
+        const welcome = '{"type":"subscribed","protocolVersion":1}\n';
+        socket.write(welcome.slice(0, 12));
+        setTimeout(() => {
+          socket.write(welcome.slice(12));
+          socket.write(`${JSON.stringify({ type: 'agent_event', event: makeEvent() })}\n`);
+          socket.end();
+        }, 5);
+      });
+    });
+    sockets.push(server);
+    await listen(server, paths.socketPath);
+    let resolveEvent!: (event: AgentLifecycleEventV1) => void;
+    const received = new Promise<AgentLifecycleEventV1>((resolve) => {
+      resolveEvent = resolve;
+    });
+    const client = new AgentBridgeClient({
+      socketPath: paths.socketPath,
+      secretPath: paths.secretPath,
+      reconnect: false,
+      onEvent: resolveEvent,
+    });
+    client.start();
+    const event = await received;
+    client.dispose();
+    expect(event.eventId).toBe('11111111-1111-4111-8111-111111111111');
+  });
 });

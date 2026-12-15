@@ -1,9 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArgumentsHost, ForbiddenException } from '@nestjs/common';
+import * as Sentry from '@sentry/nestjs';
+
+vi.mock('@sentry/nestjs', () => ({
+  captureException: vi.fn(),
+}));
 
 import { HttpExceptionFilter } from './http-exception.filter';
 
 describe('HttpExceptionFilter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
   it.each(['P2024', 'P2028', 'P2034'])(
     'answers a saturated or conflicting database (%s) with a retryable 503',
     (code) => {
@@ -158,5 +166,33 @@ describe('HttpExceptionFilter', () => {
   ])('drops a code that is %s', (_label, code) => {
     const body = respond(new ForbiddenException({ code, message: 'no' }));
     expect(body).not.toHaveProperty('code');
+  });
+
+  it('reports unhandled 500 exceptions to Sentry, but skips 4xx and retryable 503 DB-busy errors', () => {
+    const filter = new HttpExceptionFilter();
+    vi.spyOn(filter['logger'], 'error').mockImplementation(() => {});
+    const send = (exception: unknown) => {
+      const response = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn().mockReturnThis(),
+        headersSent: false,
+        setHeader: vi.fn(),
+        end: vi.fn(),
+      } as never;
+      const host = {
+        switchToHttp: () => ({ getResponse: () => response, getRequest: () => ({ headers: {} }) }),
+      } as never;
+      filter.catch(exception, host as ArgumentsHost);
+    };
+
+    const err500 = new Error('unexpected crash');
+    send(err500);
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).toHaveBeenCalledWith(err500);
+
+    vi.clearAllMocks();
+    send(new ForbiddenException('nope'));
+    send(Object.assign(new Error('pool exhausted'), { code: 'P2024' }));
+    expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 });

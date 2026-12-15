@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { encryptPayoutDestination } from '../common/utils/payout-encryption';
 import { AdminService } from './admin.service';
@@ -23,15 +28,26 @@ const mockPrisma: any = {
     findUnique: vi.fn(),
     update: vi.fn(),
   },
+  session: {
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+  },
+  apiKey: {
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+  },
   earningsLedger: {
     groupBy: vi.fn(),
   },
   advertiserLedger: {
     findMany: vi.fn(),
     findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    create: vi.fn(),
     groupBy: vi.fn(),
     updateMany: vi.fn(),
     count: vi.fn().mockResolvedValue(0),
+  },
+  advertiser: {
+    findUnique: vi.fn(),
   },
   platformLedger: {
     groupBy: vi.fn(),
@@ -123,6 +139,93 @@ describe('AdminService', () => {
       }
       expect(banned).toMatchObject({ id: 'u1', status: 'banned' });
     });
+
+    it('revokes active sessions and API keys when banning or restricting a user', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(row);
+      mockPrisma.user.update.mockResolvedValue({
+        id: 'u1',
+        email: 'dev@example.com',
+        name: 'Dev',
+        role: 'developer',
+        status: 'banned',
+      });
+
+      await service.setUserStatus('a1', 'admin', 'u1', 'banned');
+
+      expect(mockPrisma.session.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', revoked: false },
+        data: { revoked: true },
+      });
+      expect(mockPrisma.apiKey.updateMany).toHaveBeenCalledWith({
+        where: { ownerId: 'u1', isActive: true },
+        data: { isActive: false },
+      });
+      expect(mockAudit.logStrict).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: 'a1',
+          actorRole: 'admin',
+          action: 'admin_set_user_status',
+          targetId: 'u1',
+        }),
+        mockPrisma,
+      );
+
+      vi.clearAllMocks();
+      mockPrisma.$transaction = vi.fn(async (callback: any) => callback(mockPrisma));
+      mockPrisma.user.findUnique.mockResolvedValue({ ...row, status: 'banned' });
+      mockPrisma.user.update.mockResolvedValue({
+        id: 'u1',
+        email: 'dev@example.com',
+        name: 'Dev',
+        role: 'developer',
+        status: 'active',
+      });
+
+      await service.setUserStatus('a1', 'admin', 'u1', 'active');
+      expect(mockPrisma.session.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.apiKey.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('blocks peer admin from banning or erasing another admin, and blocks self-ban/self-erase', async () => {
+      const otherAdmin = { ...row, id: 'admin-2', role: 'admin' };
+      mockPrisma.user.findUnique.mockResolvedValue(otherAdmin);
+
+      await expect(service.setUserStatus('admin-1', 'admin', 'admin-2', 'banned')).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(service.eraseUser('admin-1', 'admin', 'admin-2')).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      mockPrisma.user.findUnique.mockResolvedValue({ ...row, id: 'admin-1', role: 'admin' });
+      await expect(
+        service.setUserStatus('admin-1', 'super_admin', 'admin-1', 'restricted'),
+      ).rejects.toThrow(BadRequestException);
+      await expect(service.eraseUser('admin-1', 'super_admin', 'admin-1')).rejects.toThrow(
+        BadRequestException,
+      );
+
+      // super_admin can change another admin's status
+      mockPrisma.user.findUnique.mockResolvedValue(otherAdmin);
+      mockPrisma.user.update.mockResolvedValue({
+        id: 'admin-2',
+        email: otherAdmin.email,
+        name: otherAdmin.name,
+        role: 'admin',
+        status: 'restricted',
+      });
+      await expect(
+        service.setUserStatus('root-1', 'super_admin', 'admin-2', 'restricted'),
+      ).resolves.toMatchObject({ id: 'admin-2', status: 'restricted' });
+    });
+
+    it('rejects resurrecting an erased account via setUserStatus', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ ...row, id: 'erased-1', status: 'deleted' });
+      await expect(service.setUserStatus('a1', 'admin', 'erased-1', 'active')).rejects.toThrow(
+        'erased account',
+      );
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('getMoneyIntegrityReport', () => {
@@ -133,9 +236,9 @@ describe('AdminService', () => {
       ]);
       // advertiserLedger.groupBy call order in getMoneyIntegrityReport:
       //   1. totalAdvertiserDebit    (entryType debit, status confirmed/paid)
-      //   2. totalAdvertiserRefund    (entryType refund, status confirmed/paid)
-      //   3. totalAdvertiserCredit    (entryType credit, status confirmed)
-      //   4. totalAdvertiserReversal  (entryType reversal, status confirmed/reversed)
+      //   2. totalAdvertiserRefund   (entryType refund, status confirmed/paid)
+      //   3. totalAdvertiserCredit   (entryType credit, status confirmed)
+      //   4. totalAdvertiserReversal (entryType reversal, status confirmed)
       // The spend-vs-debit campaign join now runs through $queryRaw, not groupBy.
       mockPrisma.advertiserLedger.groupBy
         .mockResolvedValueOnce([
@@ -150,9 +253,7 @@ describe('AdminService', () => {
           { currency: 'USD', _sum: { amountMinor: 60 } },
           { currency: 'EUR', _sum: { amountMinor: 120 } },
         ])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([{ userId: 'dev-1', currency: 'EUR', _sum: { amountMinor: 100 } }])
-        .mockResolvedValueOnce([{ userId: 'dev-1', currency: 'EUR', _sum: { amountMinor: 150 } }]);
+        .mockResolvedValueOnce([]);
       // platformLedger.groupBy is called in this order by getMoneyIntegrityReport:
       //   1. totalPlatformCredit   (platform_fee credit)
       //   2. totalPlatformReversal (platform_fee reversal)
@@ -222,6 +323,52 @@ describe('AdminService', () => {
         { userId: 'dev-1', email: 'dev@example.com', balanceMinor: -50n, currency: 'EUR' },
       ]);
       expect(report.status).toBe('unhealthy');
+    });
+
+    it('conserves split invariant across deposits, refunds, payouts, reversals, referral bonuses, and forfeits', async () => {
+      // Scenario (all USD):
+      // - Deposit $100 (10_000 credit, 10_000 cash)
+      // - Advertiser refund $20 (2_000 refund, 2_000 cash outflow)
+      // - Ad spend $30 (3_000 debit) -> $18 dev earnings (60% -> later paid out), $9 platform fee, $3 fraud reserve
+      // - Ad fraud reversal $10 (1_000 confirmed reversal) -> -$6 dev debit, -$3 fee reversal, -$1 reserve reversal
+      // - Referral bonus $5 (500 earn credit + 500 referral_bonus credit)
+      // - Forfeited behavioral fraud $2 (200 earn reversed, 200 fraud_reserve credit) -> remaining earn credits = 1_800 - 200 + 500 = 2_100
+      //   Net earnings = 2_100 - 600 = 1_500; Net fee = 900 - 300 = 600; Net reserve = (300 + 200) - 100 = 400; Net ref = 500
+      //   splitSum = 1_500 + 600 + 400 - 500 = 2_000; netAdvertiserSpend = 3_000 - 1_000 = 2_000 -> discrepancy 0!
+      //   netAdvertiserPosition = credits(10_000) + reversals(1_000) - debits(3_000) - refunds(2_000) = 6_000
+      mockPrisma.advertiserLedger.groupBy
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 3_000n } }]) // debit
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 2_000n } }]) // refund
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 10_000n } }]) // credit
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 1_000n } }]); // confirmed reversal
+      mockPrisma.earningsLedger.groupBy
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 2_100n } }])
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 600n } }]);
+      mockPrisma.platformLedger.groupBy
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 900n } }]) // platform_fee credit
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 300n } }]) // platform_fee reversal
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 500n } }]) // fraud_reserve credit
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 100n } }]) // fraud_reserve reversal
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 10_000n } }]) // cash credit
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 3_800n } }]) // cash outflow
+        .mockResolvedValueOnce([{ currency: 'USD', _sum: { amountMinor: 500n } }]) // referral_bonus credit
+        .mockResolvedValueOnce([]); // referral_bonus reversal
+      mockPrisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+      const report = await service.getMoneyIntegrityReport();
+
+      expect(report.status).toBe('healthy');
+      expect(report.globalReconciliationByCurrency.USD).toEqual({
+        netAdvertiserSpendMinor: 2_000n,
+        netAdvertiserPositionMinor: 6_000n,
+        netDeveloperEarningsMinor: 1_500n,
+        netPlatformFeeMinor: 600n,
+        netReserveMinor: 400n,
+        netCashMinor: 6_200n,
+        netReferralBonusMinor: 500n,
+        splitSumMinor: 2_000n,
+        discrepancyMinor: 0n,
+      });
     });
   });
 
@@ -1754,6 +1901,72 @@ describe('AdminService', () => {
       const item = result.items[0];
       expect(item.activeFraudFlags).toBe(2);
       expect(item.ledgerAllocations).toEqual({ count: 2, totalMinor: 3000n, currency: 'USD' });
+    });
+  });
+
+  describe('getFraudFlags filter validation', () => {
+    it('rejects invalid severity or flagType filters with 400 BadRequestException', async () => {
+      await expect(service.getFraudFlags({ severity: 'extreme' })).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.getFraudFlags({ flagType: 'BOGUS_FLAG' })).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+  });
+
+  describe('creditAdvertiser environment kind gate', () => {
+    it('allows staging faucet under NODE_ENV=production when ATEVA_ENVIRONMENT_KIND=staging and ENABLE_STAGING_FAUCET=true', async () => {
+      const origNodeEnv = process.env.NODE_ENV;
+      const origKind = process.env.ATEVA_ENVIRONMENT_KIND;
+      const origFaucet = process.env.ENABLE_STAGING_FAUCET;
+      process.env.NODE_ENV = 'production';
+      process.env.ATEVA_ENVIRONMENT_KIND = 'staging';
+      process.env.ENABLE_STAGING_FAUCET = 'true';
+      try {
+        mockPrisma.advertiser.findUnique.mockResolvedValue({
+          id: 'adv-1',
+          user: { id: 'u1', email: 'adv@example.com' },
+        });
+        mockPrisma.advertiserLedger.findFirst.mockResolvedValue(null);
+        mockPrisma.advertiserLedger.create.mockResolvedValue({ id: 'cred-1' });
+
+        await expect(
+          service.creditAdvertiser('adm-1', 'admin', {
+            userId: 'u1',
+            amountMinor: 10_000n,
+            currency: 'USD',
+            idempotencyKey: 'faucet-1',
+          }),
+        ).resolves.toEqual({ id: 'cred-1', alreadyCredited: false });
+      } finally {
+        process.env.NODE_ENV = origNodeEnv;
+        process.env.ATEVA_ENVIRONMENT_KIND = origKind;
+        process.env.ENABLE_STAGING_FAUCET = origFaucet;
+      }
+    });
+
+    it('blocks faucet in production ATEVA_ENVIRONMENT_KIND even if ENABLE_STAGING_FAUCET=true', async () => {
+      const origNodeEnv = process.env.NODE_ENV;
+      const origKind = process.env.ATEVA_ENVIRONMENT_KIND;
+      const origFaucet = process.env.ENABLE_STAGING_FAUCET;
+      process.env.NODE_ENV = 'production';
+      process.env.ATEVA_ENVIRONMENT_KIND = 'production';
+      process.env.ENABLE_STAGING_FAUCET = 'true';
+      try {
+        await expect(
+          service.creditAdvertiser('adm-1', 'admin', {
+            userId: 'u1',
+            amountMinor: 10_000n,
+            currency: 'USD',
+            idempotencyKey: 'faucet-2',
+          }),
+        ).rejects.toThrow(ForbiddenException);
+      } finally {
+        process.env.NODE_ENV = origNodeEnv;
+        process.env.ATEVA_ENVIRONMENT_KIND = origKind;
+        process.env.ENABLE_STAGING_FAUCET = origFaucet;
+      }
     });
   });
 });

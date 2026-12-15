@@ -495,4 +495,53 @@ describe('ExtensionWaitTrait.recordWaitStateStart — evidence verification (P0)
     expect(result.eventType).toBe('wait_state_start');
     expect(prisma.waitStateEvent.create).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects evidence with timestamp 0 or missing timestamp instead of skipping freshness', async () => {
+    const { prisma, trait } = makeTrait();
+    prisma.device.findUnique.mockResolvedValue({ id: 'd1', userId: 'u1', eventSecret: secret });
+    prisma.waitStateEvent.findFirst.mockResolvedValue(null);
+    prisma.waitStateEvent.findUnique.mockResolvedValue(null);
+
+    const zeroTs = signedEvidence('ai_generation');
+    zeroTs.timestamp = 0;
+    zeroTs.signature = signEvidence(zeroTs, secret);
+
+    await expect(
+      trait.recordWaitStateStart('u1', { ...baseDto, evidence: [zeroTs] }),
+    ).rejects.toThrow('outside the acceptable window');
+
+    const missingTs = signedEvidence('ai_generation');
+    delete (missingTs as { timestamp?: number }).timestamp;
+    await expect(
+      trait.recordWaitStateStart('u1', { ...baseDto, evidence: [missingTs] }),
+    ).rejects.toThrow('outside the acceptable window');
+    expect(prisma.waitStateEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects test.* evidence adapters in production environments', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const { prisma, trait } = makeTrait({
+        runtimeConfig: {
+          isDetectorVersionEnabled: vi.fn().mockResolvedValue(true),
+          getVerifiedDetectorVersions: vi.fn().mockReturnValue(''),
+          getEnvironmentKind: vi.fn().mockReturnValue('production'),
+        },
+      });
+      prisma.device.findUnique.mockResolvedValue({ id: 'd1', userId: 'u1', eventSecret: secret });
+      prisma.waitStateEvent.findFirst.mockResolvedValue(null);
+      prisma.waitStateEvent.findUnique.mockResolvedValue(null);
+
+      const item = signedEvidence('ai_generation');
+      item.signature = signEvidence(item, secret);
+
+      await expect(
+        trait.recordWaitStateStart('u1', { ...baseDto, evidence: [item] }),
+      ).rejects.toThrow('Unknown evidence adapter');
+      expect(prisma.waitStateEvent.create).not.toHaveBeenCalled();
+    } finally {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
 });

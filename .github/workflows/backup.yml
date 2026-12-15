@@ -85,14 +85,29 @@ jobs:
           awk '/^ATEVA_BACKUP/ {print "Dump size: " $3 " bytes"}' "$RUNNER_TEMP/manifest"
           # A dump that pg_restore cannot read is not a backup.
           docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/backup:/out:ro" "$PG_IMAGE" \
-            sh -c 'set -e; gunzip -c /out/ateva-db-*.dump.gz | pg_restore --list > /dev/null'
+            bash -euo pipefail -c 'gunzip -c /out/ateva-db-*.dump.gz | pg_restore --list > /dev/null'
 
       - name: Encrypt
         run: |
-          sudo apt-get install -y -qq age >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
           DUMP="$(ls "$RUNNER_TEMP"/backup/ateva-db-*.dump.gz)"
           age -r "$BACKUP_AGE_RECIPIENT" -o "$DUMP.age" "$DUMP"
           echo "NAME=$(basename "$DUMP" .dump.gz)" >> "$GITHUB_ENV"
+
+      - name: Restore drill
+        run: |
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -e BACKUP_NAME="$NAME" -e BACKUP_SCHEMA="$BACKUP_SCHEMA" \
+            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v "$RUNNER_TEMP/backup:/out:ro" \
+            "$PG_IMAGE" bash -c '
+              set -euo pipefail
+              URL=postgresql://ateva:ateva-restore@localhost:5432/ateva_restore
+              bash /scripts/restore-db.sh "/out/${BACKUP_NAME}.dump.gz" "$URL"
+              TABLES=$(psql "$URL" -tAc "select count(*) from information_schema.tables where table_schema = :'\''schema'\''" -v schema="$BACKUP_SCHEMA")
+              MIGRATIONS=$(psql "$URL" -tAc "select count(*) from :\"schema\"._prisma_migrations where finished_at is not null" -v schema="$BACKUP_SCHEMA")
+              echo "Restored $TABLES tables, $MIGRATIONS applied migrations"
+              [ "$TABLES" -gt 0 ] && [ "$MIGRATIONS" -gt 0 ]
+            '
 
       - name: Store encrypted backup
         # Only the .age file: artifacts on a public repository are downloadable
@@ -103,20 +118,6 @@ jobs:
           path: ${{ runner.temp }}/backup/*.dump.gz.age
           retention-days: 30
           if-no-files-found: error
-
-      - name: Restore drill
-        run: |
-          docker run --rm --network host --user "$(id -u):$(id -g)" \
-            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v "$RUNNER_TEMP/backup:/out:ro" \
-            "$PG_IMAGE" bash -c '
-              set -euo pipefail
-              URL=postgresql://ateva:ateva-restore@localhost:5432/ateva_restore
-              bash /scripts/restore-db.sh /out/'"$NAME"'.dump.gz "$URL"
-              TABLES=$(psql "$URL" -tAc "select count(*) from information_schema.tables where table_schema = '\''$0'\''")
-              MIGRATIONS=$(psql "$URL" -tAc "select count(*) from \"$0\"._prisma_migrations where finished_at is not null")
-              echo "Restored $TABLES tables, $MIGRATIONS applied migrations"
-              [ "$TABLES" -gt 0 ] && [ "$MIGRATIONS" -gt 0 ]
-            ' "$BACKUP_SCHEMA"
 
       - name: Remove plaintext
         if: always()

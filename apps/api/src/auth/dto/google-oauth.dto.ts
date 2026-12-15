@@ -1,4 +1,4 @@
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -32,6 +32,12 @@ export class GoogleOAuthDto {
   })
   twoFactorBackupCode?: string;
 
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  referrerCode?: string;
+
   /**
    * Required proof of age/terms acceptance for FIRST-TIME Google signups. When
    * Google creates a brand-new account there is no other signup form, so the
@@ -41,13 +47,11 @@ export class GoogleOAuthDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsBoolean()
-  @Type(() => Boolean)
   ageConfirmed?: boolean;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsBoolean()
-  @Type(() => Boolean)
   termsAccepted?: boolean;
 
   @ApiProperty({ required: false })

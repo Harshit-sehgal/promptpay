@@ -835,7 +835,7 @@ export class StripeWebhookController implements OnModuleInit {
         stripePaymentIntentId: details.paymentIntentId,
         entryType: 'credit',
         status: { notIn: ['reversed', 'void'] },
-        stripeDisputeId: null,
+        amountMinor: { gt: 0n },
       },
     });
 
@@ -985,6 +985,13 @@ export class StripeWebhookController implements OnModuleInit {
     // refund rows missing (re-delivery recreates them).
     for (const hold of heldRows) {
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        // Retire the hold FIRST under CAS (`status: 'held'`) so two concurrent
+        // refund deliveries cannot both restore the held slice into the parent.
+        const retire = await tx.advertiserLedger.updateMany({
+          where: { id: hold.id, status: 'held' },
+          data: { status: 'reversed' },
+        });
+        if (retire.count !== 1) return;
         await tx.advertiserLedger.updateMany({
           where: {
             stripePaymentIntentId: details.paymentIntentId,
@@ -995,16 +1002,6 @@ export class StripeWebhookController implements OnModuleInit {
             stripeDisputeId: null,
           },
           data: { amountMinor: { increment: hold.amountMinor } },
-        });
-        // Retire the hold row in this same tx so restore + retire commit or
-        // roll back together. We retire unconditionally (parent-restore may be
-        // a no-op if the parent was already reversed by a prior full refund,
-        // but the hold row must still come off 'held' or a late won-dispute
-        // close path would re-release the slice against a parent that no
-        // longer has it).
-        await tx.advertiserLedger.updateMany({
-          where: { id: hold.id, status: 'held' },
-          data: { status: 'reversed' },
         });
       });
       this.logger.log(
@@ -1029,7 +1026,7 @@ export class StripeWebhookController implements OnModuleInit {
               stripePaymentIntentId: details.paymentIntentId,
               entryType: 'credit',
               status: { notIn: ['reversed', 'void'] },
-              stripeDisputeId: null,
+              amountMinor: { gt: 0n },
             },
           })
         : [];
@@ -1056,26 +1053,21 @@ export class StripeWebhookController implements OnModuleInit {
 
       const idempotencyKey = `stripe_refund_${details.paymentIntentId}_${refund.id}_${entry.id}`;
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        try {
-          await tx.advertiserLedger.create({
-            data: {
-              advertiserId: entry.advertiserId,
-              campaignId: entry.campaignId,
-              stripePaymentIntentId: details.paymentIntentId,
-              entryType: 'refund',
-              status: 'confirmed',
-              amountMinor: reversalAmount,
-              currency: details.currency.toUpperCase(),
-              idempotencyKey,
-              description: `Refund for Stripe paymentIntent ${details.paymentIntentId} — refund ${refund.id}`,
-            },
-          });
-        } catch (err: unknown) {
-          // P2002 = a prior delivery already recorded this same refund row
-          // for this entry — idempotent skip, continue to the parent flip.
-          if (getErrorCode(err) !== 'P2002') throw err;
-          this.logger.warn(`Duplicate refund entry for ${idempotencyKey} — skipping`);
-        }
+        await tx.advertiserLedger.upsert({
+          where: { idempotencyKey },
+          create: {
+            advertiserId: entry.advertiserId,
+            campaignId: entry.campaignId,
+            stripePaymentIntentId: details.paymentIntentId,
+            entryType: 'refund',
+            status: 'confirmed',
+            amountMinor: reversalAmount,
+            currency: details.currency.toUpperCase(),
+            idempotencyKey,
+            description: `Refund for Stripe paymentIntent ${details.paymentIntentId} — refund ${refund.id}`,
+          },
+          update: {},
+        });
 
         // Keep the original deposit credit immutable/confirmed. The central
         // balance formula subtracts confirmed refund rows; also reversing the
@@ -1210,6 +1202,7 @@ export class StripeWebhookController implements OnModuleInit {
         stripePaymentIntentId: details.paymentIntentId,
         entryType: 'credit',
         status: { in: ['confirmed', 'held'] },
+        amountMinor: { gt: 0n },
       },
     });
 
@@ -1221,9 +1214,16 @@ export class StripeWebhookController implements OnModuleInit {
 
       const holdIdempotencyKey = `stripe_dispute_hold_${dispute.id}_${entry.id}`;
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        // Write the hold entry (idempotent by dispute+entry).
+        // Serialize concurrent deliveries of this same dispute+entry hold inside
+        // Postgres so we can check existence cleanly without triggering P2002
+        // (which aborts the interactive Postgres transaction with 25P02).
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${holdIdempotencyKey}))`;
+        const existingHold = await tx.advertiserLedger.findUnique({
+          where: { idempotencyKey: holdIdempotencyKey },
+          select: { id: true },
+        });
         let holdCreated = false;
-        try {
+        if (!existingHold) {
           await tx.advertiserLedger.create({
             data: {
               advertiserId: entry.advertiserId,
@@ -1239,8 +1239,7 @@ export class StripeWebhookController implements OnModuleInit {
             },
           });
           holdCreated = true;
-        } catch (err: unknown) {
-          if (getErrorCode(err) !== 'P2002') throw err;
+        } else {
           this.logger.warn(`Duplicate dispute hold ${holdIdempotencyKey} — skipping create`);
         }
 
@@ -1467,62 +1466,56 @@ export class StripeWebhookController implements OnModuleInit {
         }
 
         if (won) {
-          try {
-            await tx.advertiserLedger.create({
-              data: {
-                advertiserId: hold.advertiserId,
-                campaignId: hold.campaignId,
-                stripePaymentIntentId: details.paymentIntentId,
-                stripeDisputeId: dispute.id,
-                entryType: 'credit',
-                status: 'confirmed',
-                amountMinor: hold.amountMinor,
-                currency: hold.currency,
-                idempotencyKey: settleIdempotencyKey,
-                description: `Dispute won — funds restored ${dispute.id}`,
-              },
-            });
-          } catch (err: unknown) {
-            if (getErrorCode(err) !== 'P2002') throw err;
-          }
+          await tx.advertiserLedger.upsert({
+            where: { idempotencyKey: settleIdempotencyKey },
+            create: {
+              advertiserId: hold.advertiserId,
+              campaignId: hold.campaignId,
+              stripePaymentIntentId: details.paymentIntentId,
+              stripeDisputeId: dispute.id,
+              entryType: 'credit',
+              status: 'confirmed',
+              amountMinor: hold.amountMinor,
+              currency: hold.currency,
+              idempotencyKey: settleIdempotencyKey,
+              description: `Dispute won — funds restored ${dispute.id}`,
+            },
+            update: {},
+          });
         } else {
-          try {
-            await tx.advertiserLedger.create({
-              data: {
-                advertiserId: hold.advertiserId,
-                campaignId: hold.campaignId,
-                stripePaymentIntentId: details.paymentIntentId,
-                stripeDisputeId: dispute.id,
-                entryType: 'reversal',
-                status: 'reversed',
-                amountMinor: hold.amountMinor,
-                currency: hold.currency,
-                idempotencyKey: settleIdempotencyKey,
-                description: `Dispute lost — written off ${dispute.id}`,
-              },
-            });
-          } catch (err: unknown) {
-            if (getErrorCode(err) !== 'P2002') throw err;
-          }
+          await tx.advertiserLedger.upsert({
+            where: { idempotencyKey: settleIdempotencyKey },
+            create: {
+              advertiserId: hold.advertiserId,
+              campaignId: hold.campaignId,
+              stripePaymentIntentId: details.paymentIntentId,
+              stripeDisputeId: dispute.id,
+              entryType: 'reversal',
+              status: 'reversed',
+              amountMinor: hold.amountMinor,
+              currency: hold.currency,
+              idempotencyKey: settleIdempotencyKey,
+              description: `Dispute lost — written off ${dispute.id}`,
+            },
+            update: {},
+          });
 
           // Platform cash side: debit the cash bucket for the disputed slice.
           const platKey = `stripe_dispute_lost_plat_${dispute.id}_${hold.id}`;
-          try {
-            await tx.platformLedger.create({
-              data: {
-                entryType: 'reversal',
-                status: 'confirmed',
-                amountMinor: hold.amountMinor,
-                currency: hold.currency,
-                bucket: 'cash',
-                referenceId: details.paymentIntentId,
-                idempotencyKey: platKey,
-                description: `Dispute lost — cash debited ${dispute.id}`,
-              },
-            });
-          } catch (err: unknown) {
-            if (getErrorCode(err) !== 'P2002') throw err;
-          }
+          await tx.platformLedger.upsert({
+            where: { idempotencyKey: platKey },
+            create: {
+              entryType: 'reversal',
+              status: 'confirmed',
+              amountMinor: hold.amountMinor,
+              currency: hold.currency,
+              bucket: 'cash',
+              referenceId: details.paymentIntentId,
+              idempotencyKey: platKey,
+              description: `Dispute lost — cash debited ${dispute.id}`,
+            },
+            update: {},
+          });
         }
       });
     }
@@ -1698,6 +1691,11 @@ export class StripeWebhookController implements OnModuleInit {
           update: {},
         });
 
+        await txCnx.payoutAccount.updateMany({
+          where: { initiationPayoutId: payoutRequestId },
+          data: { initiationPayoutId: null },
+        });
+
         return { claimed: 1 as const };
       });
       if ('conflict' in result) {
@@ -1787,7 +1785,7 @@ export class StripeWebhookController implements OnModuleInit {
     await this.prisma.$transaction(async (db: Prisma.TransactionClient) => {
       await db.payoutAccount.updateMany({
         where: { id: tx.payoutRequest.payoutAccountId },
-        data: { isFrozen: true },
+        data: { isFrozen: true, initiationPayoutId: null },
       });
       await db.payoutTransaction.updateMany({
         where: { id: tx.id, status: { in: ['approved', 'processing'] } },

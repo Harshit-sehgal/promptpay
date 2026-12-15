@@ -39,9 +39,20 @@ import {
 } from './dto';
 import { buildJwks } from './jwks';
 import { deriveKeyId } from './jwt-key-id';
+import { normalizePem } from './jwt-keys';
 
 function isCredentialFailure(err: unknown): boolean {
   return err instanceof UnauthorizedException || err instanceof BadRequestException;
+}
+
+function isTwoFactorChallenge(err: unknown): boolean {
+  if (!(err instanceof UnauthorizedException)) return false;
+  const response = err.getResponse();
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    (response as { twoFactorRequired?: unknown }).twoFactorRequired === true
+  );
 }
 
 @ApiTags('Auth')
@@ -69,10 +80,11 @@ export class AuthController {
   @ApiOperation({ summary: 'Public signing key for access-token verification' })
   @Get('public-key')
   getPublicKey() {
-    const publicKey = this.config.get<string>('JWT_PUBLIC_KEY');
-    if (!publicKey) {
+    const rawPublicKey = this.config.get<string>('JWT_PUBLIC_KEY');
+    if (!rawPublicKey) {
       throw new BadRequestException('JWT_PUBLIC_KEY is not configured');
     }
+    const publicKey = normalizePem(rawPublicKey);
     return {
       kid: deriveKeyId(publicKey),
       publicKey,
@@ -99,7 +111,7 @@ export class AuthController {
       // Only count against the brute-force guard for actual auth failures;
       // Conflict (email taken) or BadRequest (validation) are not
       // credential-stuffing events.
-      if (err instanceof UnauthorizedException) {
+      if (err instanceof UnauthorizedException && !isTwoFactorChallenge(err)) {
         await BruteForceGuard.recordFailure(req, dto.email);
       }
       throw err;
@@ -116,7 +128,7 @@ export class AuthController {
       await BruteForceGuard.resetOnSuccess(req, dto.email);
       return result;
     } catch (err: unknown) {
-      if (err instanceof UnauthorizedException) {
+      if (err instanceof UnauthorizedException && !isTwoFactorChallenge(err)) {
         await BruteForceGuard.recordFailure(req, dto.email);
       }
       throw err;
@@ -136,7 +148,7 @@ export class AuthController {
       // Google OAuth failures may include ConflictException (account-link reject),
       // UnauthorizedException (invalid token), or BadRequestException (validation).
       // Only the auth-failure branch increments the counter.
-      if (err instanceof UnauthorizedException) {
+      if (err instanceof UnauthorizedException && !isTwoFactorChallenge(err)) {
         await BruteForceGuard.recordFailure(req);
       }
       throw err;
@@ -163,7 +175,7 @@ export class AuthController {
       await BruteForceGuard.resetOnSuccess(req);
       return result;
     } catch (err: unknown) {
-      if (err instanceof UnauthorizedException) {
+      if (err instanceof UnauthorizedException && !isTwoFactorChallenge(err)) {
         await BruteForceGuard.recordFailure(req);
       }
       throw err;
@@ -186,11 +198,21 @@ export class AuthController {
   @ApiOperation({ summary: 'Log out using the refresh session' })
   @Post('logout/refresh')
   @HttpCode(HttpStatus.OK)
-  logoutByRefresh(@Body() dto: RefreshDto) {
+  async logoutByRefresh(@Body() dto: RefreshDto, @Req() req: Request) {
     if (!dto.refreshToken) {
       throw new BadRequestException('refreshToken is required');
     }
-    return this.authService.logoutByRefreshToken(dto.refreshToken);
+    try {
+      await BruteForceGuard.assertCanAttempt(req);
+      const result = await this.authService.logoutByRefreshToken(dto.refreshToken);
+      await BruteForceGuard.resetOnSuccess(req);
+      return result;
+    } catch (err: unknown) {
+      if (err instanceof UnauthorizedException && !isTwoFactorChallenge(err)) {
+        await BruteForceGuard.recordFailure(req);
+      }
+      throw err;
+    }
   }
 
   @ApiOperation({ summary: 'List current account sessions' })
@@ -264,8 +286,22 @@ export class AuthController {
   @Post('2fa/setup')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  setupTwoFactor(@CurrentUser('id') userId: string, @Body() dto: TwoFactorSetupDto) {
-    return this.authService.setupTwoFactor(userId, dto);
+  async setupTwoFactor(
+    @CurrentUser('id') userId: string,
+    @Body() dto: TwoFactorSetupDto,
+    @Req() req: Request,
+  ) {
+    try {
+      await BruteForceGuard.assertCanAttempt(req, userId);
+      const result = await this.authService.setupTwoFactor(userId, dto);
+      await BruteForceGuard.resetOnSuccess(req, userId);
+      return result;
+    } catch (err: unknown) {
+      if (err instanceof UnauthorizedException) {
+        await BruteForceGuard.recordFailure(req, userId);
+      }
+      throw err;
+    }
   }
 
   @ApiOperation({ summary: 'Enable two-factor auth' })
@@ -365,12 +401,23 @@ export class AuthController {
   @Post('link/google')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  linkGoogle(
+  async linkGoogle(
     @CurrentUser('id') userId: string,
     @CurrentUser('jti') jti: string,
     @Body() dto: LinkGoogleDto,
+    @Req() req: Request,
   ) {
-    return this.authService.linkGoogle(userId, jti, dto);
+    try {
+      await BruteForceGuard.assertCanAttempt(req, userId);
+      const result = await this.authService.linkGoogle(userId, jti, dto);
+      await BruteForceGuard.resetOnSuccess(req, userId);
+      return result;
+    } catch (err: unknown) {
+      if (err instanceof UnauthorizedException) {
+        await BruteForceGuard.recordFailure(req, userId);
+      }
+      throw err;
+    }
   }
 
   @ApiOperation({ summary: 'Get auth config' })

@@ -97,67 +97,106 @@ export class LedgerAdminTrait {
     const [
       totalEarnings,
       totalAdvertiserDebit,
-      totalAdvertiserRefund,
+      totalAdvertiserReversal,
       totalPlatformCredit,
       totalPlatformReversal,
       totalReserveCredit,
       totalReserveReversal,
       totalEarningsDebit,
       pendingEarnings,
+      totalReferralCredit,
+      totalReferralReversal,
     ] = await Promise.all([
       this.prisma.earningsLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'credit', status: { in: ['confirmed', 'paid'] } },
+        where: {
+          entryType: 'credit',
+          status: { in: ['estimated', 'pending', 'confirmed', 'held', 'paid'] },
+        },
       }),
       this.prisma.advertiserLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'debit' },
+        where: { entryType: 'debit', status: { in: ['confirmed', 'paid'] } },
       }),
       this.prisma.advertiserLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'refund' },
+        where: { entryType: 'reversal', status: 'confirmed' },
       }),
       this.prisma.platformLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'credit', bucket: PLATFORM_BUCKETS.PLATFORM_FEE },
+        where: {
+          entryType: 'credit',
+          bucket: PLATFORM_BUCKETS.PLATFORM_FEE,
+          status: 'confirmed',
+        },
       }),
       this.prisma.platformLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'reversal', bucket: PLATFORM_BUCKETS.PLATFORM_FEE },
+        where: {
+          entryType: 'reversal',
+          bucket: PLATFORM_BUCKETS.PLATFORM_FEE,
+          status: 'confirmed',
+        },
       }),
       this.prisma.platformLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'credit', bucket: PLATFORM_BUCKETS.FRAUD_RESERVE },
+        where: {
+          entryType: 'credit',
+          bucket: PLATFORM_BUCKETS.FRAUD_RESERVE,
+          status: 'confirmed',
+        },
       }),
       this.prisma.platformLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'reversal', bucket: PLATFORM_BUCKETS.FRAUD_RESERVE },
+        where: {
+          entryType: 'reversal',
+          bucket: PLATFORM_BUCKETS.FRAUD_RESERVE,
+          status: 'confirmed',
+        },
       }),
       this.prisma.earningsLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'debit' },
+        where: { entryType: 'debit', status: 'confirmed' },
       }),
       this.prisma.earningsLedger.groupBy({
         by: ['currency'],
         _sum: { amountMinor: true },
         where: { entryType: 'credit', status: 'pending' },
       }),
+      this.prisma.platformLedger.groupBy({
+        by: ['currency'],
+        _sum: { amountMinor: true },
+        where: {
+          entryType: 'credit',
+          bucket: PLATFORM_BUCKETS.REFERRAL_BONUS,
+          status: 'confirmed',
+        },
+      }),
+      this.prisma.platformLedger.groupBy({
+        by: ['currency'],
+        _sum: { amountMinor: true },
+        where: {
+          entryType: 'reversal',
+          bucket: PLATFORM_BUCKETS.REFERRAL_BONUS,
+          status: 'confirmed',
+        },
+      }),
     ]);
     const earningsByCurrency: Record<string, bigint> = {};
     this.addGroupedCurrencyTotals(earningsByCurrency, totalEarnings);
     this.addGroupedCurrencyTotals(earningsByCurrency, totalEarningsDebit, -1n);
-    // Advertiser spend = gross debits (billed) minus refunds (reversed fraud, archive)
+    // Advertiser spend = gross confirmed/paid debits minus confirmed ad-fraud reversals.
     const advertiserByCurrency: Record<string, bigint> = {};
     this.addGroupedCurrencyTotals(advertiserByCurrency, totalAdvertiserDebit);
-    this.addGroupedCurrencyTotals(advertiserByCurrency, totalAdvertiserRefund, -1n);
+    this.addGroupedCurrencyTotals(advertiserByCurrency, totalAdvertiserReversal, -1n);
     // Platform fees = gross credits (billed) minus reversals (reversed fraud)
     const platformByCurrency: Record<string, bigint> = {};
     this.addGroupedCurrencyTotals(platformByCurrency, totalPlatformCredit);
@@ -166,6 +205,9 @@ export class LedgerAdminTrait {
     const reserveByCurrency: Record<string, bigint> = {};
     this.addGroupedCurrencyTotals(reserveByCurrency, totalReserveCredit);
     this.addGroupedCurrencyTotals(reserveByCurrency, totalReserveReversal, -1n);
+    const referralBonusByCurrency: Record<string, bigint> = {};
+    this.addGroupedCurrencyTotals(referralBonusByCurrency, totalReferralCredit);
+    this.addGroupedCurrencyTotals(referralBonusByCurrency, totalReferralReversal, -1n);
     const pendingByCurrency: Record<string, bigint> = {};
     this.addGroupedCurrencyTotals(pendingByCurrency, pendingEarnings);
     // Derive each top-level scalar from the primary (largest-positive)
@@ -181,16 +223,20 @@ export class LedgerAdminTrait {
     const advertiserMinor = advertiserByCurrency[primaryCurrency(advertiserByCurrency)] ?? 0n;
     const platformMinor = platformByCurrency[primaryCurrency(platformByCurrency)] ?? 0n;
     const reserveMinor = reserveByCurrency[primaryCurrency(reserveByCurrency)] ?? 0n;
+    const referralBonusMinor =
+      referralBonusByCurrency[primaryCurrency(referralBonusByCurrency)] ?? 0n;
     return {
       totalEarnings: earningsMinor,
       totalAdvertiserSpend: advertiserMinor,
       totalPlatformFee: platformMinor,
       totalReserve: reserveMinor,
+      totalReferralBonus: referralBonusMinor,
       byCurrency: {
         totalEarnings: earningsByCurrency,
         totalAdvertiserSpend: advertiserByCurrency,
         totalPlatformFee: platformByCurrency,
         totalReserve: reserveByCurrency,
+        totalReferralBonus: referralBonusByCurrency,
       },
       // Nested structures for frontend page UI compatibility
       earningsLedger: {
@@ -207,8 +253,10 @@ export class LedgerAdminTrait {
       platformLedger: {
         revenueMinor: platformMinor,
         reserveMinor: reserveMinor,
+        referralBonusMinor,
         revenueByCurrency: platformByCurrency,
         reserveByCurrency,
+        referralBonusByCurrency,
       },
     };
   }

@@ -22,7 +22,7 @@
 #                       Defaults to the URL's Prisma `schema=` parameter, if any.
 #
 # Exit codes: 0 success, 1 dump failed, 2 missing deps, 3 bad args
-set -euo pipefail
+set -Eeuo pipefail
 # Backups and verbose dump logs can contain sensitive schema/data metadata.
 # New files and directories created by this process must be owner-only even
 # when the invoking host has a permissive default umask.
@@ -59,6 +59,13 @@ if [ -n "$DATABASE_URL" ]; then
     if [ "${#KEPT[@]}" -gt 0 ]; then DATABASE_URL="$BASE?$(IFS='&'; echo "${KEPT[*]}")"; fi
   fi
   BACKUP_SCHEMA="${BACKUP_SCHEMA:-$URL_SCHEMA}"
+  if [[ "$DATABASE_URL" =~ ^([a-zA-Z0-9+.-]+://[^/@:]+):([^/@]+)@(.*)$ ]]; then
+    raw_pw="${BASH_REMATCH[2]}"
+    escaped_pw="${raw_pw//\\/\\\\}"
+    PGPASSWORD="$(printf '%b' "${escaped_pw//%/\\x}")"
+    export PGPASSWORD
+    DATABASE_URL="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+  fi
   export DATABASE_URL
 else
   SOURCE_DB="${PGDATABASE:-ateva}"
@@ -68,9 +75,11 @@ OUT="$OUTPUT_DIR/ateva-db-$STAMP.dump.gz"
 SCHEMA_ARGS=()
 if [ -n "${BACKUP_SCHEMA:-}" ]; then SCHEMA_ARGS=(--schema="$BACKUP_SCHEMA"); fi
 
+trap 'rc=$?; if [ -f "${OUT:-}.log" ]; then tail -n 20 "$OUT.log" >&2 || true; fi; rm -f "${OUT:-}"; exit "$rc"' ERR
+
 # pg_dump custom format (-Fc) is the most flexible for restore (parallel,
 # selective). --no-owner avoids restore failures when the owning role differs.
-# PGPASSWORD is honoured by libpq when DATABASE_URL is unset.
+# PGPASSWORD is honoured by libpq when DATABASE_URL has no embedded password.
 if [ -n "$DATABASE_URL" ]; then
   pg_dump --format=custom --no-owner --verbose "${SCHEMA_ARGS[@]}" "$DATABASE_URL" 2>"$OUT.log" | gzip > "$OUT"
 else
@@ -78,6 +87,7 @@ else
 fi
 
 BYTES=$(wc -c < "$OUT")
-EPOCH=$(date +%s%3N)
+EPOCH=$(date +%s%3N 2>/dev/null || true)
+[[ "$EPOCH" =~ ^[0-9]+$ ]] || EPOCH="$(date +%s)000"
 echo "ATEVA_BACKUP $OUT $BYTES $EPOCH $SOURCE_DB"
 echo "Backup written: $OUT ($(numfmt --to=iec "$BYTES" 2>/dev/null || echo "$BYTES bytes"))"

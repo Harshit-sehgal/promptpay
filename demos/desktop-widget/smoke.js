@@ -8,12 +8,24 @@ const path = require('node:path');
 
 const fail = (why) => {
   console.error(`SMOKE FAIL: ${why}`);
-  app.exit(1);
+  exit(1);
 };
 process.on('uncaughtException', (e) => fail(e.stack || String(e)));
 
 // Own profile: no clash with a running widget's single-instance lock, no first-run dialog.
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ateva-smoke-'));
+const cleanup = () => {
+  try {
+    fs.rmSync(profile, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup error
+  }
+};
+process.on('exit', cleanup);
+function exit(code) {
+  cleanup();
+  app.exit(code);
+}
 fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ askedStartAtLogin: true }));
 app.setPath('userData', profile);
 
@@ -29,7 +41,7 @@ app.whenReady().then(() => {
       if (!after || after.isDestroyed()) return fail('closing the window destroyed it');
       if (after.isVisible()) return fail('closed window is still visible');
       console.log('SMOKE OK: close hides the window and the app keeps ticking');
-      app.exit(0);
+      exit(0);
     }, 2500); // more than two view ticks
   }, 1500);
 });

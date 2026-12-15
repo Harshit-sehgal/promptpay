@@ -7,11 +7,22 @@ const result = spawnSync('pnpm', ['audit', '--json'], {
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 
+if (result.error) {
+  console.error(`Failed to execute pnpm audit: ${result.error.message}`);
+  process.exit(1);
+}
+
 let report;
 try {
   report = JSON.parse(result.stdout);
 } catch {
   console.error('pnpm audit did not return valid JSON');
+  process.exit(1);
+}
+
+if (!report || typeof report !== 'object' || report.error || (!report.advisories && !report.metadata)) {
+  console.error('pnpm audit returned an error or unrecognized report structure:');
+  console.error(JSON.stringify(report, null, 2));
   process.exit(1);
 }
 

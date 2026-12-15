@@ -31,31 +31,36 @@ export async function POST(req: NextRequest) {
       headers: { 'Content-Type': 'application/json', ...identity.headers },
       body: JSON.stringify({ refreshToken }),
     });
-    const data = apiRes.data;
+    const data =
+      apiRes.data && typeof apiRes.data === 'object'
+        ? (apiRes.data as Record<string, unknown>)
+        : null;
     if (!apiRes.ok) {
-      // Refresh failed — clear stale cookies
+      const message =
+        typeof data?.message === 'string' && data.message ? data.message : 'Refresh failed';
+      const errorRes = NextResponse.json({ message }, { status: upstreamStatus(apiRes.status) });
+      // Clear cookies only on definitive auth rejection (401/403). Keep
+      // 30-day session cookies intact across transient 5xx/429/network errors.
+      const finalRes =
+        apiRes.status === 401 || apiRes.status === 403
+          ? clearAuthCookies(errorRes, req.headers)
+          : errorRes;
+      return applyRateLimitIdentity(finalRes, identity, req.headers);
+    }
+
+    const accessToken =
+      typeof data?.accessToken === 'string' && data.accessToken ? data.accessToken : null;
+    const newRefresh =
+      typeof data?.refreshToken === 'string' && data.refreshToken ? data.refreshToken : null;
+    if (!accessToken || !newRefresh) {
       return applyRateLimitIdentity(
-        clearAuthCookies(
-          NextResponse.json(
-            { message: (data as { message?: string }).message || 'Refresh failed' },
-            { status: upstreamStatus(apiRes.status) },
-          ),
-          req.headers,
-        ),
+        NextResponse.json({ message: 'Invalid refresh response' }, { status: 502 }),
         identity,
         req.headers,
       );
     }
 
-    const { accessToken, refreshToken: newRefresh } = data as {
-      accessToken: string;
-      refreshToken: string;
-    };
-
-    const response = NextResponse.json(
-      { user: (data as Record<string, unknown>).user || null },
-      { status: 200 },
-    );
+    const response = NextResponse.json({ user: data?.user ?? null }, { status: 200 });
     return applyRateLimitIdentity(
       applyAuthCookies(response, {
         accessToken,

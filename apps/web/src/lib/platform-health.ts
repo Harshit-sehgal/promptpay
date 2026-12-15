@@ -15,9 +15,9 @@
  * these components still makes exactly one call.
  *
  * The result is deliberately a discriminated union rather than `T | null`.
- * Callers distinguish the two failure modes — `BackendStatus` reports a bad
- * HTTP status as "degraded" (the API answered, and it is unwell) and a network
- * failure as "unknown" (we cannot tell) — and collapsing them would lose that.
+ * Callers distinguish the two failure modes — an explicit non-2xx HTTP
+ * status (the API answered and is unwell) vs a network/parse failure (we
+ * cannot tell) — and collapsing them would lose that.
  */
 
 export interface PlatformHealth {

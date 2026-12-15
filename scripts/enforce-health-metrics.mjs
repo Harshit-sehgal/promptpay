@@ -48,7 +48,7 @@ const CI_ADMIN_EMAIL = 'ci-admin@example.com';
  */
 function deriveKid(privateKeyPem) {
   const pubPem =
-    process.env.JWT_PUBLIC_KEY ||
+    process.env.JWT_PUBLIC_KEY?.replace(/\\n/g, '\n') ||
     createPublicKey(privateKeyPem).export({ type: 'spki', format: 'pem' });
   return createHash('sha256').update(pubPem.trim()).digest('hex').slice(0, 16);
 }
@@ -72,7 +72,7 @@ async function main() {
     );
   }
 
-  const privateKey = process.env.JWT_PRIVATE_KEY;
+  const privateKey = process.env.JWT_PRIVATE_KEY?.replace(/\\n/g, '\n');
   if (!privateKey) {
     exit('JWT_PRIVATE_KEY is required to sign the CI admin token');
   }
@@ -150,17 +150,20 @@ async function main() {
 
     const data = await res.json();
 
-    // Fail on ledger discrepancies.
-    if (data.ledgerDiscrepancies?.hasDiscrepancy === true) {
+    // Fail closed on ledger discrepancies or missing metrics shape.
+    if (
+      typeof data.ledgerDiscrepancies?.hasDiscrepancy !== 'boolean' ||
+      data.ledgerDiscrepancies.hasDiscrepancy === true
+    ) {
       exit(
-        `Ledger discrepancy detected: ${JSON.stringify(data.ledgerDiscrepancies)}`,
+        `Ledger discrepancy check failed: ${JSON.stringify(data.ledgerDiscrepancies)}`,
       );
     }
 
-    // Fail on provider failures.
-    if (data.providerFailures?.total > 0) {
+    // Fail closed on provider failures or missing count.
+    if (typeof data.providerFailures?.total !== 'number' || data.providerFailures.total > 0) {
       exit(
-        `Provider failures detected: ${JSON.stringify(data.providerFailures)}`,
+        `Provider failures check failed: ${JSON.stringify(data.providerFailures)}`,
       );
     }
 

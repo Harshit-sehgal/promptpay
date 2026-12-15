@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 
 import {
@@ -9,6 +10,7 @@ import {
 } from '@ateva/agent-protocol';
 
 import { backgroundJobsEnabled } from '../common/utils/background-jobs';
+import { acquireCronLease } from '../common/utils/cron-lease';
 import { envNumber } from '../common/utils/env-number';
 import { PrismaService } from '../config/prisma.service';
 import { AttentionShadowFactService } from './attention-shadow-fact.service';
@@ -47,6 +49,7 @@ export type AttentionShadowFactJobStatus = {
 @Injectable()
 export class AttentionShadowFactCron implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AttentionShadowFactCron.name);
+  private readonly ownerId = randomUUID();
   private readonly intervalMs = envNumber(
     'ATTENTION_SHADOW_FACT_INTERVAL_MS',
     DEFAULT_INTERVAL_MS,
@@ -82,6 +85,7 @@ export class AttentionShadowFactCron implements OnApplicationBootstrap, OnModule
         this.logger.error('Shadow fact materialization failed', error);
       });
     }, this.intervalMs);
+    this.intervalId.unref?.();
   }
 
   onModuleDestroy(): void {
@@ -108,10 +112,19 @@ export class AttentionShadowFactCron implements OnApplicationBootstrap, OnModule
     if (!pseudonymKey) return emptyResult();
 
     this.running = true;
-    this.lastRunStatus = 'running';
-    this.lastStartedAt = new Date().toISOString();
-    const result = emptyResult();
+    let leaseAcquired = false;
     try {
+      leaseAcquired = await acquireCronLease(
+        this.prisma,
+        'attention-shadow-fact',
+        this.ownerId,
+        Math.max(this.intervalMs * 2, 60_000),
+      );
+      if (!leaseAcquired) return emptyResult();
+
+      this.lastRunStatus = 'running';
+      this.lastStartedAt = new Date().toISOString();
+      const result = emptyResult();
       const sessions = await this.prisma.agentSession.findMany({
         where: {
           status: { in: ['ended', 'abandoned'] },
@@ -127,11 +140,10 @@ export class AttentionShadowFactCron implements OnApplicationBootstrap, OnModule
           // not-yet-final sessions.
           endedAt: { not: null, lte: new Date(Date.now() - AGENT_EVENT_MAX_AGE_MS) },
           // Do not spend the bounded batch on sessions that have already been
-          // materialized. The per-session idempotency check below remains a
-          // race-safe fallback, but it must not be the normal way a completed
-          // fact is discovered: otherwise the oldest 100 sessions can be
-          // selected forever and newer sessions never reach the dataset.
+          // materialized or lack a shadow policy assignment (prevents unassigned
+          // legacy/error rows from starving policy-bound sessions).
           shadowFact: null,
+          policyAssignment: { isNot: null },
         },
         orderBy: [{ endedAt: 'asc' }, { id: 'asc' }],
         take: 100,
@@ -234,10 +246,12 @@ export class AttentionShadowFactCron implements OnApplicationBootstrap, OnModule
       this.lastResult = { ...result };
       return result;
     } catch (error: unknown) {
-      this.lastRunStatus = 'failed';
-      this.lastFailureAt = new Date().toISOString();
-      this.lastCompletedAt = this.lastFailureAt;
-      this.lastResult = null;
+      if (leaseAcquired) {
+        this.lastRunStatus = 'failed';
+        this.lastFailureAt = new Date().toISOString();
+        this.lastCompletedAt = this.lastFailureAt;
+        this.lastResult = null;
+      }
       throw error;
     } finally {
       this.running = false;

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 
 export const metadata: Metadata = {
-  title: 'Pricing - Ateva',
+  title: 'Beta pricing for developers and sponsors - Ateva',
   description:
     'Ateva private beta: wait-state verification is free and live advertiser billing and participant payouts are not yet enabled.',
 };
@@ -39,7 +39,7 @@ export default function PricingPage() {
             <h2 id="pricing-sponsors">Sponsors</h2>
             <p className="pricing-split__price">No charge yet</p>
             <p>Advertising is not open yet. Nothing is billed during the beta.</p>
-            <Link href="/advertisers#advertiser-waitlist">Join the advertiser waitlist</Link>
+            <Link href="/advertisers#advertiser-waitlist">Join the sponsor waitlist</Link>
           </section>
         </div>
 

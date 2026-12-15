@@ -1,9 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 
 import { type PersonSubject, Prisma, UserRole, UserStatus } from '@ateva/db';
 
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../config/prisma.service';
+import type { WaitlistAudience } from '../email/email.service';
+import { EmailQueueService } from '../email/email-queue.service';
+import {
+  toWaitlistSourceWhere,
+  WAITLIST_SOURCE_FILTERS,
+  type WaitlistSourceFilter,
+} from '../marketing/dto/waitlist.dto';
 import { TAG_PATTERN, WAITLIST_STATUSES } from './dto/people.dto';
 import { compareText } from './people-notes.service';
 
@@ -49,6 +56,7 @@ export interface UsersFilter {
 export interface WaitlistFilter {
   search?: string;
   status?: string;
+  source?: string;
   country?: string;
   tag?: string;
 }
@@ -78,8 +86,13 @@ const WAITLIST_ROW_SELECT = {
   status: true,
   consent: true,
   source: true,
+  utmSource: true,
+  utmMedium: true,
+  utmCampaign: true,
+  referrer: true,
   createdAt: true,
   updatedAt: true,
+  _count: { select: { referrals: true } },
 } satisfies Prisma.AdvertiserWaitlistSelect;
 
 type UserRowRecord = Prisma.UserGetPayload<{ select: typeof USER_ROW_SELECT }>;
@@ -92,6 +105,7 @@ export class PeopleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly emailQueue?: EmailQueueService,
   ) {}
 
   // ── Summary ────────────────────────────────────────────────────────────
@@ -112,10 +126,12 @@ export class PeopleService {
       userLast30d,
       waitTotal,
       waitByStatus,
+      waitBySource,
       waitLast7d,
       waitLast30d,
       userDates,
       waitDates,
+      funnelSteps,
     ] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.user.groupBy({ by: ['role'], _count: { _all: true } }),
@@ -126,6 +142,7 @@ export class PeopleService {
       this.prisma.user.count({ where: { createdAt: { gte: d30 } } }),
       this.prisma.advertiserWaitlist.count(),
       this.prisma.advertiserWaitlist.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.advertiserWaitlist.groupBy({ by: ['source'], _count: { _all: true } }),
       this.prisma.advertiserWaitlist.count({ where: { createdAt: { gte: d7 } } }),
       this.prisma.advertiserWaitlist.count({ where: { createdAt: { gte: d30 } } }),
       this.prisma.user.findMany({
@@ -136,11 +153,22 @@ export class PeopleService {
         where: { createdAt: { gte: seriesStart } },
         select: { createdAt: true },
       }),
+      this.prisma.waitlistFunnelDaily.groupBy({
+        by: ['step'],
+        where: { day: { gte: seriesStart } },
+        _sum: { count: true },
+      }),
     ]);
 
+    const funnel = new Map(funnelSteps.map((g) => [g.step, g._sum.count ?? 0]));
     const waitlistByStatus: Record<string, number> = {};
     for (const s of WAITLIST_STATUSES) waitlistByStatus[s] = 0;
     for (const g of waitByStatus) waitlistByStatus[g.status] = g._count._all;
+
+    const bySource = countMap(waitBySource.map((g) => [g.source, g._count._all]));
+    const devOnly = bySource.developers_page ?? 0;
+    const advOnly = bySource.advertisers_page ?? 0;
+    const both = bySource.both ?? 0;
 
     return {
       users: {
@@ -155,8 +183,20 @@ export class PeopleService {
       waitlist: {
         total: waitTotal,
         byStatus: waitlistByStatus,
+        bySource,
+        audiences: {
+          developer: devOnly + both,
+          advertiser: advOnly + both,
+          both,
+        },
         last7d: waitLast7d,
         last30d: waitLast30d,
+        // Joined uses the same 30 UTC days as the counters.
+        funnel30d: {
+          views: funnel.get('view') ?? 0,
+          starts: funnel.get('start') ?? 0,
+          joined: waitDates.length,
+        },
       },
       signupsByDay: buildSignupSeries(
         seriesStart,
@@ -334,6 +374,73 @@ export class PeopleService {
     return (await this.toWaitlistRows([updated]))[0];
   }
 
+  /**
+   * 1-click invite action: transitions `pending` -> `invited` (idempotently
+   * resending if already `invited`) and delivers the invite notification email.
+   */
+  async sendWaitlistInvite(actorId: string, actorRole: string, id: string) {
+    const target = await this.prisma.advertiserWaitlist.findUnique({
+      where: { id },
+      select: WAITLIST_ROW_SELECT,
+    });
+    if (!target) throw new NotFoundException('Waitlist entry not found');
+    if (target.status === 'onboarded' || target.status === 'declined') {
+      throw new BadRequestException('Only pending or invited waitlist entries can be invited.');
+    }
+
+    let current = target;
+    if (target.status === 'pending') {
+      const { count } = await this.prisma.advertiserWaitlist.updateMany({
+        where: { id, status: 'pending' },
+        data: { status: 'invited' },
+      });
+      current = await this.prisma.advertiserWaitlist.findUniqueOrThrow({
+        where: { id },
+        select: WAITLIST_ROW_SELECT,
+      });
+      if (current.status === 'onboarded' || current.status === 'declined') {
+        throw new BadRequestException('Only pending or invited waitlist entries can be invited.');
+      }
+      if (count > 0) {
+        await this.audit.log({
+          actorId,
+          actorRole,
+          action: 'admin_set_waitlist_status',
+          targetType: 'advertiser_waitlist',
+          targetId: id,
+          beforeSnap: { status: target.status },
+          afterSnap: { status: 'invited' },
+        });
+      }
+    }
+
+    const audience: WaitlistAudience =
+      current.source === 'advertisers_page' ? 'advertiser' : 'developer';
+    const emailResult = this.emailQueue
+      ? await this.emailQueue.sendWaitlistInvitedNotification(current.email, audience)
+      : { delivered: false, permanent: false };
+
+    await this.audit.log({
+      actorId,
+      actorRole,
+      action: 'admin_sent_waitlist_invite',
+      targetType: 'advertiser_waitlist',
+      targetId: id,
+      afterSnap: {
+        audience,
+        status: current.status,
+        emailSent: emailResult.delivered,
+        emailPermanentFailure: Boolean(emailResult.permanent),
+      },
+    });
+
+    return {
+      row: (await this.toWaitlistRows([current]))[0],
+      emailSent: emailResult.delivered,
+      emailPermanentFailure: Boolean(emailResult.permanent),
+    };
+  }
+
   // ── Export ─────────────────────────────────────────────────────────────
 
   async exportPeople(
@@ -383,6 +490,7 @@ export class PeopleService {
         filters: {
           role: filter.role ?? null,
           status: filter.status ?? null,
+          source: filter.source ?? null,
           country: filter.country ?? null,
           tag: filter.tag?.trim().toLowerCase() || null,
           verified: filter.verified ?? null,
@@ -440,6 +548,12 @@ export class PeopleService {
         throw new BadRequestException(`Invalid status: ${f.status}`);
       }
       where.status = f.status as AdvertiserWaitlistStatus;
+    }
+    if (f.source) {
+      if (!(WAITLIST_SOURCE_FILTERS as readonly string[]).includes(f.source)) {
+        throw new BadRequestException(`Invalid source: ${f.source}`);
+      }
+      where.source = toWaitlistSourceWhere(f.source as WaitlistSourceFilter);
     }
     const country = f.country?.trim();
     if (country) where.country = { equals: country, mode: 'insensitive' };
@@ -554,6 +668,12 @@ export class PeopleService {
       status: r.status,
       consent: r.consent,
       source: r.source,
+      utmSource: r.utmSource ?? null,
+      utmMedium: r.utmMedium ?? null,
+      utmCampaign: r.utmCampaign ?? null,
+      referrer: r.referrer ?? null,
+      // Signups that came in through this row's share link.
+      referrals: r._count?.referrals ?? 0,
       createdAt: iso(r.createdAt),
       updatedAt: iso(r.updatedAt),
       registeredUserId: byEmail.get(r.email.toLowerCase()) ?? null,

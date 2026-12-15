@@ -73,6 +73,9 @@ const mockPrisma = {
     groupBy: vi.fn(),
     updateMany: vi.fn(),
   },
+  platformLedger: {
+    upsert: vi.fn().mockResolvedValue({}),
+  },
   $executeRaw: vi.fn().mockResolvedValue(1),
   $queryRaw: vi.fn().mockResolvedValue([{ count: 0 }]),
   $transaction: vi.fn((...args: any[]) => {
@@ -372,6 +375,7 @@ describe('FraudService', () => {
       expect(mockPrisma.earningsLedger.updateMany).toHaveBeenCalledWith({
         where: {
           userId: 'u-1',
+          entryType: 'credit',
           status: { in: ['estimated', 'pending', 'confirmed'] },
           heldByFlagId: null,
         },
@@ -432,7 +436,7 @@ describe('FraudService', () => {
       expect(mockPrisma.payoutAllocation.count).toHaveBeenCalledWith({
         where: {
           payoutRequest: { status: 'processing' },
-          earningsEntry: { impressionId: 'imp-1' },
+          earningsEntry: { impressionId: 'imp-1', entryType: 'credit' },
         },
       });
       expect(mockPrisma.fraudFlag.updateMany).not.toHaveBeenCalled();
@@ -463,6 +467,9 @@ describe('FraudService', () => {
       );
       mockPrisma.payoutRequest.count.mockResolvedValue(0);
       mockPrisma.trustScore.upsert.mockResolvedValue({ score: 50 });
+      mockPrisma.earningsLedger.groupBy.mockResolvedValue([
+        { currency: 'USD', _sum: { amountMinor: 420n } },
+      ]);
 
       const result = await service.resolveFlag(
         'flag-behavioral',
@@ -476,12 +483,30 @@ describe('FraudService', () => {
       // they leave the held limbo (otherwise the developer's payout balance is
       // permanently frozen with no admin recovery path).
       expect(mockPrisma.earningsLedger.updateMany).toHaveBeenCalledWith({
-        where: { userId: 'u-1', heldByFlagId: 'flag-behavioral', status: 'held' },
+        where: {
+          userId: 'u-1',
+          heldByFlagId: 'flag-behavioral',
+          status: 'held',
+          entryType: 'credit',
+        },
         data: expect.objectContaining({
           status: 'reversed',
           heldByFlagId: null,
         }),
       });
+      expect(mockPrisma.platformLedger.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { idempotencyKey: 'fraud-forfeit-flag-behavioral-USD' },
+          create: expect.objectContaining({
+            entryType: 'credit',
+            status: 'confirmed',
+            amountMinor: 420n,
+            currency: 'USD',
+            bucket: 'fraud_reserve',
+            referenceId: 'flag-behavioral',
+          }),
+        }),
+      );
       // reverseEarnings must NOT be called — there is no entity reference.
       expect(mockLedger.reverseEarnings).not.toHaveBeenCalled();
       // releaseEarnings is for the !isValid (cleared) branch, not used here.
@@ -554,6 +579,29 @@ describe('FraudService', () => {
 
       expect(mockPrisma.fraudFlag.updateMany).toHaveBeenCalledTimes(2);
       expect(mockLedger.reverseEarnings).toHaveBeenCalledTimes(2);
+      expect(mockLedger.releaseEarnings).toHaveBeenCalledWith(
+        'u-1',
+        { flagId: 'flag-retry' },
+        expect.any(Object),
+      );
+    });
+
+    it('blocks behavioral fraud confirmation when held earnings are allocated to a processing payout', async () => {
+      mockPrisma.fraudFlag.findUnique.mockResolvedValueOnce({
+        id: 'flag-behav',
+        userId: 'u-1',
+        impressionId: null,
+        clickId: null,
+        flagType: 'impossible_volume',
+        severity: 'critical',
+        status: 'open',
+      });
+      mockPrisma.payoutAllocation.count.mockResolvedValueOnce(1);
+
+      await expect(service.resolveFlag('flag-behav', 'reviewer-1', true)).rejects.toThrow(
+        'in-flight payout to settle',
+      );
+      expect(mockPrisma.fraudFlag.updateMany).not.toHaveBeenCalled();
     });
   });
 

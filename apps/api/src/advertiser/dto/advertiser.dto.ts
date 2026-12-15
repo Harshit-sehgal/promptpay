@@ -149,6 +149,7 @@ export class CreateCountryTargetingDto {
   @ApiProperty()
   @IsString()
   @MaxLength(2)
+  @Matches(/^[A-Za-z]{2}$/, { message: 'countryCode must be a 2-letter ISO country code' })
   countryCode!: string;
 
   @ApiProperty()

@@ -36,7 +36,7 @@ const RACE = 'signup-waitlist-race@ateva.test';
 const EXISTING = 'signup-waitlist-existing@ateva.test';
 const OTHER_INVITED = 'signup-waitlist-other-invited@ateva.test';
 const ALL = [STRANGER, PENDING, DECLINED, INVITED, RACE, EXISTING, OTHER_INVITED];
-const PASSWORD = 'Password123!';
+const PASSWORD = 'Ateva-Fixture-Pass9!';
 
 function body(email: string) {
   return {
@@ -113,7 +113,7 @@ describe('Waitlist-only signups (real app, real DB)', () => {
     app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
     // The same error envelope as main.ts: clients branch on the `code` this
     // filter forwards, so the spec must see what production returns.
-    app.useGlobalFilters(new PrismaExceptionFilter(), new HttpExceptionFilter());
+    app.useGlobalFilters(new HttpExceptionFilter(), new PrismaExceptionFilter());
     await app.init();
     prisma = app.get(PrismaService);
     runtimeConfig = app.get(RuntimeConfigService);

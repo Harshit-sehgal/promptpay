@@ -9,6 +9,9 @@ export async function prompt(
     const output = options.silent
       ? new Writable({ write: (_chunk, _enc, cb) => cb() })
       : process.stdout;
+    const useTerminal = options.silent
+      ? Boolean(process.stdin.isTTY)
+      : Boolean(process.stdout.isTTY);
 
     if (options.silent) {
       process.stdout.write(question);
@@ -17,17 +20,27 @@ export async function prompt(
     const rl = readline.createInterface({
       input: process.stdin,
       output,
+      terminal: useTerminal,
     });
 
+    let settled = false;
     const finish = (answer: string) => {
+      if (settled) return;
+      settled = true;
       rl.close();
+      if (options.silent && process.stdin.isTTY) {
+        process.stdout.write('\n');
+      }
       resolve(answer.trim());
     };
 
     // EOF (e.g. a piped/closed stdin) must not hang the prompt forever:
     // resolve with an empty string so callers can treat it as "no input".
     rl.on('close', () => {
-      resolve('');
+      if (!settled) {
+        settled = true;
+        resolve('');
+      }
     });
 
     rl.question(options.silent ? '' : question, (answer) => {

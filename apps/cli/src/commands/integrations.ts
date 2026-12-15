@@ -88,7 +88,7 @@ function setIntegrationDisabled(
   }
   const result = new HookConfigManager().setDisabled(provider, disabled);
   printResult(disabled ? 'Disabled' : 'Enabled', result);
-  setFailureExitCode(result);
+  setFailureExitCode(result, disabled);
   return result;
 }
 
@@ -141,10 +141,10 @@ function printInvalidProvider(value: string | undefined): null {
   return null;
 }
 
-function setFailureExitCode(result: IntegrationStatusResult): void {
+function setFailureExitCode(result: IntegrationStatusResult, allowDisabled = false): void {
   if (
     result.capability === 'degraded' ||
-    result.capability === 'disabled' ||
+    (!allowDisabled && result.capability === 'disabled') ||
     result.status === 'managed'
   ) {
     process.exitCode = 1;

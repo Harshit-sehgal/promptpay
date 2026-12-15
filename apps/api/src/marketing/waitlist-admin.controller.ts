@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { parseEnumQuery } from '../common/utils/enum-query';
 import { parsePaginationParam } from '../common/utils/pagination-query';
+import { WAITLIST_SOURCE_FILTERS } from './dto/waitlist.dto';
 import { WaitlistService } from './waitlist.service';
 
 /**
@@ -26,6 +27,7 @@ export class WaitlistAdminController {
   @Get()
   async list(
     @Query('status') status?: string,
+    @Query('source') source?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -35,6 +37,7 @@ export class WaitlistAdminController {
         ['pending', 'invited', 'onboarded', 'declined'] as const,
         'status',
       ),
+      source: parseEnumQuery(source, WAITLIST_SOURCE_FILTERS, 'source'),
       page: parsePaginationParam(page),
       limit: parsePaginationParam(limit),
     });

@@ -15,7 +15,7 @@
  * production `.next/server` tree remains fully scanned.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join, sep } from 'node:path';
@@ -115,7 +115,7 @@ function scanDirectory(dir) {
 function scanDockerImageHistory(imageName) {
   const findings = [];
   try {
-    const history = execSync(`docker history --no-trunc ${imageName}`, {
+    const history = execFileSync('docker', ['history', '--no-trunc', imageName], {
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'ignore'],
     });

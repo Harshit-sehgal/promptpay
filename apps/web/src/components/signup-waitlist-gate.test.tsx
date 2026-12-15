@@ -22,7 +22,7 @@ describe('SignupWaitlistGate', () => {
 
   it('offers the advertiser waitlist to advertisers', () => {
     render(<SignupWaitlistGate role="advertiser" onHaveInvite={vi.fn()} />);
-    expect(screen.getByRole('form', { name: 'Advertiser waitlist signup' })).toBeTruthy();
+    expect(screen.getByRole('form', { name: 'Sponsor waitlist signup' })).toBeTruthy();
   });
 });
 

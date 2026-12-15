@@ -45,7 +45,10 @@ function makePrisma() {
     waitStateEvent: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     adImpression: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     adClick: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    adReport: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     auditLog: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    auditOutbox: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    emailQueue: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     personNote: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     personTag: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
@@ -58,7 +61,9 @@ function makePrisma() {
 describe('eraseAccountIdentity', () => {
   it('blocks erasure while user earnings would be stranded', async () => {
     const { prisma, tx } = makePrisma();
-    tx.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 1n } });
+    tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 1n } },
+    ]);
 
     await expect(eraseAccountIdentity(prisma, 'user-1')).rejects.toThrow(ConflictException);
     expect(tx.user.update).not.toHaveBeenCalled();
@@ -165,7 +170,22 @@ describe('eraseAccountIdentity', () => {
     }
     expect(tx.waitStateEvent.updateMany).toHaveBeenCalledWith({
       where: { userId: 'user-1' },
-      data: { ipHash: null },
+      data: { ipHash: null, falsePositiveNote: null },
+    });
+    expect(tx.adReport.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      data: { details: null },
+    });
+    expect(tx.auditOutbox.updateMany).toHaveBeenCalledWith({
+      where: { actorId: { in: ['user-1', 'adv-1'] } },
+      data: expect.objectContaining({ ipHash: null }),
+    });
+    expect(tx.auditOutbox.updateMany).toHaveBeenCalledWith({
+      where: { targetId: { in: ['user-1', 'adv-1'] } },
+      data: expect.objectContaining({ ipHash: null }),
+    });
+    expect(tx.emailQueue.deleteMany).toHaveBeenCalledWith({
+      where: { to: 'person@example.com' },
     });
     // CRM notes and tags about the person are deleted in the same transaction.
     expect(tx.personNote.deleteMany).toHaveBeenCalledWith({
@@ -191,10 +211,12 @@ describe('eraseAccountIdentity', () => {
     expect(tx.personTag.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('forfeits sub-threshold earnings when forfeitBalance=true', async () => {
+  it('forfeits sub-threshold earnings into fraud_reserve when forfeitBalance=true', async () => {
     const { prisma, tx } = makePrisma();
-    // Simulate 500 minor units of confirmed earnings (below the 1000 forfeit threshold)
-    tx.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 500n } });
+    // Simulate 500 minor units USD of confirmed earnings (below the 1000 payout minimum)
+    tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 500n } },
+    ]);
     tx.earningsLedger.updateMany.mockResolvedValue({ count: 3 });
 
     await expect(eraseAccountIdentity(prisma, 'user-1', { forfeitBalance: true })).resolves.toEqual(
@@ -208,16 +230,99 @@ describe('eraseAccountIdentity', () => {
         entryType: 'credit',
         status: { in: ['estimated', 'pending', 'confirmed', 'held'] },
       },
-      data: { status: 'reversed' },
+      data: { status: 'reversed', description: 'Forfeited: GDPR account erasure' },
+    });
+    expect(tx.platformLedger.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        entryType: 'credit',
+        status: 'confirmed',
+        amountMinor: 500n,
+        currency: 'USD',
+        bucket: 'fraud_reserve',
+      }),
     });
     // And the user should have been anonymized (deletion proceeded)
     expect(tx.user.update).toHaveBeenCalled();
   });
 
+  it('evaluates forfeit thresholds per currency rather than summing raw minor units across currencies', async () => {
+    const multi = makePrisma();
+    multi.tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 600n } },
+      { currency: 'INR', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 600n } },
+    ]);
+    multi.tx.earningsLedger.updateMany.mockResolvedValue({ count: 2 });
+
+    await expect(
+      eraseAccountIdentity(multi.prisma, 'user-1', { forfeitBalance: true }),
+    ).resolves.toEqual({ deleted: true, priorEmail: 'person@example.com' });
+    expect(multi.tx.platformLedger.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        amountMinor: 600n,
+        currency: 'USD',
+        bucket: 'fraud_reserve',
+      }),
+    });
+    expect(multi.tx.platformLedger.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        amountMinor: 600n,
+        currency: 'INR',
+        bucket: 'fraud_reserve',
+      }),
+    });
+
+    const overCap = makePrisma();
+    overCap.tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'INR', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 1001n } },
+    ]);
+    await expect(
+      eraseAccountIdentity(overCap.prisma, 'user-1', { forfeitBalance: true }),
+    ).rejects.toThrow(/Cannot forfeit balance.*INR.*exceed the forfeit threshold/);
+  });
+
+  it('allows erasure when historical recovery debits are offset by confirmed credits, and blocks on net debt', async () => {
+    const settled = makePrisma();
+    settled.tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 500n } },
+      { currency: 'USD', entryType: 'debit', status: 'confirmed', _sum: { amountMinor: 500n } },
+    ]);
+    await expect(eraseAccountIdentity(settled.prisma, 'user-1')).resolves.toEqual({
+      deleted: true,
+      priorEmail: 'person@example.com',
+    });
+
+    const unpaid = makePrisma();
+    unpaid.tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 200n } },
+      { currency: 'USD', entryType: 'debit', status: 'confirmed', _sum: { amountMinor: 500n } },
+    ]);
+    await expect(eraseAccountIdentity(unpaid.prisma, 'user-1')).rejects.toThrow(/recovery debt/);
+  });
+
+  it('counts advertiser confirmed reversals and open dispute hold rows against erasure', async () => {
+    const withReversal = makePrisma();
+    withReversal.tx.advertiser.findUnique.mockResolvedValue({ id: 'adv-1' } as never);
+    withReversal.tx.advertiserLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'reversal', _sum: { amountMinor: 300n } },
+    ] as never);
+    await expect(eraseAccountIdentity(withReversal.prisma, 'user-1')).rejects.toThrow(
+      /funded balance/,
+    );
+
+    const withHold = makePrisma();
+    withHold.tx.advertiser.findUnique.mockResolvedValue({ id: 'adv-1' } as never);
+    withHold.tx.advertiserLedger.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'hold-1' } as never);
+    await expect(eraseAccountIdentity(withHold.prisma, 'user-1')).rejects.toThrow(/disputed funds/);
+  });
+
   it('rejects forfeit when earnings exceed the forfeit threshold', async () => {
     const { prisma, tx } = makePrisma();
-    // 2000 minor units exceeds the 1000 forfeit threshold
-    tx.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 2000n } });
+    // 2000 minor units USD exceeds the 1000 forfeit threshold
+    tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 2000n } },
+    ]);
 
     await expect(eraseAccountIdentity(prisma, 'user-1', { forfeitBalance: true })).rejects.toThrow(
       /Cannot forfeit balance.*exceed the forfeit threshold/,
@@ -228,7 +333,9 @@ describe('eraseAccountIdentity', () => {
 
   it('rejects deletion with earnings when forfeitBalance is not set', async () => {
     const { prisma, tx } = makePrisma();
-    tx.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 500n } });
+    tx.earningsLedger.groupBy.mockResolvedValue([
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 500n } },
+    ]);
 
     await expect(eraseAccountIdentity(prisma, 'user-1')).rejects.toThrow(
       /blocked while.*earnings remain.*forfeitBalance=true/,
@@ -256,10 +363,11 @@ describe('eraseAccountIdentity', () => {
         action: 'delete_account',
         targetType: 'user',
         targetId: 'user-1',
-        beforeSnap: { priorEmail: 'person@example.com', status: 'active' },
+        beforeSnap: { status: 'active', emailErased: true },
       }),
       expect.anything(),
     );
+    expect(JSON.stringify(audit.logStrict.mock.calls)).not.toContain('person@example.com');
     // Ensure the audit was written AFTER the user was marked deleted.
     expect(tx.user.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'user-1' } }),
@@ -321,9 +429,8 @@ describe('eraseAccountIdentity', () => {
   // is a deliberate, non-retryable outcome.
   it('does not retry a non-serialization refusal', async () => {
     const { prisma, tx } = makePrisma();
-    tx.earningsLedger.aggregate.mockResolvedValue({ _sum: { amountMinor: 1n } });
     tx.earningsLedger.groupBy.mockResolvedValue([
-      { currency: 'USD', _sum: { amountMinor: 5000n } },
+      { currency: 'USD', entryType: 'credit', status: 'confirmed', _sum: { amountMinor: 5000n } },
     ]);
 
     await expect(eraseAccountIdentity(prisma, 'user-1')).rejects.toBeInstanceOf(ConflictException);

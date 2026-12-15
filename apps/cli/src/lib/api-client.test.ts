@@ -16,6 +16,7 @@ vi.mock('./credentials', async () => {
 
 import { ApiClient, resolveApiBaseUrl, waitlistUrl } from './api-client';
 import { Credentials } from './credentials';
+import { createCliWaitAssertionProvider } from './wait-attestation-provider';
 
 const creds: Credentials = {
   email: 'dev@example.com',
@@ -132,7 +133,7 @@ describe('ApiClient transport policy', () => {
         rawRequest.call(
           new ApiClient(creds),
           'POST',
-          `http://127.0.0.1:${address.port}/agent-events/batch`,
+          `http://127.0.0.1:${address.port}/api/v1/agent-events/batch`,
           {},
         ),
       ).resolves.toEqual({});
@@ -296,5 +297,54 @@ describe('signup mode and waitlist link', () => {
 
   it('falls back to the production waitlist for an unparseable API URL', () => {
     expect(waitlistUrl('not a url')).toBe('https://ateva.vercel.app/#waitlist');
+  });
+
+  it('retries non-JSON 502 responses via attached status property', async () => {
+    let calls = 0;
+    const server = http.createServer((_request, response) => {
+      calls += 1;
+      if (calls === 1) {
+        response.writeHead(502, { 'Content-Type': 'text/html' });
+        response.end('<html>Bad Gateway</html>');
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Test server did not bind');
+    try {
+      const client = new ApiClient(creds);
+      const rawRequest = (
+        client as unknown as {
+          raw<T>(method: 'GET' | 'POST' | 'PATCH', path: string): Promise<T>;
+        }
+      ).raw;
+      await expect(
+        rawRequest.call(client, 'GET', `http://127.0.0.1:${address.port}/api/v1/health`),
+      ).resolves.toEqual({ ok: true });
+      expect(calls).toBe(2);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it('enforces HTTPS on non-loopback wait-attestation providers regardless of NODE_ENV', () => {
+    expect(() =>
+      createCliWaitAssertionProvider({
+        ATEVA_ATTESTATION_PROVIDER: 'stub',
+        ATEVA_ATTESTATION_PROVIDER_URL: 'http://attest.example.com/attest',
+      }),
+    ).toThrow(/https:\/\//);
+
+    expect(
+      createCliWaitAssertionProvider({
+        ATEVA_ATTESTATION_PROVIDER: 'stub',
+        ATEVA_ATTESTATION_PROVIDER_URL: 'http://127.0.0.1:4003/attest',
+      }),
+    ).not.toBeNull();
   });
 });

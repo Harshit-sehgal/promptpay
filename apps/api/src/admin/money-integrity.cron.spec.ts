@@ -77,6 +77,7 @@ function makeCron(
     alert: vi.fn(),
     alertLedgerDiscrepancy: vi.fn(),
     alertNegativeAdvertiserBalance: vi.fn(),
+    alertNegativeDeveloperBalance: vi.fn(),
     alertCampaignOverBudget: vi.fn(),
     alertAuditDeadLetter: vi.fn(),
   } as unknown as AlertsService;
@@ -145,5 +146,32 @@ describe('MoneyIntegrityCronService alerting', () => {
     expect(alerts.alertCampaignOverBudget).toHaveBeenCalled();
     expect(alerts.alertAuditDeadLetter).toHaveBeenCalled();
     expect(metrics.recordFailedAuditRows).toHaveBeenCalledWith(2);
+  });
+
+  it('alerts negative developer balance using alertNegativeDeveloperBalance without logging PII email', async () => {
+    const { cron, admin, alerts } = makeCron({ report: 'healthy' });
+    (admin.getMoneyIntegrityReport as ReturnType<typeof vi.fn>).mockResolvedValue({
+      status: 'unhealthy',
+      globalReconciliation: { discrepancyMinor: 0n, currency: 'USD' },
+      globalReconciliationByCurrency: { USD: { discrepancyMinor: 0n, currency: 'USD' } },
+      campaignDiscrepancies: [],
+      negativeDeveloperBalances: [
+        { userId: 'dev-99', email: 'secret-dev@example.com', balanceMinor: -250n, currency: 'USD' },
+      ],
+    });
+    const loggerErrorSpy = vi.spyOn(
+      (cron as unknown as { logger: { error: (msg: string) => void } }).logger,
+      'error',
+    );
+
+    await (cron as unknown as { tick: () => Promise<void> }).tick();
+
+    expect(alerts.alertNegativeDeveloperBalance).toHaveBeenCalledWith({
+      userId: 'dev-99',
+      currency: 'USD',
+    });
+    expect(alerts.alertNegativeAdvertiserBalance).not.toHaveBeenCalled();
+    expect(loggerErrorSpy).toHaveBeenCalled();
+    expect(loggerErrorSpy.mock.calls[0]?.[0]).not.toContain('secret-dev@example.com');
   });
 });

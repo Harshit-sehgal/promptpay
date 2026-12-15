@@ -912,7 +912,11 @@ export class AdminPayoutsTrait {
       idempotencyKey: string;
     },
   ) {
-    if (process.env.NODE_ENV === 'production') {
+    const envKind = (
+      process.env.ATEVA_ENVIRONMENT_KIND ??
+      (process.env.NODE_ENV === 'production' ? 'production' : 'development')
+    ).toLowerCase();
+    if (envKind === 'production') {
       throw new ForbiddenException('Advertiser faucet is disabled in production');
     }
     if (process.env.ENABLE_STAGING_FAUCET !== 'true') {

@@ -143,38 +143,67 @@ describe('LedgerService', () => {
   });
 
   describe('releaseEarnings', () => {
-    it('releases every row stamped by the resolved flag and leaves other flags held', async () => {
+    it('releases every row stamped by the resolved flag, preserves unmatured holds as estimated, and leaves other flags held', async () => {
+      const future = new Date(Date.now() + 86_400_000);
+      const past = new Date(Date.now() - 86_400_000);
       const rows = [
-        { id: 'earn-1', userId: 'u-1', impressionId: 'imp-1', status: 'held', heldByFlagId: 'F1' },
-        { id: 'earn-2', userId: 'u-1', impressionId: 'imp-2', status: 'held', heldByFlagId: 'F1' },
-        { id: 'earn-3', userId: 'u-1', impressionId: 'imp-1', status: 'held', heldByFlagId: 'F2' },
+        {
+          id: 'earn-1',
+          userId: 'u-1',
+          impressionId: 'imp-1',
+          status: 'held',
+          heldByFlagId: 'F1',
+          availableAt: past,
+        },
+        {
+          id: 'earn-2',
+          userId: 'u-1',
+          impressionId: 'imp-2',
+          status: 'held',
+          heldByFlagId: 'F1',
+          availableAt: future,
+        },
+        {
+          id: 'earn-3',
+          userId: 'u-1',
+          impressionId: 'imp-1',
+          status: 'held',
+          heldByFlagId: 'F2',
+          availableAt: null,
+        },
       ];
       mockPrisma.earningsLedger.updateMany.mockImplementation(async ({ where, data }) => {
         let count = 0;
         for (const row of rows) {
           if (
-            row.userId === where.userId &&
-            row.status === where.status &&
-            row.heldByFlagId === where.heldByFlagId
+            row.userId !== where.userId ||
+            row.status !== where.status ||
+            row.heldByFlagId !== where.heldByFlagId
           ) {
-            Object.assign(row, data);
-            count += 1;
+            continue;
           }
+          if (where.availableAt?.gt) {
+            if (!(row.availableAt && row.availableAt > where.availableAt.gt)) continue;
+          } else if (where.OR) {
+            const matured =
+              row.availableAt === null ||
+              (row.availableAt !== null && row.availableAt <= where.OR[1].availableAt.lte);
+            if (!matured) continue;
+          }
+          Object.assign(row, data);
+          count += 1;
         }
         return { count };
       });
 
-      await service.releaseEarnings('u-1', { impressionId: 'imp-1', flagId: 'F1' });
+      const res = await service.releaseEarnings('u-1', { impressionId: 'imp-1', flagId: 'F1' });
 
+      expect(res).toEqual({ count: 2 });
       expect(rows).toEqual([
         expect.objectContaining({ id: 'earn-1', status: 'confirmed', heldByFlagId: null }),
-        expect.objectContaining({ id: 'earn-2', status: 'confirmed', heldByFlagId: null }),
+        expect.objectContaining({ id: 'earn-2', status: 'estimated', heldByFlagId: null }),
         expect.objectContaining({ id: 'earn-3', status: 'held', heldByFlagId: 'F2' }),
       ]);
-      expect(mockPrisma.earningsLedger.updateMany).toHaveBeenCalledWith({
-        where: { userId: 'u-1', heldByFlagId: 'F1', status: 'held' },
-        data: { status: 'confirmed', heldByFlagId: null },
-      });
     });
   });
 
@@ -698,6 +727,7 @@ describe('LedgerService', () => {
       expect(mockPrisma.earningsLedger.updateMany).toHaveBeenCalledWith({
         where: {
           impressionId,
+          entryType: 'credit',
           status: { in: ['estimated', 'pending', 'confirmed', 'held'] },
         },
         data: expect.objectContaining({
@@ -707,15 +737,15 @@ describe('LedgerService', () => {
         }),
       });
 
-      // 2. Advertiser compensating credit with the FULL bid (advertiser must
-      //    not pay for fraud) under the `-rev` idempotency suffix.
+      // 2. Advertiser compensating reversal — full bid back to the advertiser
+      //    under the `-rev` idempotency suffix.
       expect(mockPrisma.advertiserLedger.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { idempotencyKey: `imp-${impressionId}-adv-rev` },
           create: expect.objectContaining({
             advertiserId: 'adv-1',
             campaignId: 'cmp-1',
-            entryType: 'credit',
+            entryType: 'reversal',
             status: 'confirmed',
             amountMinor: 1000n,
             currency: 'USD',
@@ -915,13 +945,13 @@ describe('LedgerService', () => {
         }),
       );
 
-      // 2. Advertiser compensating credit keyed on the click prefix.
+      // 2. Advertiser compensating reversal keyed on the click prefix.
       expect(mockPrisma.advertiserLedger.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { idempotencyKey: `clk-${clickId}-adv-rev` },
           create: expect.objectContaining({
             advertiserId: 'adv-click',
-            entryType: 'credit',
+            entryType: 'reversal',
             amountMinor: 500n,
           }),
         }),
@@ -961,6 +991,80 @@ describe('LedgerService', () => {
       // No audit row either — nothing moved, so there is nothing to record.
       expect(mockAudit.log).not.toHaveBeenCalled();
     });
+
+    it('filters holdEarnings and reverseEarnings to entryType credit so recovery debits are never erased', async () => {
+      mockPrisma.earningsLedger.updateMany.mockResolvedValue({ count: 1 });
+      await service.holdEarnings('u-debt', { flagId: 'flag-1', reason: 'fraud' });
+      expect(mockPrisma.earningsLedger.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ userId: 'u-debt', entryType: 'credit' }),
+        }),
+      );
+
+      mockPrisma.advertiserLedger.findUnique.mockResolvedValueOnce({
+        id: 'adv-1',
+        advertiserId: 'adv-1',
+        campaignId: 'cmp-1',
+        amountMinor: 500n,
+        currency: 'USD',
+        idempotencyKey: 'imp-debt-adv',
+      });
+      mockPrisma.platformLedger.findUnique.mockResolvedValue(null);
+      mockPrisma.earningsLedger.findMany.mockResolvedValueOnce([]);
+      await service.reverseEarnings({ impressionId: 'imp-debt' }, 'repeat report');
+      expect(mockPrisma.earningsLedger.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ impressionId: 'imp-debt', entryType: 'credit' }),
+        }),
+      );
+    });
+
+    it('releases previously forfeited FRAUD_RESERVE rows when entity reversal runs later', async () => {
+      mockPrisma.advertiserLedger.findUnique.mockResolvedValueOnce({
+        id: 'adv-1',
+        advertiserId: 'adv-1',
+        campaignId: 'cmp-1',
+        amountMinor: 1000n,
+        currency: 'USD',
+        idempotencyKey: 'imp-forfeit-adv',
+      });
+      mockPrisma.platformLedger.findUnique
+        .mockResolvedValueOnce({
+          id: 'plt-1',
+          campaignId: 'cmp-1',
+          amountMinor: 300n,
+          currency: 'USD',
+          idempotencyKey: 'imp-forfeit-plt',
+        })
+        .mockResolvedValueOnce({
+          id: 'res-1',
+          campaignId: 'cmp-1',
+          amountMinor: 100n,
+          currency: 'USD',
+          idempotencyKey: 'imp-forfeit-res',
+        });
+      mockPrisma.earningsLedger.updateMany.mockResolvedValue({ count: 0 });
+      mockPrisma.earningsLedger.findMany
+        .mockResolvedValueOnce([]) // no paid entries
+        .mockResolvedValueOnce([
+          { id: 'earn-forf-1', amountMinor: 600n, currency: 'USD', campaignId: 'cmp-1' },
+        ]);
+      mockPrisma.advertiserLedger.upsert.mockResolvedValue({});
+      mockPrisma.platformLedger.upsert.mockResolvedValue({});
+
+      await service.reverseEarnings({ impressionId: 'imp-forfeit' }, 'ad fraud');
+
+      expect(mockPrisma.platformLedger.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { idempotencyKey: 'imp-imp-forfeit-forfeit-res-rev-earn-forf-1' },
+          create: expect.objectContaining({
+            entryType: 'reversal',
+            bucket: 'fraud_reserve',
+            amountMinor: 600n,
+          }),
+        }),
+      );
+    });
   });
 
   describe('getPlatformBreakdown', () => {
@@ -997,7 +1101,9 @@ describe('LedgerService', () => {
           { currency: 'USD', _sum: { amountMinor: 200n } },
           { currency: 'EUR', _sum: { amountMinor: 300n } },
         ])
-        .mockResolvedValueOnce([{ currency: 'EUR', _sum: { amountMinor: 25n } }]);
+        .mockResolvedValueOnce([{ currency: 'EUR', _sum: { amountMinor: 25n } }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
 
       const result = await service.getPlatformBreakdown();
 
@@ -1007,21 +1113,41 @@ describe('LedgerService', () => {
       // scalar is the EUR total (NOT the USD total). The byCurrency maps below
       // still carry the full per-currency breakdown.
       expect(result.totalEarnings).toBe(1750n); // EUR = 2000 − 250 (debit)
-      expect(result.totalAdvertiserSpend).toBe(2200n); // EUR = 2600 − 400 (refund)
+      expect(result.totalAdvertiserSpend).toBe(2200n); // EUR = 2600 − 400 (reversal)
       expect(result.totalPlatformFee).toBe(700n); // EUR = 700 (no EUR reversal)
       expect(result.totalReserve).toBe(275n); // EUR = 300 − 25 (reversal)
+      expect(result.totalReferralBonus).toBe(0n);
       expect(result.byCurrency).toEqual({
         totalEarnings: { USD: 900n, EUR: 1750n },
         totalAdvertiserSpend: { USD: 1500n, EUR: 2200n },
         totalPlatformFee: { USD: 450n, EUR: 700n },
         totalReserve: { USD: 200n, EUR: 275n },
+        totalReferralBonus: {},
       });
       expect(result.earningsLedger.pendingMinor).toBe(125n); // EUR = 125
       expect(result.earningsLedger.pendingByCurrency).toEqual({ USD: 75n, EUR: 125n });
       expect(mockPrisma.earningsLedger.groupBy).toHaveBeenCalledWith({
         by: ['currency'],
         _sum: { amountMinor: true },
-        where: { entryType: 'credit', status: { in: ['confirmed', 'paid'] } },
+        where: {
+          entryType: 'credit',
+          status: { in: ['estimated', 'pending', 'confirmed', 'held', 'paid'] },
+        },
+      });
+      expect(mockPrisma.earningsLedger.groupBy).toHaveBeenCalledWith({
+        by: ['currency'],
+        _sum: { amountMinor: true },
+        where: { entryType: 'debit', status: 'confirmed' },
+      });
+      expect(mockPrisma.advertiserLedger.groupBy).toHaveBeenCalledWith({
+        by: ['currency'],
+        _sum: { amountMinor: true },
+        where: { entryType: 'debit', status: { in: ['confirmed', 'paid'] } },
+      });
+      expect(mockPrisma.advertiserLedger.groupBy).toHaveBeenCalledWith({
+        by: ['currency'],
+        _sum: { amountMinor: true },
+        where: { entryType: 'reversal', status: 'confirmed' },
       });
       expect(mockPrisma.earningsLedger.groupBy).toHaveBeenCalledWith({
         by: ['currency'],

@@ -513,6 +513,38 @@ export class PayoutRequestTrait {
           throw new ForbiddenException('Payout blocked due to pending fraud review');
         }
 
+        // Authoritative inside-tx available balance check (under the user's
+        // payout-account and payout-fraud advisory locks): prevents concurrent
+        // requests or late recovery-debt writes from bypassing the unlocked
+        // outer pre-check.
+        const [txCredits, txDebits, txAllocated] = await Promise.all([
+          tx.earningsLedger.aggregate({
+            where: { userId, status: 'confirmed', entryType: 'credit', currency },
+            _sum: { amountMinor: true },
+          }),
+          tx.earningsLedger.aggregate({
+            where: { userId, status: 'confirmed', entryType: 'debit', currency },
+            _sum: { amountMinor: true },
+          }),
+          tx.payoutAllocation.aggregate({
+            where: {
+              earningsEntry: { currency },
+              payoutRequest: {
+                userId,
+                status: { in: RESERVED_PAYOUT_STATUSES },
+              },
+            },
+            _sum: { amountMinor: true },
+          }),
+        ]);
+        const txAvailable =
+          (txCredits._sum.amountMinor ?? 0n) -
+          (txDebits._sum.amountMinor ?? 0n) -
+          (txAllocated._sum.amountMinor ?? 0n);
+        if (dto.amountMinor > txAvailable) {
+          throw new BadRequestException('Insufficient available earnings');
+        }
+
         // Create the payout request. If a concurrent request with the same
         // idempotency key committed between the pre-check and this INSERT, the
         // unique constraint throws P2002. We deliberately do NOT catch it here:
@@ -1261,13 +1293,15 @@ export class PayoutRequestTrait {
         },
       });
       if (txUpdate.count === 0) {
-        const existingTx = await tx.payoutTransaction.findFirst({
-          where: {
-            provider: payout.payoutAccount.provider,
-            providerTxId: data.providerTxId,
-          },
-          select: { id: true, payoutRequestId: true, status: true },
-        });
+        const existingTx = data.providerTxId
+          ? await tx.payoutTransaction.findFirst({
+              where: {
+                provider: payout.payoutAccount.provider,
+                providerTxId: data.providerTxId,
+              },
+              select: { id: true, payoutRequestId: true, status: true },
+            })
+          : null;
         if (existingTx) {
           if (existingTx.payoutRequestId !== payoutId) {
             throw new BadRequestException(
@@ -1419,13 +1453,15 @@ export class PayoutRequestTrait {
         data: { status: PayoutStatus.FAILED, failureReason: data.failureReason },
       });
       if (txUpdate.count === 0) {
-        const existingTx = await tx.payoutTransaction.findFirst({
-          where: {
-            provider: dbProvider,
-            providerTxId: data.providerTxId,
-          },
-          select: { id: true, payoutRequestId: true, status: true },
-        });
+        const existingTx = data.providerTxId
+          ? await tx.payoutTransaction.findFirst({
+              where: {
+                provider: dbProvider,
+                providerTxId: data.providerTxId,
+              },
+              select: { id: true, payoutRequestId: true, status: true },
+            })
+          : null;
         if (existingTx) {
           if (existingTx.payoutRequestId !== payoutId) {
             throw new BadRequestException(

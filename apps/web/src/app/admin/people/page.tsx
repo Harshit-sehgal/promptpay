@@ -110,7 +110,13 @@ function PeopleView() {
           <Stat
             label="Waitlist"
             value={figure(waitlist?.total)}
-            detail={waitlist ? `${waitlist.last7d.toLocaleString()} in 7 days` : undefined}
+            detail={
+              waitlist
+                ? waitlist.audiences
+                  ? `${waitlist.audiences.developer.toLocaleString()} developers, ${waitlist.audiences.advertiser.toLocaleString()} advertisers (${waitlist.last7d.toLocaleString()} in 7 days)`
+                  : `${waitlist.last7d.toLocaleString()} in 7 days`
+                : undefined
+            }
           />
         </Panel>
         <Panel label="Waitlist pending">
@@ -126,6 +132,14 @@ function PeopleView() {
 
       <Panel label="Signups in the last 30 days">
         <PanelHeader title="Signups, last 30 days" />
+        {waitlist?.funnel30d && (
+          <p className="mb-3 text-sm text-[var(--muted)]">
+            Waitlist form: seen {waitlist.funnel30d.views.toLocaleString()}, started{' '}
+            {waitlist.funnel30d.starts.toLocaleString()}, joined{' '}
+            {waitlist.funnel30d.joined.toLocaleString()}. Seen and started count once per browser
+            tab.
+          </p>
+        )}
         {summary ? (
           <SignupsChart days={summary.signupsByDay} />
         ) : (

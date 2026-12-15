@@ -159,17 +159,17 @@ async function main() {
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
 
-    const created = await prisma.$transaction(async (tx) => {
-      const racedAdmin = await tx.user.findFirst({
-        where: { role: { in: ['admin', 'super_admin'] } },
-        select: { id: true },
-      });
-      if (racedAdmin) throw new Error('an administrator was created concurrently; aborting');
+    let created;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        created = await prisma.$transaction(async (tx) => {
+          const racedAdmin = await tx.user.findFirst({
+            where: { role: { in: ['admin', 'super_admin'] } },
+            select: { id: true },
+          });
+          if (racedAdmin) throw new Error('an administrator was created concurrently; aborting');
 
-      let user;
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        try {
-          user = await tx.user.create({
+          const user = await tx.user.create({
             data: {
               email,
               passwordHash,
@@ -183,39 +183,39 @@ async function main() {
               referralCode: newReferralCode(),
             },
           });
-          break;
-        } catch (error) {
-          if (error?.code === 'P2002' && String(error?.meta?.target ?? '').includes('referral')) {
-            continue;
-          }
-          if (error?.code === 'P2002') {
-            throw new Error(`a user with email ${email} already exists`);
-          }
-          throw error;
+
+          await tx.adminUser.create({
+            data: { userId: user.id, adminRole: ADMIN_ROLE, permissions: [] },
+          });
+
+          // Written inside the transaction on purpose: creating the most
+          // privileged account in the system must not be able to commit without
+          // its audit record. Mirrors `audit.logStrict(..., tx)` in the API.
+          await tx.auditLog.create({
+            data: {
+              actorId: user.id,
+              actorRole: ADMIN_ROLE,
+              targetType: 'user',
+              targetId: user.id,
+              action: 'admin.bootstrap',
+              afterSnap: { email, role: ADMIN_ROLE, source: 'scripts/bootstrap-admin.mjs' },
+            },
+          });
+
+          return user;
+        });
+        break;
+      } catch (error) {
+        if (error?.code === 'P2002' && String(error?.meta?.target ?? '').includes('referral')) {
+          continue;
         }
+        if (error?.code === 'P2002') {
+          throw new Error(`a user with email ${email} already exists`);
+        }
+        throw error;
       }
-      if (!user) throw new Error('could not allocate a unique referral code');
-
-      await tx.adminUser.create({
-        data: { userId: user.id, adminRole: ADMIN_ROLE, permissions: [] },
-      });
-
-      // Written inside the transaction on purpose: creating the most
-      // privileged account in the system must not be able to commit without
-      // its audit record. Mirrors `audit.logStrict(..., tx)` in the API.
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          actorRole: ADMIN_ROLE,
-          targetType: 'user',
-          targetId: user.id,
-          action: 'admin.bootstrap',
-          afterSnap: { email, role: ADMIN_ROLE, source: 'scripts/bootstrap-admin.mjs' },
-        },
-      });
-
-      return user;
-    });
+    }
+    if (!created) throw new Error('could not allocate a unique referral code');
 
     console.log(
       [

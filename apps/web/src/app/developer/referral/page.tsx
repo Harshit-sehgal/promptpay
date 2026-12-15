@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LoadingSpinner, StatusBadge } from '@/components';
 import { Notice, PageHeader, Panel, PanelHeader, Stat } from '@/components/dash';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -32,7 +32,8 @@ export default function ReferralPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const { info } = useToast();
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { info, error: showError } = useToast();
 
   useEffect(() => {
     referralApi
@@ -40,14 +41,22 @@ export default function ReferralPage() {
       .then((res) => setData(res.data))
       .catch((err: unknown) => setError(getErrorMessage(err, 'Failed to load referral data')))
       .finally(() => setLoading(false));
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
   }, []);
 
-  const handleCopy = () => {
-    if (data?.referralLink) {
-      navigator.clipboard.writeText(data.referralLink);
+  const handleCopy = async () => {
+    if (!data?.referralLink) return;
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(data.referralLink);
       setCopied(true);
       info('Referral link copied to clipboard');
-      setTimeout(() => setCopied(false), 2000);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      showError('Copy failed. Select the link and copy it manually.');
     }
   };
 
@@ -105,7 +114,11 @@ export default function ReferralPage() {
                 <code className="min-w-0 flex-1 rounded-xl border border-[var(--hair)] bg-[var(--page)] px-4 py-3 text-sm break-all text-[var(--ink)]">
                   {data.referralLink}
                 </code>
-                <button onClick={handleCopy} className="dash-btn dash-btn--primary dash-btn--md">
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="dash-btn dash-btn--primary dash-btn--md"
+                >
                   {copied ? 'Copied' : 'Copy link'}
                 </button>
               </div>

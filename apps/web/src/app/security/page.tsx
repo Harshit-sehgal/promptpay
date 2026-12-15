@@ -57,8 +57,8 @@ export default function SecurityPage() {
           <section className="space-y-3">
             <h2 className="text-xl font-semibold text-surface-900 font-sans">Sign-in</h2>
             <p className="text-surface-600 text-base leading-7">
-              Sessions use short-lived access tokens and signed refresh tokens. Google and GitHub
-              sign-ins are verified on our server.
+              Sessions use short-lived access tokens and signed refresh tokens. Google sign-ins are
+              verified on our server.
             </p>
           </section>
         </div>

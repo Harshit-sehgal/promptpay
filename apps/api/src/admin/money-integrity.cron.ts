@@ -97,8 +97,7 @@ export class MoneyIntegrityCronService implements OnApplicationBootstrap, OnModu
             `campaign ${d.campaignId} (${d.campaignName}): currency=${d.currency} spend=${d.budgetSpentMinor} debits=${d.ledgerDebits} diff=${d.diff}`,
         ),
         ...report.negativeDeveloperBalances.map(
-          (b) =>
-            `developer ${b.userId} (${b.email}): currency=${b.currency} negative balance=${b.balanceMinor}`,
+          (b) => `developer ${b.userId}: currency=${b.currency} negative balance=${b.balanceMinor}`,
         ),
       ];
 
@@ -127,7 +126,7 @@ export class MoneyIntegrityCronService implements OnApplicationBootstrap, OnModu
         negativeBalanceCount: report.negativeDeveloperBalances.length,
       });
       for (const b of report.negativeDeveloperBalances) {
-        this.alerts.alertNegativeAdvertiserBalance({ userId: b.userId, currency: b.currency });
+        this.alerts.alertNegativeDeveloperBalance({ userId: b.userId, currency: b.currency });
       }
       for (const d of report.campaignDiscrepancies) {
         this.alerts.alertCampaignOverBudget({ campaignId: d.campaignId, currency: d.currency });

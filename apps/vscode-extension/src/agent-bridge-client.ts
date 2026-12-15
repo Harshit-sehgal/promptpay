@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
@@ -25,6 +26,7 @@ export type AgentBridgeClientOptions = {
  */
 export class AgentBridgeClient implements vscode.Disposable {
   private socket?: net.Socket;
+  private authTimer?: NodeJS.Timeout;
   private reconnectTimer?: NodeJS.Timeout;
   private reconnectDelay = INITIAL_RECONNECT_MS;
   private started = false;
@@ -77,10 +79,13 @@ export class AgentBridgeClient implements vscode.Disposable {
     this.socket = socket;
     this.authenticated = false;
     this.buffer = '';
-    let settled = false;
-    const authTimer = setTimeout(() => {
-      if (!settled) socket.destroy(new Error('Ateva bridge subscription timed out'));
+    if (this.authTimer) clearTimeout(this.authTimer);
+    this.authTimer = setTimeout(() => {
+      if (!this.authenticated && this.socket === socket) {
+        socket.destroy(new Error('Ateva bridge subscription timed out'));
+      }
     }, AUTH_TIMEOUT_MS);
+    this.authTimer.unref?.();
 
     socket.setEncoding('utf8');
     socket.on('connect', () => {
@@ -91,24 +96,17 @@ export class AgentBridgeClient implements vscode.Disposable {
       this.options.onError?.(error);
     });
     socket.on('close', () => {
-      settled = true;
-      clearTimeout(authTimer);
-      this.socket = undefined;
+      if (this.authTimer) {
+        clearTimeout(this.authTimer);
+        this.authTimer = undefined;
+      }
+      if (this.socket === socket) {
+        this.socket = undefined;
+      }
       this.authenticated = false;
       this.buffer = '';
       if (!this.disposed) this.scheduleReconnect();
     });
-
-    // A successful welcome resets backoff; malformed/rejected messages leave
-    // the socket to close and trigger the normal reconnect path.
-    const welcome = (chunk: string) => {
-      if (chunk.includes('"type":"subscribed"')) {
-        this.reconnectDelay = INITIAL_RECONNECT_MS;
-        clearTimeout(authTimer);
-        socket.off('data', welcome);
-      }
-    };
-    socket.on('data', welcome);
   }
 
   private readChunk(chunk: string): void {
@@ -119,6 +117,7 @@ export class AgentBridgeClient implements vscode.Disposable {
     }
 
     for (;;) {
+      if (!this.socket || this.socket.destroyed) return;
       const newline = this.buffer.indexOf('\n');
       if (newline < 0) return;
       const line = this.buffer.slice(0, newline);
@@ -145,6 +144,10 @@ export class AgentBridgeClient implements vscode.Disposable {
         this.socket?.destroy(new Error('Ateva bridge protocol version is unsupported'));
         return;
       }
+      if (this.authTimer) {
+        clearTimeout(this.authTimer);
+        this.authTimer = undefined;
+      }
       this.authenticated = true;
       this.reconnectDelay = INITIAL_RECONNECT_MS;
       return;
@@ -169,6 +172,10 @@ export class AgentBridgeClient implements vscode.Disposable {
   }
 
   private destroySocket(): void {
+    if (this.authTimer) {
+      clearTimeout(this.authTimer);
+      this.authTimer = undefined;
+    }
     if (!this.socket) return;
     this.socket.removeAllListeners();
     this.socket.destroy();
@@ -186,10 +193,14 @@ export function getDefaultBridgePaths(
     process.platform === 'win32' && env.APPDATA
       ? path.join(env.APPDATA, 'Ateva')
       : path.join(env.XDG_CONFIG_HOME ?? path.join(homeDirectory, '.config'), 'ateva');
+  const pipeScope = createHash('sha256')
+    .update(path.resolve(directory).toLowerCase())
+    .digest('hex')
+    .slice(0, 12);
   return {
     socketPath:
       process.platform === 'win32'
-        ? '\\\\.\\pipe\\ateva-bridge-events'
+        ? `\\\\.\\pipe\\ateva-bridge-events-${pipeScope}`
         : path.join(directory, 'bridge-events.sock'),
     secretPath: path.join(directory, 'bridge.secret'),
   };

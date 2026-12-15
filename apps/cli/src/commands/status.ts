@@ -122,7 +122,9 @@ export async function runStatus() {
       `  Lifetime:       ${formatCurrency(overviewAmountForCurrency(overview.lifetimeEarningsByCurrency, overview.lifetimeEarnings, displayCurrency), displayCurrency)}`,
     );
     console.log(`  Trust Level:    ${overview.trustLevel}`);
-    if (overview.trustScore) console.log(`  Trust Score:    ${overview.trustScore}`);
+    if (overview.trustScore !== undefined) {
+      console.log(`  Trust Score:    ${overview.trustScore}`);
+    }
     console.log();
   } catch (err: unknown) {
     if (getErrorStatus(err) === 401) {

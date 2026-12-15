@@ -33,23 +33,21 @@ const geistMono = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_WEB_URL ?? 'https://ateva.vercel.app'),
-  title: 'Ateva: a clearly labelled sponsored card while your AI coding agent works',
+  title: 'Ateva: labelled sponsored cards for AI coding agent waits',
   description:
     'Ateva shows one small, clearly labelled sponsored card while your AI coding agent works, and nothing while you type or read code. Private beta; rewards and campaign billing remain disabled.',
   keywords: ['AI wait time', 'developer ads', 'privacy-first ads'],
+  // './' resolves to each page's own path, so `?ref=` and `utm_*` links count
+  // as one page.
+  alternates: { canonical: './' },
+  // No title or description here: Next fills them from each page's own.
   openGraph: {
     type: 'website',
     siteName: 'Ateva',
-    title: 'Ateva: a clearly labelled sponsored card while your AI coding agent works',
-    description:
-      'Ateva shows one small, clearly labelled sponsored card while your AI coding agent works, and nothing while you type or read code. Private beta; rewards and campaign billing remain disabled.',
-    url: '/',
+    url: './',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Ateva: a clearly labelled sponsored card while your AI coding agent works',
-    description:
-      'Ateva shows one small, clearly labelled sponsored card while your AI coding agent works, and nothing while you type or read code. Private beta; rewards and campaign billing remain disabled.',
   },
   icons: {
     icon: '/favicon.svg',

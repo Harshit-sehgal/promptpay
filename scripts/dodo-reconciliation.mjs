@@ -231,14 +231,33 @@ export function buildDodoReconciliationReport({
 
   // Deposit credits exclude dispute-restoration rows: a won/cancelled dispute
   // writes a fresh confirmed credit carrying the ORIGINAL dodoPaymentId
-  // (`dodo_dispute_restore_…`), so including it would double-count the
-  // deposit in both the amount parity and the duplicate check (P2, PR #47).
+  // (`dodo_dispute_restore_…`), so including it in paymentLedger would report
+  // duplicate advertiser deposit credits on the same payment.
   const depositCredits = (row) =>
     row.entryType === 'credit' &&
     row.paymentId &&
     row.status === 'confirmed' &&
     !row.idempotencyKey.startsWith('dodo_dispute_restore_');
   const paymentLedger = groupIds(advertiser.filter(depositCredits), 'paymentId');
+  // Dispute-carved slices (open held slice, won restore credit, lost reversal
+  // write-off) were decremented in place on the parent deposit credit when
+  // dispute.opened ran; add them back for payment-amount parity without counting
+  // them as duplicate deposits. Retired holds (status 'reversed') are excluded
+  // because their terminal restore/write-off row replaces them.
+  const disputePaymentSlices = groupIds(
+    advertiser.filter(
+      (row) =>
+        Boolean(row.paymentId) &&
+        ((row.entryType === 'hold' && row.status === 'held') ||
+          (row.entryType === 'credit' &&
+            row.status === 'confirmed' &&
+            row.idempotencyKey.startsWith('dodo_dispute_restore_')) ||
+          (row.entryType === 'reversal' &&
+            row.status === 'reversed' &&
+            row.idempotencyKey.startsWith('dodo_dispute_writeoff_'))),
+    ),
+    'paymentId',
+  );
   const paymentCash = groupIds(
     platform
       .filter(
@@ -256,17 +275,23 @@ export function buildDodoReconciliationReport({
       continue;
     }
     const advertiserRows = paymentLedger.get(event.paymentId) ?? [];
+    const disputeSlices = disputePaymentSlices.get(event.paymentId) ?? [];
     const cashRows = paymentCash.get(event.paymentId) ?? [];
     if (advertiserRows.length === 0) {
       mismatches.push(
         mismatch('missing_advertiser_credit', event.paymentId, `webhook ${event.eventId}`),
       );
-    } else if (event.amount && advertiserRows.some((row) => row.amount === null)) {
+    } else if (
+      event.amount &&
+      [...advertiserRows, ...disputeSlices].some((row) => row.amount === null)
+    ) {
       mismatches.push(
         mismatch('invalid_advertiser_amount', event.paymentId, 'ledger amount is not an integer'),
       );
     } else if (event.amount) {
-      const advertiserTotal = sumStrings(advertiserRows.map((row) => row.amount));
+      const advertiserTotal = sumStrings(
+        [...advertiserRows, ...disputeSlices].map((row) => row.amount),
+      );
       if (advertiserTotal === null || advertiserTotal !== event.amount) {
         mismatches.push(
           mismatch(

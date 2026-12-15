@@ -123,4 +123,29 @@ describe('shadow attention contract', () => {
       }),
     ).toThrow();
   });
+
+  it('validates policy bounds and rejects extra input fields cleanly in evaluateShadowAttention', () => {
+    expect(() =>
+      evaluateShadowAttention(
+        { renderedMs: 20_000, viewableMs: 15_000, aiEligibleMs: 10_000 },
+        { ...policy, alphaPpm: -1n },
+      ),
+    ).toThrow();
+
+    const extraInput = {
+      renderedMs: 20_000,
+      viewableMs: 15_000,
+      aiEligibleMs: 10_000,
+      extraCallerKey: 'ignored',
+    };
+    expect(evaluateShadowAttention(extraInput, policy)).toEqual({
+      renderedMs: 20_000,
+      viewableMs: 15_000,
+      aiEligibleMs: 10_000,
+      qualifiedMs: 10_000,
+      passiveMs: 5_000,
+      passiveBillableMs: 5_000,
+      weightedBillablePpmMs: 12_500_000_000n,
+    });
+  });
 });

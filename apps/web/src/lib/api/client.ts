@@ -171,22 +171,29 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Skip if not a 401 or already retried
-    if (error.response?.status !== 401 || originalRequest._retry) {
+    // Skip if no request config, not a 401, or already retried
+    if (!originalRequest || error.response?.status !== 401 || originalRequest._retry) {
       return Promise.reject(error);
     }
 
-    // Don't try to refresh auth endpoints themselves
-    if (
-      originalRequest.url?.includes('/auth/login') ||
-      originalRequest.url?.includes('/auth/signup') ||
-      originalRequest.url?.includes('/auth/google') ||
-      originalRequest.url?.includes('/auth/refresh')
-    ) {
+    // Don't try to refresh auth/credential endpoints themselves
+    const excludedRefreshPaths = [
+      '/auth/login',
+      '/auth/signup',
+      '/auth/google',
+      '/auth/refresh',
+      '/auth/logout',
+      '/auth/step-up',
+      '/auth/2fa/',
+      '/auth/link/google',
+    ];
+    if (excludedRefreshPaths.some((path) => originalRequest.url?.includes(path))) {
       return Promise.reject(error);
     }
 
     if (isRefreshing) {
+      // Mark before queuing so a still-401 retry never re-triggers refresh.
+      originalRequest._retry = true;
       // Another request is already refreshing — queue this one
       return new Promise((resolve, reject) => {
         pendingRequests.push({ resolve, reject });

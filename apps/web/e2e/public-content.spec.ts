@@ -85,7 +85,7 @@ const PUBLIC_ROUTES: PublicRoute[] = [
   },
   {
     path: '/advertisers',
-    expect: ['Join the advertiser waitlist', 'Billing is closed'],
+    expect: ['Join the sponsor waitlist', 'Billing is closed'],
   },
   {
     path: '/security',

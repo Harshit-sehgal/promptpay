@@ -67,3 +67,11 @@ fd0b06e4d58b3238ce5bde9e73d9d6233722d7a4:apps/api/src/payout/dodo-webhook.contro
 # masking that happens to match the generic-api-key heuristic.
 fd7cd2f57bf8eb762596588463ba4417874535c0:.github/workflows/ci.yml:generic-api-key:53
 cc5e7241645032eaa9b5b206f59e5fc0d7846daa:AGENTS.md:generic-api-key:639
+# Reviewed 2026-12-13, not credentials: the truncated JWT placeholder in
+# .env.example (contains "...", now ends with the END marker), ledger
+# idempotency keys in a Dodo webhook spec, and the textbook TOTP example secret
+# JBSWY3DPEHPK3PXP in a shared spec.
+8bf4e517b679b351b323ae78f26c4673fc15975f:.env.example:private-key:63
+8bf4e517b679b351b323ae78f26c4673fc15975f:apps/api/src/payout/dodo-webhook.controller.spec.ts:generic-api-key:508
+8bf4e517b679b351b323ae78f26c4673fc15975f:apps/api/src/payout/dodo-webhook.controller.spec.ts:generic-api-key:568
+8bf4e517b679b351b323ae78f26c4673fc15975f:packages/shared/src/hardening.spec.ts:generic-api-key:127

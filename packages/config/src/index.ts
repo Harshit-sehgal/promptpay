@@ -160,7 +160,17 @@ function isValidDodoBaseUrl(value: string | undefined): boolean {
 function isProductionOrigin(value: string): boolean {
   try {
     const url = new URL(value);
-    const host = url.hostname.toLowerCase();
+    const rawHost = url.hostname.toLowerCase();
+    const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+    const isDisallowedHost =
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      /^127\./.test(host) ||
+      host === '::1' ||
+      host === '::' ||
+      host === '0.0.0.0' ||
+      host === '0:0:0:0:0:0:0:1' ||
+      host === '::ffff:127.0.0.1';
     return (
       url.protocol === 'https:' &&
       !url.username &&
@@ -168,10 +178,39 @@ function isProductionOrigin(value: string): boolean {
       !url.pathname.replace(/\/+$/, '') &&
       !url.search &&
       !url.hash &&
-      host !== 'localhost' &&
-      host !== '127.0.0.1' &&
-      host !== '::1'
+      !isDisallowedHost
     );
+  } catch {
+    return false;
+  }
+}
+
+function isValidWaitlistWebhookUrl(value: string, nodeEnv: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return false;
+    if (nodeEnv !== 'production') {
+      return url.protocol === 'https:' || url.protocol === 'http:';
+    }
+    if (url.protocol !== 'https:') return false;
+    const rawHost = url.hostname.toLowerCase();
+    const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+    const isPrivateOrLocalHost =
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host === '::1' ||
+      host === '::' ||
+      host === '0.0.0.0' ||
+      host === '0:0:0:0:0:0:0:1' ||
+      host === '::ffff:127.0.0.1';
+    return !isPrivateOrLocalHost;
   } catch {
     return false;
   }
@@ -237,7 +276,7 @@ const envSchema = z
     // Operator-only bearer for resetting one isolated sandbox environment.
     // It is intentionally optional at boot; the reset endpoint fails closed
     // until an operator explicitly configures it in a test/sandbox deployment.
-    SANDBOX_RESET_TOKEN: z.string().min(32).max(256).optional(),
+    SANDBOX_RESET_TOKEN: blankAsUnset(z.string().min(32).max(256).optional()),
     ENABLE_STAGING_FAUCET: z.enum(['true', 'false']).default('false'),
     // Default for the `auth.signups.open` runtime switch when no operator has
     // set it. Lets test, CI, sandbox and staging stacks create accounts while
@@ -329,17 +368,19 @@ const envSchema = z
     // allowing production to pin tokens to a concrete deployment.
     JWT_ISSUER: z.string().default('ateva'),
     JWT_AUDIENCE: z.string().default('ateva-client'),
-    JWT_SECRET: z
-      .string()
-      .min(32)
-      .refine(
-        (s) =>
-          !s.includes('change-me') &&
-          !s.includes('replace-with') &&
-          !s.startsWith('dev-jwt-secret'),
-        { message: 'JWT_SECRET must not be a known placeholder' },
-      )
-      .optional(),
+    JWT_SECRET: blankAsUnset(
+      z
+        .string()
+        .min(32)
+        .refine(
+          (s) =>
+            !s.includes('change-me') &&
+            !s.includes('replace-with') &&
+            !s.startsWith('dev-jwt-secret'),
+          { message: 'JWT_SECRET must not be a known placeholder' },
+        )
+        .optional(),
+    ),
     // One <number><s|m|h|d> unit: the only form both the JWT signer (`ms`)
     // and the API's session-expiry parser read the same way.
     JWT_ACCESS_TTL: blankAsUnset(z.string().regex(JWT_TTL_PATTERN, JWT_TTL_MESSAGE).default('15m')),
@@ -351,7 +392,7 @@ const envSchema = z
     TOTP_SECRET_ENCRYPTION_KEY: z.string().optional(),
     // App-level encryption key for queued email payloads. Required in production
     // so a database-only leak does not expose password-reset/email-verify tokens.
-    EMAIL_QUEUE_SECRET: z.string().min(32).optional(),
+    EMAIL_QUEUE_SECRET: blankAsUnset(z.string().min(32).optional()),
     // Extension events use per-device eventSecret values issued at device
     // registration. There is intentionally no shared global extension HMAC.
 
@@ -401,7 +442,7 @@ const envSchema = z
 
     // Money-in processor selection. Unset means no deposit rail is configured
     // and the deposit-session endpoint fails closed with a clean 400 (W1.1).
-    DEPOSIT_PROCESSOR: z.enum(['stripe', 'dodo']).optional(),
+    DEPOSIT_PROCESSOR: blankAsUnset(z.enum(['stripe', 'dodo']).optional()),
 
     // Google OAuth (extension + web sign-in)
     GOOGLE_CLIENT_ID: z.string().optional(),
@@ -416,19 +457,24 @@ const envSchema = z
 
     // Email
     EMAIL_DRIVER: z.enum(['console', 'resend']).default('console'),
-    EMAIL_FROM: z.email().default('noreply@ateva.local'),
+    EMAIL_FROM: blankAsUnset(z.email().default('noreply@ateva.local')),
     // Operator alert recipient for system-generated security/financial alerts
     // (money-integrity drift, payout-account freeze, etc.). If unset, alerts
     // are only logged (dev); production must set this to a monitored mailbox.
-    OPS_ALERT_EMAIL: z.email().optional(),
+    OPS_ALERT_EMAIL: blankAsUnset(z.email().optional()),
     RESEND_API_KEY: z.string().optional(),
     EMAIL_PROVIDER_TIMEOUT_MS: blankAsUnset(
       z.coerce.number().int().min(1_000).max(30_000).default(10_000),
     ),
+    WAITLIST_NOTIFY_EMAIL: blankAsUnset(z.email().optional()),
+    WAITLIST_NOTIFY_WEBHOOK_URL: blankAsUnset(z.url().optional()),
+    // Cloudflare Turnstile secret. When set, every public waitlist signup must
+    // carry a token that Cloudflare's siteverify accepts.
+    TURNSTILE_SECRET_KEY: blankAsUnset(z.string().min(1).optional()),
 
     // Keyed pseudonymization for IP addresses and other low-entropy values.
     // A plain SHA-256 hash is reversible by enumerating the IPv4 space.
-    PRIVACY_HASH_KEY: z.string().min(32).optional(),
+    PRIVACY_HASH_KEY: blankAsUnset(z.string().min(32).optional()),
     // Keyed pseudonymization for privacy-safe adaptive-attention shadow facts.
     // Optional because the materializer is opt-in; an empty value means the
     // job remains disabled. The key never belongs in a client or build arg.
@@ -511,7 +557,7 @@ const envSchema = z
     // behaviour is unchanged and integration tests remain synchronous.
     // Legacy switch retained only to reject stale deploy manifests. Webhooks
     // are processed synchronously; `true` would otherwise be a silent no-op.
-    WEBHOOK_ASYNC_PROCESSING: z.literal('false').optional(),
+    WEBHOOK_ASYNC_PROCESSING: blankAsUnset(z.literal('false').optional()),
     SWAGGER_ENABLED: z.enum(['true', 'false']).default('false'),
 
     // ── Cron intervals (ms) ──
@@ -535,7 +581,7 @@ const envSchema = z
     LEDGER_MATURATION_RUN_CAP: blankAsUnset(
       z.coerce.number().int().min(1).max(20_000).default(5_000),
     ),
-    WEBHOOK_RECLAIM_CRON: z.enum(['true', 'false']).optional(),
+    WEBHOOK_RECLAIM_CRON: blankAsUnset(z.enum(['true', 'false']).optional()),
     WEBHOOK_RECLAIM_CRON_INTERVAL_MS: blankAsUnset(
       z.coerce.number().int().min(60_000).max(86_400_000).default(300_000),
     ),
@@ -840,6 +886,20 @@ const envSchema = z
   )
   .refine(
     (env) => {
+      if (env.DEPOSIT_PROCESSOR === 'stripe') {
+        if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) {
+          return false;
+        }
+      }
+      return true;
+    },
+    {
+      message: 'DEPOSIT_PROCESSOR=stripe requires STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.',
+      path: ['DEPOSIT_PROCESSOR'],
+    },
+  )
+  .refine(
+    (env) => {
       // In production, CORS is locked to a single concrete `WEB_BASE_URL` origin
       // (credentials: true). A wildcard / '*' origin with credentials is rejected
       // by browsers, and an empty/malformed origin would make `enableCors` fall
@@ -882,6 +942,16 @@ const envSchema = z
       message: 'PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required when PAYPAL_MODE is "live"',
       path: ['PAYPAL_CLIENT_ID'],
     },
+  )
+  .refine(
+    (env) =>
+      !env.WAITLIST_NOTIFY_WEBHOOK_URL ||
+      isValidWaitlistWebhookUrl(env.WAITLIST_NOTIFY_WEBHOOK_URL, env.NODE_ENV),
+    {
+      message:
+        'WAITLIST_NOTIFY_WEBHOOK_URL must be an http(s) URL without credentials (HTTPS non-private host in production).',
+      path: ['WAITLIST_NOTIFY_WEBHOOK_URL'],
+    },
   );
 
 /**
@@ -908,7 +978,9 @@ export function applyLegacyEnvAliases(source: NodeJS.ProcessEnv): NodeJS.Process
     if (!key.includes(LEGACY_ENV_TOKEN) || value === undefined) continue;
 
     const canonicalKey = key.split(LEGACY_ENV_TOKEN).join(CANONICAL_ENV_TOKEN);
-    if (merged[canonicalKey] === undefined) merged[canonicalKey] = value;
+    if (merged[canonicalKey] === undefined || merged[canonicalKey] === '') {
+      merged[canonicalKey] = value;
+    }
   }
 
   return merged;
