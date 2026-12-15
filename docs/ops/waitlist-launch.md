@@ -12,7 +12,7 @@ Turnstile, tunnel), `signup-waitlist-runbook.md` (inviting people).
 - **API:** `vnic1` over Tailscale Funnel, `environmentKind: staging`, code
   older than PR #185. It rejects `utmSource`, `ref` and `turnstileToken`, so
   the PR #185 web build in front of it turns every signup into a 400.
-- **Contabo:** image built, env file missing, stack never started.
+- **Contabo:** image for PR #185 built, env file missing, stack never started.
 - **Email:** Resend test sender. Confirmations reach only the Resend account
   owner's address. Signups are still stored.
 - **Domain:** none. `ateva.com`, `ateva.io` and `ateva.app` belong to others.
@@ -26,8 +26,8 @@ and Vercel inlines `NEXT_PUBLIC_API_URL` at build time.
 
 ### Day 1: launchable (about 2 hours of owner time)
 
-1. **Push this branch** so PR #185 carries the referral migration, and wait
-   for CI to go green.
+1. **Done 2026-12-15:** PR #185 carries everything and its API image is on
+   Contabo. Check CI is green.
 2. **Start the API on Contabo** from this branch's head
    (`contabo-api-deployment.md`, Cutover steps 1 to 4). Its entrypoint applies
    `20261213000000_hot_path_indexes`, `20261213010000_waitlist_attribution`,

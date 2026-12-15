@@ -7,7 +7,7 @@ Supabase and Redis is Upstash, so moving it means moving one container and its
 env file.
 
 **Status 2026-12-15: half done.** The VM has the stack files, the builder and
-the image `ateva-api:a80c8ca` (tagged `current`). `/opt/ateva/.env.production`
+the image `ateva-api:f932ef4` (tagged `current`; PR #185's API code). `/opt/ateva/.env.production`
 does not exist yet and the stack has never been started, so `vnic1` still
 serves all traffic. Finish with the cutover below; the full launch order is in
 `waitlist-launch.md`.
@@ -18,9 +18,12 @@ serves all traffic. Finish with the cutover below; the full launch order is in
    (or rebuild it from the secret store), then
    `scp .env.production contabo:/opt/ateva/ && ssh contabo chmod 600 /opt/ateva/.env.production`.
    Delete the local copy.
-2. In it, set `API_BASE_URL=https://ateva-api.169-58-38-226.sslip.io` and
-   `ATEVA_ENVIRONMENT_ID=staging-contabo`. Keep `WEB_BASE_URL` on the web origin.
-3. Rebuild the image from the branch you are releasing (Release, below), then
+2. In it, change only `API_BASE_URL`, to
+   `https://ateva-api.169-58-38-226.sslip.io`. Leave `ATEVA_ENVIRONMENT_KIND`
+   and `ATEVA_ENVIRONMENT_ID` (`staging` / `staging-oci`) as they are: the
+   database is stamped with them and the API refuses to start on a mismatch
+   (`oci-api-deployment.md`). Keep `WEB_BASE_URL` on the web origin.
+3. If API code changed after `f932ef4`, rebuild the image (Release, below). Then
    `cd /opt/ateva && docker compose up -d`. The entrypoint applies migrations to
    the shared Supabase database. Every pending migration is additive, so
    `vnic1`'s older API keeps working against it.
